@@ -25,6 +25,18 @@
     bargeIn: true,
     cache: true,
     wake: true,
+    ack: true,
+    bed: false,
+    character: '',
+  };
+
+  /* One tap for a whole mood — emotion, pace, breath and pitch move together,
+     because "seductive" is not a single slider. */
+  const CHARACTERS = {
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06 },
   };
 
   /* Emotion vocabulary: one intent, four provider dialects. */
@@ -340,6 +352,40 @@
     drawVu();
   }
 
+  /* Room tone: a quiet low-passed noise floor under her voice. It is what makes
+     a close mic feel close instead of sterile. Off unless asked for. */
+  let bedNode = null, bedGain = null;
+
+  function setBed(level) {
+    if (!ctx) return;
+    if (!bedNode) {
+      if (!(level > 0)) return;
+      const len = Math.floor(ctx.sampleRate * 2);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) {
+        last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
+        data[i] = last * 3.2;
+      }
+      bedNode = ctx.createBufferSource();
+      bedNode.buffer = buf;
+      bedNode.loop = true;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 620;
+      bedGain = ctx.createGain();
+      bedGain.gain.value = 0;
+      bedNode.connect(lp);
+      lp.connect(bedGain);
+      bedGain.connect(gain);
+      bedNode.start();
+    }
+    const target = Math.max(0, Math.min(0.05, level || 0));
+    bedGain.gain.cancelScheduledValues(ctx.currentTime);
+    bedGain.gain.linearRampToValueAtTime(target, ctx.currentTime + 0.3);
+  }
+
   // simulated envelope for the browser voice, which exposes no analyser
   function fakeMeter(activeToken) {
     stopMeter();
@@ -391,6 +437,19 @@
         resolve();
       };
       try { src.start(); } catch (e) { resolve(); }
+    });
+  }
+
+  function applyCharacter(name) {
+    const c = CHARACTERS[name];
+    if (!c) return settings;
+    return save({
+      character: name,
+      emotion: c.emotion,
+      intensity: c.intensity,
+      breath: c.breath,
+      pace: c.pace,
+      pitch: c.pitch,
     });
   }
 
@@ -611,6 +670,7 @@
     const token = ++speakToken;
     speaking = true;
     api.state = 'speaking';
+    if (cfg.bed) { ensureAudio(); setBed(0.022); }
     if (api.onStart) api.onStart({ text: clean, provider: cfg.provider });
 
     const overall = cfg.autoEmotion ? (detectEmotion(clean) || cfg.emotion) : cfg.emotion;
@@ -704,6 +764,7 @@
     speaking = false;
     api.state = 'idle';
     stopMeter();
+    setBed(0);
     if (api.onEnd) api.onEnd();
   }
 
@@ -711,6 +772,7 @@
     speakToken++;
     speaking = false;
     api.state = 'idle';
+    setBed(0);
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     }
@@ -840,6 +902,18 @@
     },
     load,
     save,
+    applyCharacter,
+    CHARACTERS,
+    /* A half-word the moment you stop talking, so the wait never feels dead.
+       Real reply interrupts it the same way any other speech does. */
+    ack() {
+      const line = ['mm?', 'yeah?', 'go on…', 'mm-hm.'][Math.floor(Math.random() * 4)];
+      speak(line, {
+        provider: 'browser', fallback: 'browser',
+        autoEmotion: false, humanise: false, cache: false, bed: false, arc: false,
+      });
+      return line;
+    },
     speak,
     stop,
     isSpeaking: () => speaking,

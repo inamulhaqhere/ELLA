@@ -131,12 +131,19 @@
     let first = true;
 
     const voiceOn = !(opts && opts.silent) && !app.muted;
+    let gotToken = false;
+    // if the model is slow, a half-word keeps the room from going dead
+    const ackTimer = (voiceOn && V() && V().settings.ack !== false)
+      ? setTimeout(() => { if (!gotToken && !app.muted) V().ack(); }, 620)
+      : 0;
 
     try {
       const route = B().route(clean);
       updateRouteChip(route);
       await B().ask(clean, {
         onToken: (piece) => {
+          gotToken = true;
+          if (ackTimer) clearTimeout(ackTimer);
           if (first) { spawn.remove(); first = false; }
           buffer += piece;
           body.textContent = buffer;
@@ -147,12 +154,14 @@
           log('chat.err', String(err.message || err).slice(0, 120));
         },
         onDone: (result) => {
+          if (ackTimer) clearTimeout(ackTimer);
           if (!buffer) { body.textContent = result.text || ''; }
           if (B()) B().pushMessage('ella', result.text || buffer);
           pendingReply = result;
         },
       });
     } catch (err) {
+      if (ackTimer) clearTimeout(ackTimer);
       if (first) spawn.remove();
       body.textContent = 'Something broke on my side: ' + (err.message || err);
       log('chat.err', String(err.message || err));
@@ -525,6 +534,9 @@
     if ($('keyField')) $('keyField').style.display = (s.provider === 'local' || s.provider === 'browser') ? 'none' : '';
     if ($('vArc')) $('vArc').checked = s.arc !== false;
     if ($('vNormalise')) $('vNormalise').checked = s.normalise !== false;
+    if ($('vAck')) $('vAck').checked = s.ack !== false;
+    if ($('vBed')) $('vBed').checked = s.bed === true;
+    document.querySelectorAll('.char').forEach((c) => c.classList.toggle('is-active', c.dataset.char === s.character));
     if ($('vGroup')) $('vGroup').value = s.group || '';
     if ($('vEmotion')) $('vEmotion').value = s.emotion;
     if ($('vIntensity')) $('vIntensity').value = s.intensity;
@@ -878,6 +890,18 @@
       }
       const dt = e.target.closest('.dt');
       if (dt) { setDrawerTab(dt.dataset.dtab); return; }
+      const ch = e.target.closest('.char');
+      if (ch) {
+        const v = V();
+        if (!v) return;
+        const name = ch.dataset.char;
+        v.applyCharacter(name);
+        renderVoiceLab();
+        updateEmotionChip();
+        toast('CHARACTER', `${v.CHARACTERS[name].label} — ${v.CHARACTERS[name].note}.`, 'pink');
+        setTimeout(() => v.speak('This is how I sound now. Say the word.'), 200);
+        return;
+      }
       const view = e.target.closest('.tab');
       if (view) { setTab(view.dataset.view); return; }
       const del = e.target.closest('[data-mem]');
@@ -983,6 +1007,8 @@
     bindField('vLocalTts', 'localTts');
     bindField('vArc', 'arc', 'bool');
     bindField('vNormalise', 'normalise', 'bool');
+    bindField('vAck', 'ack', 'bool');
+    bindField('vBed', 'bed', 'bool');
 
     const pick = $('vVoicePick');
     if (pick) {

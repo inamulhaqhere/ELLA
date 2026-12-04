@@ -363,6 +363,13 @@
           </label>
         </div>
 
+        <div class="chars" id="charRow" role="group" aria-label="Voice character">
+          <button class="char" data-char="night"><b>Night</b><span>close, slow, breathy</span></button>
+          <button class="char" data-char="warm"><b>Warm</b><span>easy, glad you're here</span></button>
+          <button class="char" data-char="studio"><b>Studio</b><span>crisp, level, no theatre</span></button>
+          <button class="char" data-char="playful"><b>Playful</b><span>quick, smiling</span></button>
+        </div>
+
         <label class="field" id="keyField"><span>API KEY <em id="keyState">not set</em></span>
           <input type="password" id="vKey" placeholder="sk_… / paste provider key" autocomplete="off">
         </label>
@@ -423,6 +430,8 @@
           <label class="tg"><input type="checkbox" id="vNormalise" checked><span>read code, paths and symbols the way a person would</span></label>
           <label class="tg"><input type="checkbox" id="vHumanise" checked><span>humanise: breaths, micro-pauses, sentence decay</span></label>
           <label class="tg"><input type="checkbox" id="vBargeIn" checked><span>barge-in: stop mid-word when you speak</span></label>
+          <label class="tg"><input type="checkbox" id="vAck" checked><span>acknowledge while she is still thinking</span></label>
+          <label class="tg"><input type="checkbox" id="vBed"><span>room tone under her voice — close-mic feel</span></label>
           <label class="tg"><input type="checkbox" id="vCache" checked><span>cache repeated lines in memory</span></label>
           <label class="tg"><input type="checkbox" id="vWake" checked><span>wake word “ella” (Chrome/Edge)</span></label>
         </div>
