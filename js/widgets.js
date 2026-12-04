@@ -508,7 +508,8 @@
 
   function setAmp(v) {
     state.amp = Math.max(0, Math.min(1, v || 0));
-    pushSample((v || 0) * 2 - 0.2);
+    // only feed real speech into the trace, so the idle line stays a clean ripple
+    pushSample(state.amp > 0.015 ? state.amp * 2 - 0.2 : 0);
   }
 
   function setLedText(text, speed) { scrollPad(text, speed); }
