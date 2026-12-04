@@ -212,9 +212,12 @@
     }
     if ($('voiceCardTitle')) $('voiceCardTitle').textContent = label;
     if ($('voiceCardNote')) {
+      const s = v.settings;
       $('voiceCardNote').textContent = v.providerReady()
-        ? 'ready · all five dialects wired'
-        : 'add a key in the voice lab — browser voice active meanwhile';
+        ? (s.provider === 'local' ? 'running locally · nothing leaves your machine' : 'ready · all five dialects wired')
+        : (s.provider === 'local'
+          ? 'set a local endpoint in the lab — browser voice active meanwhile'
+          : 'add a key in the voice lab — browser voice active meanwhile');
     }
   }
 
@@ -517,6 +520,11 @@
       if ($('vVoice')) $('vVoice').placeholder = def.voiceId ? `default: ${def.voiceId}` : 'provider voice id (blank = her default)';
     }
     if ($('vProxy')) $('vProxy').value = s.proxy || '';
+    if ($('vLocalTts')) $('vLocalTts').value = s.localTts || '';
+    if ($('localField')) $('localField').style.display = (s.provider === 'local' || s.fallback === 'local') ? '' : 'none';
+    if ($('keyField')) $('keyField').style.display = (s.provider === 'local' || s.provider === 'browser') ? 'none' : '';
+    if ($('vArc')) $('vArc').checked = s.arc !== false;
+    if ($('vNormalise')) $('vNormalise').checked = s.normalise !== false;
     if ($('vGroup')) $('vGroup').value = s.group || '';
     if ($('vEmotion')) $('vEmotion').value = s.emotion;
     if ($('vIntensity')) $('vIntensity').value = s.intensity;
@@ -789,6 +797,25 @@
     handoff: () => doHandoff(),
     screen: () => shareScreen(),
     'screen-read': () => readScreen(),
+    'fetch-voices': async () => {
+      const v = V();
+      const pick = $('vVoicePick');
+      if (!pick || !v) return;
+      pick.innerHTML = '<option value="">loading…</option>';
+      const list = await v.listVoices();
+      if (!list.length) {
+        pick.innerHTML = '<option value="">no list — type the id above</option>';
+        toast('VOICE', 'Could not fetch voices — network, CORS or key. Type the id instead.', 'amber');
+        return;
+      }
+      pick.innerHTML = '<option value="">— pick from the provider —</option>'
+        + list.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+      toast('VOICE', `${list.length} voices ready — pick one and she will try it.`, 'pink');
+    },
+    'preview-voice': () => {
+      const v = V();
+      if (v) v.speak('Hey. This is me. Tell me if you like it.');
+    },
     'brain-test': () => testBrain(),
     kill: () => killSwitch(),
     undo: () => undoLast(),
@@ -839,7 +866,10 @@
       if (el) { e.preventDefault(); onAction(el); return; }
       const prov = e.target.closest('.prov');
       if (prov) {
-        saveVoice({ provider: prov.dataset.provider, voiceId: '', model: '' });
+        const id = prov.dataset.provider;
+        const patch = { provider: id, voiceId: '', model: '' };
+        if (id === 'local' && !V().settings.localTts) patch.localTts = 'http://localhost:8880/v1';
+        saveVoice(patch);
         const v = V();
         if (prov.dataset.provider !== 'browser' && !v.providerReady()) {
           toast('VOICE', `${v.providerLabel()} selected — paste a key below to switch her on.`, 'amber');
@@ -950,6 +980,19 @@
     bindField('vBargeIn', 'bargeIn', 'bool');
     bindField('vCache', 'cache', 'bool');
     bindField('vWake', 'wake', 'bool');
+    bindField('vLocalTts', 'localTts');
+    bindField('vArc', 'arc', 'bool');
+    bindField('vNormalise', 'normalise', 'bool');
+
+    const pick = $('vVoicePick');
+    if (pick) {
+      pick.addEventListener('change', () => {
+        if (!pick.value) return;
+        saveVoice({ voiceId: pick.value });
+        log('voice.cfg', `voiceId → ${pick.value}`);
+        setTimeout(() => { if (V()) V().speak('Hey. This is me. Tell me if you like it.', { voiceOpts: { autoEmotion: false } }); }, 120);
+      });
+    }
 
     // brain bindings
     const bindBrain = (id, key, cast) => {
@@ -1022,7 +1065,7 @@
       if (app.lastProviderError === msg) return;
       app.lastProviderError = msg;
       log('voice.err', `${provider}: ${msg.slice(0, 90)}`);
-      if (provider !== 'chain' && provider !== 'browser') {
+      if (provider !== 'chain' && provider !== 'browser' && !/no key configured/.test(msg)) {
         toast('VOICE', `${provider} failed — falling back. ${msg.slice(0, 80)}`, 'amber');
       }
     };

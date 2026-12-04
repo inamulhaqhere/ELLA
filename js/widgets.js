@@ -330,6 +330,7 @@
 
   /* ── wave + spark + bars ─────────────────────────────── */
   const history = new Float32Array(180);
+  let lastPush = 0;
 
   function pushSample(v) {
     history.copyWithin(0, 1);
@@ -508,8 +509,6 @@
 
   function setAmp(v) {
     state.amp = Math.max(0, Math.min(1, v || 0));
-    // only feed real speech into the trace, so the idle line stays a clean ripple
-    pushSample(state.amp > 0.015 ? state.amp * 2 - 0.2 : 0);
   }
 
   function setLedText(text, speed) { scrollPad(text, speed); }
@@ -517,6 +516,11 @@
   function loop(now) {
     state.t = reduceMotion ? 0 : now / 1000;
     state.ledScroll += reduceMotion ? 0 : (pad.baseSpeed || 3.2) * 0.028;
+    // the trace scrolls on wall-clock time, so a silent gap reads as silence
+    if (now - lastPush > 55) {
+      lastPush = now;
+      pushSample(state.amp > 0.015 ? state.amp * 2 - 0.2 : 0);
+    }
     for (const s of scenes) {
       if (!visible(s.canvas)) continue;
       switch (s.kind) {

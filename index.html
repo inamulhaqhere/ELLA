@@ -332,6 +332,9 @@
           <button class="prov" data-provider="openai">
             <b>OpenAI TTS</b><span>style in plain words</span><i>key needed</i>
           </button>
+          <button class="prov" data-provider="local">
+            <b>Local TTS</b><span>Kokoro / Piper on your machine</span><i>no key</i>
+          </button>
           <button class="prov" data-provider="browser">
             <b>Browser</b><span>offline · zero setup · zero cost</span><i>always on</i>
           </button>
@@ -344,6 +347,7 @@
               <option value="minimax">MiniMax</option>
               <option value="cartesia">Cartesia</option>
               <option value="openai">OpenAI TTS</option>
+              <option value="local">Local TTS</option>
               <option value="browser">Browser</option>
             </select>
           </label>
@@ -353,20 +357,30 @@
               <option value="elevenlabs">ElevenLabs</option>
               <option value="openai">OpenAI TTS</option>
               <option value="cartesia">Cartesia</option>
+              <option value="local">Local TTS</option>
               <option value="browser">Browser</option>
             </select>
           </label>
         </div>
 
-        <label class="field"><span>API KEY <em id="keyState">not set</em></span>
+        <label class="field" id="keyField"><span>API KEY <em id="keyState">not set</em></span>
           <input type="password" id="vKey" placeholder="sk_… / paste provider key" autocomplete="off">
         </label>
         <label class="field" id="groupField"><span>MINIMAX GROUP ID</span>
           <input type="text" id="vGroup" placeholder="group_id" autocomplete="off">
         </label>
+        <label class="field" id="localField"><span>LOCAL TTS ENDPOINT <em>OpenAI-compatible</em></span>
+          <input type="url" id="vLocalTts" placeholder="http://localhost:8880/v1" autocomplete="off">
+        </label>
         <label class="field"><span>VOICE ID</span>
           <input type="text" id="vVoice" placeholder="provider voice id (blank = her default)" autocomplete="off">
         </label>
+        <div class="field-row voice-pick">
+          <button class="btn btn-sm btn-ghost" data-act="fetch-voices">FETCH VOICES</button>
+          <select id="vVoicePick" aria-label="Pick a voice">
+            <option value="">— pick from the provider —</option>
+          </select>
+        </div>
         <label class="field"><span>MODEL</span>
           <input type="text" id="vModel" placeholder="eleven_flash_v2_5" autocomplete="off">
         </label>
@@ -405,6 +419,8 @@
 
         <div class="toggles">
           <label class="tg"><input type="checkbox" id="vAutoEmotion" checked><span>auto-detect emotion from her text</span></label>
+          <label class="tg"><input type="checkbox" id="vArc" checked><span>emotional arc: each sentence shifts on its own</span></label>
+          <label class="tg"><input type="checkbox" id="vNormalise" checked><span>read code, paths and symbols the way a person would</span></label>
           <label class="tg"><input type="checkbox" id="vHumanise" checked><span>humanise: breaths, micro-pauses, sentence decay</span></label>
           <label class="tg"><input type="checkbox" id="vBargeIn" checked><span>barge-in: stop mid-word when you speak</span></label>
           <label class="tg"><input type="checkbox" id="vCache" checked><span>cache repeated lines in memory</span></label>

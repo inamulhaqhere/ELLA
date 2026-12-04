@@ -12,12 +12,15 @@
     voiceId: '',
     model: '',
     proxy: '',
+    localTts: '',
     emotion: 'warm',
     intensity: 0.65,
     breath: 0.45,
     pace: 0.95,
     pitch: 0,
     autoEmotion: true,
+    arc: true,
+    normalise: true,
     humanise: true,
     bargeIn: true,
     cache: true,
@@ -91,12 +94,13 @@
     minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
     cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
     openai: { voiceId: 'shimmer', model: 'gpt-4o-mini-tts' },
+    local: { voiceId: 'af_heart', model: 'kokoro' },
     browser: { voiceId: '', model: '' },
   };
 
   const LABELS = {
     elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
-    openai: 'OpenAI TTS', browser: 'Browser speech',
+    openai: 'OpenAI TTS', local: 'Local TTS', browser: 'Browser speech',
   };
 
   /* ── settings ────────────────────────────────────────── */
@@ -120,6 +124,71 @@
   }
 
   /* ── text work ───────────────────────────────────────── */
+  /* Code and markdown read aloud wrong. This turns what she is about to say
+     into something a voice can actually carry: identifiers become words,
+     symbols become language, markdown disappears. */
+  const ACRONYMS = {
+    api: 'A P I', cli: 'C L I', url: 'U R L', http: 'H T T P', https: 'H T T P S',
+    json: 'json', sql: 'sequel', yaml: 'yaml', ssh: 'S S H', sdk: 'S D K',
+    cpu: 'C P U', gpu: 'G P U', ram: 'ram', ui: 'U I', ux: 'U X', db: 'database',
+    llm: 'L L M', tts: 'T T S', stt: 'speech to text', jwt: 'J W T', dns: 'D N S',
+    ci: 'C I', cd: 'C D', aws: 'A W S', npm: 'N P M', os: 'O S', id: 'I D',
+    uuid: 'U U I D', grep: 'grep', regex: 'regex', env: 'environment',
+  };
+
+  const EXT = 'js ts tsx jsx py json md css html sh yml yaml sql toml env lock txt png jpg svg';
+
+  function spokenText(raw) {
+    let s = String(raw == null ? '' : raw);
+
+    // code fences and inline code: say the content, not the backticks
+    s = s.replace(/```[\s\S]*?```/g, ' ');
+    s = s.replace(/`([^`]+)`/g, '$1');
+    s = s.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+    s = s.replace(/\*\*([^*]+)\*\*/g, '$1');
+    s = s.replace(/(^|\s)[*_]{1,2}([^*_]+)[*_]{1,2}(?=\s|$)/g, '$1$2');
+    s = s.replace(/^#{1,6}\s+/gm, '');
+    s = s.replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '');
+    s = s.replace(/https?:\/\/\S+/g, 'a link');
+    s = s.replace(/~\/[\w./-]*/g, 'your project folder');
+    s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ');
+
+    // file names: index.html -> index dot html
+    s = s.replace(new RegExp(`\\b([\\w-]+)\\.(${EXT.split(' ').join('|')})\\b`, 'gi'), '$1 dot $2');
+    // paths keep their separators out of the way
+    s = s.replace(/\s\/\s/g, ' slash ');
+    s = s.replace(/(\w)\/(\w)/g, '$1 slash $2');
+
+    // identifiers
+    s = s.replace(/\(\)/g, '');
+    s = s.replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, '$1 $2')
+      .replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, '$1 $2')
+      .replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+
+    // known acronyms, and their plurals
+    s = s.replace(/\b([A-Za-z]{2,6})s?\b/g, (m, w) => {
+      const hit = ACRONYMS[w.toLowerCase()];
+      if (!hit) return m;
+      const plural = m.endsWith('s') && !w.endsWith('s');
+      return plural ? `${hit}s` : hit;
+    });
+
+    // symbols
+    s = s.replace(/\s*&\s*/g, ' and ')
+      .replace(/\s*→\s*/g, ' to ')
+      .replace(/\s*->\s*/g, ' to ')
+      .replace(/\s*≥\s*/g, ' at least ')
+      .replace(/\s*≤\s*/g, ' at most ')
+      .replace(/\s*≈\s*/g, ' about ')
+      .replace(/\s+×\s+/g, ' times ')
+      .replace(/(\d)\s*%/g, '$1 percent')
+      .replace(/\s*\+\s*/g, ' plus ')
+      .replace(/\s{2,}/g, ' ')
+      .trim();
+
+    return s;
+  }
+
   function splitSentences(text) {
     const clean = String(text).replace(/\s+/g, ' ').trim();
     if (!clean) return [];
@@ -461,6 +530,23 @@
       return toBuffer(await res.arrayBuffer());
     }
 
+    if (provider === 'local') {
+      // any OpenAI-compatible local TTS: Kokoro-FastAPI, openedai-speech, Piper shim
+      const base = String(settings.localTts || '').replace(/\/$/, '');
+      const res = await request(`${base}/audio/speech`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          model: model() || 'kokoro',
+          voice: voiceId() || 'af_heart',
+          input: shaped.text,
+          response_format: 'mp3',
+          speed: clamp(shaped.pace, 0.5, 2),
+        }),
+      }, 12000);
+      return toBuffer(await res.arrayBuffer());
+    }
+
     throw new Error('unknown provider');
   }
 
@@ -516,7 +602,9 @@
 
   async function speak(text, opts) {
     const cfg = { ...settings, ...(opts || {}) };
-    const clean = String(text || '').trim();
+    const raw = String(text || '').trim();
+    if (!raw) return;
+    const clean = opts && opts.raw ? raw : (cfg.normalise === false ? raw : spokenText(raw));
     if (!clean) return;
     stop();
 
@@ -525,15 +613,21 @@
     api.state = 'speaking';
     if (api.onStart) api.onStart({ text: clean, provider: cfg.provider });
 
-    let emotion = cfg.emotion;
-    if (cfg.autoEmotion) {
-      const detected = detectEmotion(clean);
-      if (detected) emotion = detected;
-    }
-    api.emotion = emotion;
+    const overall = cfg.autoEmotion ? (detectEmotion(clean) || cfg.emotion) : cfg.emotion;
+    let emotion = overall;
+    api.emotion = overall;
 
     const clauses = splitSentences(clean);
-    const shapedClauses = clauses.map((c, i) => shape(c, emotion, cfg, i === clauses.length - 1));
+    // emotional arc: each clause can move on its own — a question lifts, a short
+    // closing line softens — instead of one flat emotion across the whole reply
+    const shapedClauses = clauses.map((c, i) => {
+      let emo = overall;
+      if (cfg.arc !== false && cfg.autoEmotion && i > 0) {
+        const local = detectEmotion(c);
+        if (local && local !== overall) emo = local;
+      }
+      return shape(c, emo, cfg, i === clauses.length - 1);
+    });
 
     const chain = [cfg.provider];
     if (cfg.fallback && cfg.fallback !== cfg.provider) chain.push(cfg.fallback);
@@ -753,9 +847,54 @@
     providerReady(p) {
       const prov = p || settings.provider;
       if (prov === 'browser') return true;
+      if (prov === 'local') return !!settings.localTts;
       if (settings.proxy) return true;
       if (prov === 'minimax') return !!(settings.keys.minimax && settings.group);
       return !!(settings.keys[prov]);
+    },
+
+    /* Real voice lists, straight from the provider — so you pick by name
+       instead of hunting for an id. Fails soft: [] means "type it yourself". */
+    async listVoices(p) {
+      const prov = p || settings.provider;
+      const key = (settings.keys && settings.keys[prov]) || '';
+      try {
+        if (prov === 'browser') {
+          return browserVoices().map((v) => ({ id: v.name, name: `${v.name} (${v.lang})` }));
+        }
+        if (prov === 'openai') {
+          return ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
+            .map((n) => ({ id: n, name: n }));
+        }
+        if (prov === 'minimax') {
+          return ['English_Graceful_Lady', 'English_CalmWoman', 'English_RadientGirl', 'English_Whispering_girl',
+            'English_Trustworth_Man', 'English_Passionne_lady', 'English_ConfidentWoman']
+            .map((n) => ({ id: n, name: n.replace(/^English_/, '').replace(/_/g, ' ') }));
+        }
+        if (prov === 'local') {
+          const base = String(settings.localTts || '').replace(/\/$/, '');
+          const res = await request(`${base}/audio/voices`, {}, 6000);
+          const json = await res.json();
+          const list = Array.isArray(json) ? json : json.voices || [];
+          return list.map((v) => ({ id: v.id || v.voice_id || v.name, name: v.name || v.id }));
+        }
+        if (prov === 'elevenlabs') {
+          const res = await request('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': key } }, 9000);
+          const json = await res.json();
+          return (json.voices || []).map((v) => ({ id: v.voice_id, name: `${v.name} · ${v.labels?.accent || v.category || 'default'}` }));
+        }
+        if (prov === 'cartesia') {
+          const res = await request('https://api.cartesia.ai/voices', {
+            headers: { 'X-API-Key': key, 'Cartesia-Version': '2024-06-10' },
+          }, 9000);
+          const json = await res.json();
+          const list = Array.isArray(json) ? json : json.data || [];
+          return list.map((v) => ({ id: v.id, name: v.name || v.id }));
+        }
+      } catch (e) {
+        if (api.onError) api.onError(prov, e);
+      }
+      return [];
     },
     currentVoiceLabel() {
       const p = settings.provider;
@@ -768,6 +907,7 @@
     isListening: () => rec.on,
     recSupported: rec.supported,
     splitSentences,
+    spokenText,
     detectEmotion,
     emotionList: () => Object.keys(EMOTIONS),
   };
