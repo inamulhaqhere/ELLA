@@ -1,0 +1,777 @@
+/* ELLA · voice — provider chain, prosody shaping, streaming playback, barge-in. */
+(function () {
+  'use strict';
+
+  const STORE_KEY = 'ella.voice.v1';
+
+  const DEFAULTS = {
+    provider: 'browser',
+    fallback: 'browser',
+    keys: {},
+    group: '',
+    voiceId: '',
+    model: '',
+    proxy: '',
+    emotion: 'warm',
+    intensity: 0.65,
+    breath: 0.45,
+    pace: 0.95,
+    pitch: 0,
+    autoEmotion: true,
+    humanise: true,
+    bargeIn: true,
+    cache: true,
+    wake: true,
+  };
+
+  /* Emotion vocabulary: one intent, four provider dialects. */
+  const EMOTIONS = {
+    warm: {
+      tags: ['[warmly]', '[softly]'],
+      instructions: 'Warm, low and unhurried. Speak like someone who is glad you walked in — close, easy, a little smiling.',
+      miniEmotion: 'happy', cartesia: ['positivity', 'calm'], eleven: { stability: 0.55, style: 0.18 },
+      pace: 0.97, pitch: -0.03, breath: 0.4,
+    },
+    seductive: {
+      tags: ['[softly]', '[breathily]', '[intimately]'],
+      instructions: 'Intimate and slow, close to the microphone. Breathy consonants, long vowels, small pauses that let the room breathe. Never theatrical — restrained is what makes it land.',
+      miniEmotion: 'happy', cartesia: ['positivity', 'calm', 'curiosity'], eleven: { stability: 0.34, style: 0.62 },
+      pace: 0.9, pitch: -0.08, breath: 0.72,
+    },
+    playful: {
+      tags: ['[playfully]', '[chuckles]'],
+      instructions: 'Light, quick, amused — a smile you can hear. Little upward lifts at the end of phrases.',
+      miniEmotion: 'happy', cartesia: ['positivity', 'surprise'], eleven: { stability: 0.45, style: 0.5 },
+      pace: 1.04, pitch: 0.06, breath: 0.3,
+    },
+    caring: {
+      tags: ['[softly]', '[gently]'],
+      instructions: 'Gentle and steady, the way you talk to someone tired. Slow the last two words of every sentence.',
+      miniEmotion: 'happy', cartesia: ['positivity', 'calm'], eleven: { stability: 0.62, style: 0.2 },
+      pace: 0.93, pitch: -0.04, breath: 0.55,
+    },
+    focused: {
+      tags: ['[clearly]'],
+      instructions: 'Crisp, low, efficient. No filler, no lift at the end. Confident and level.',
+      miniEmotion: 'neutral', cartesia: ['calm'], eleven: { stability: 0.7, style: 0.12 },
+      pace: 1.02, pitch: -0.02, breath: 0.2,
+    },
+    excited: {
+      tags: ['[excited]', '[laughs]'],
+      instructions: 'Bright and quick with real energy behind it — the voice of someone who found something good.',
+      miniEmotion: 'happy', cartesia: ['positivity', 'surprise'], eleven: { stability: 0.4, style: 0.66 },
+      pace: 1.08, pitch: 0.1, breath: 0.25,
+    },
+    apologetic: {
+      tags: ['[sighs]', '[softly]'],
+      instructions: 'Quiet and sincere, slightly slower, trailing off at the end. Say it plainly — no performance.',
+      miniEmotion: 'sad', cartesia: ['sadness', 'calm'], eleven: { stability: 0.6, style: 0.3 },
+      pace: 0.92, pitch: -0.07, breath: 0.5,
+    },
+    urgent: {
+      tags: ['[urgently]', '[clipped]'],
+      instructions: 'Fast, tight, front-loaded. Hit the important word first and keep the rest short.',
+      miniEmotion: 'surprised', cartesia: ['surprise', 'anger'], eleven: { stability: 0.38, style: 0.5 },
+      pace: 1.14, pitch: 0.04, breath: 0.15,
+    },
+  };
+
+  const EMOTION_WORDS = {
+    seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold'],
+    playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist'],
+    caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'sorry', 'hurt', 'water', 'eat', 'breathe'],
+    excited: ['great', 'done', 'shipped', 'win', 'yes', 'finally', 'amazing', 'passed', 'perfect'],
+    apologetic: ['sorry', 'apolog', 'my fault', 'mistake', 'wrong', 'failed'],
+    urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop'],
+    focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
+  };
+
+  const DEFAULTS_BY_PROVIDER = {
+    elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_flash_v2_5' },
+    minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
+    cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
+    openai: { voiceId: 'shimmer', model: 'gpt-4o-mini-tts' },
+    browser: { voiceId: '', model: '' },
+  };
+
+  const LABELS = {
+    elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
+    openai: 'OpenAI TTS', browser: 'Browser speech',
+  };
+
+  /* ── settings ────────────────────────────────────────── */
+  let settings = { ...DEFAULTS };
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (raw) settings = { ...DEFAULTS, ...JSON.parse(raw) };
+    } catch (e) { /* private mode */ }
+    if (!DEFAULTS_BY_PROVIDER[settings.provider]) settings.provider = 'browser';
+    return settings;
+  }
+
+  function save(patch) {
+    settings = { ...settings, ...(patch || {}) };
+    api.settings = settings;
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ }
+    if (api.onSettings) api.onSettings(settings);
+    return settings;
+  }
+
+  /* ── text work ───────────────────────────────────────── */
+  function splitSentences(text) {
+    const clean = String(text).replace(/\s+/g, ' ').trim();
+    if (!clean) return [];
+    const parts = clean.match(/[^.!?…]+[.!?…]+["')\]]*|[^.!?…]+$/g) || [clean];
+    const out = [];
+    let buf = '';
+    for (const p of parts) {
+      const s = p.trim();
+      if (!s) continue;
+      if (buf && (buf + ' ' + s).length < 60) { buf += ' ' + s; continue; }
+      if (buf) out.push(buf);
+      buf = s;
+    }
+    if (buf) out.push(buf);
+    // hard cap for very long sentences so speech starts sooner
+    const capped = [];
+    for (const s of out) {
+      if (s.length <= 240) { capped.push(s); continue; }
+      const clauses = s.match(/[^,;:—]+[,;:—]?/g) || [s];
+      let chunk = '';
+      for (const cl of clauses) {
+        if ((chunk + cl).length > 200 && chunk) { capped.push(chunk.trim()); chunk = ''; }
+        chunk += cl;
+      }
+      if (chunk.trim()) capped.push(chunk.trim());
+    }
+    return capped.filter(Boolean);
+  }
+
+  function detectEmotion(text) {
+    const s = String(text).toLowerCase();
+    let best = null, bestScore = 0;
+    for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
+      let score = 0;
+      for (const w of words) if (s.includes(w)) score += w.length > 5 ? 2 : 1;
+      if (score > bestScore) { bestScore = score; best = emo; }
+    }
+    if (s.trim().endsWith('?')) {
+      best = best && bestScore > 1 ? best : 'playful';
+    }
+    return bestScore >= 2 ? best : null;
+  }
+
+  function hash(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36);
+  }
+
+  /* Turn one clause into provider-ready prosody. */
+  function shape(clause, emo, cfg, isLast) {
+    const profile = EMOTIONS[emo] || EMOTIONS.warm;
+    const intensity = cfg.intensity;
+    const human = cfg.humanise;
+
+    // sentence-final decay: the last clause of a thought softens
+    const decay = human && isLast ? 0.96 : 1;
+    const jitter = human ? 1 + (Math.random() - 0.5) * 0.03 : 1;
+    const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter, 0.6, 1.4);
+    const pitch = clamp((cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity, -1, 1);
+    const breath = clamp((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6, 0, 1);
+
+    let spoken = clause;
+
+    if (human) {
+      // a comma where a human would draw breath, not after every word
+      if (spoken.length > 70 && !/[,;:—]/.test(spoken)) {
+        const mid = spoken.indexOf(' ', Math.floor(spoken.length * 0.55));
+        if (mid > 24) spoken = `${spoken.slice(0, mid)},${spoken.slice(mid)}`;
+      }
+      // trailing softener on very short lines reads as warm, not clipped
+      if (spoken.length < 26 && !/[.!?…]$/.test(spoken)) spoken += '…';
+    }
+
+    return { text: spoken, pace, pitch, breath, profile, intensity };
+  }
+
+  function providerText(shaped, provider, cfg) {
+    const tags = shaped.profile.tags || [];
+    const wantTags = (provider === 'elevenlabs' && /v3/i.test(model())) ||
+      (provider === 'minimax' && false);
+    if (!wantTags || !cfg.humanise) return shaped.text;
+
+    const tag = tags[Math.floor(Math.random() * tags.length)] || '';
+    const mid = shaped.text.length > 60 ? (Math.random() < 0.4 ? ' [breath]' : '') : '';
+    return `${tag} ${shaped.text}${mid}`;
+  }
+
+  function model() {
+    return settings.model || DEFAULTS_BY_PROVIDER[settings.provider].model || '';
+  }
+
+  function voiceId() {
+    return settings.voiceId || DEFAULTS_BY_PROVIDER[settings.provider].voiceId || '';
+  }
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  /* ── audio graph ─────────────────────────────────────── */
+  let ctx = null, gain = null, analyser = null, ampData = null;
+  let ampRaf = 0;
+  let sources = [];
+  let speakToken = 0;
+  let speaking = false;
+
+  function ensureAudio() {
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      ctx = new AC();
+      gain = ctx.createGain();
+      gain.gain.value = 1;
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.65;
+      ampData = new Uint8Array(analyser.fftSize);
+      gain.connect(analyser);
+      analyser.connect(ctx.destination);
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    return ctx;
+  }
+
+  function startMeter() {
+    stopMeter();
+    const tick = () => {
+      if (!analyser) return;
+      analyser.getByteTimeDomainData(ampData);
+      let sum = 0;
+      for (let i = 0; i < ampData.length; i++) {
+        const v = (ampData[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / ampData.length);
+      api.amp = clamp(rms * 3.4, 0, 1);
+      if (ELLA.widgets) ELLA.widgets.setAmp(api.amp);
+      drawVu();
+      if (api.onAmp) api.onAmp(api.amp);
+      ampRaf = requestAnimationFrame(tick);
+    };
+    ampRaf = requestAnimationFrame(tick);
+  }
+
+  function stopMeter() {
+    if (ampRaf) cancelAnimationFrame(ampRaf);
+    ampRaf = 0;
+    api.amp = 0;
+    if (ELLA.widgets) ELLA.widgets.setAmp(0);
+    drawVu();
+  }
+
+  // simulated envelope for the browser voice, which exposes no analyser
+  function fakeMeter(activeToken) {
+    stopMeter();
+    let t = 0;
+    const tick = () => {
+      if (activeToken !== speakToken) return;
+      t += 0.16;
+      const v = (Math.sin(t) * 0.5 + 0.5) * (0.35 + Math.random() * 0.45);
+      api.amp = clamp(v, 0, 1);
+      if (ELLA.widgets) ELLA.widgets.setAmp(api.amp);
+      drawVu();
+      if (api.onAmp) api.onAmp(api.amp);
+      ampRaf = requestAnimationFrame(tick);
+    };
+    ampRaf = requestAnimationFrame(tick);
+  }
+
+  let vuBars = [];
+  function buildVu() {
+    const el = document.getElementById('vu');
+    if (!el || el.children.length) return;
+    for (let i = 0; i < 18; i++) {
+      const bar = document.createElement('i');
+      el.appendChild(bar);
+      vuBars.push(bar);
+    }
+  }
+
+  function drawVu() {
+    if (!vuBars.length) return;
+    const amp = api.amp;
+    const t = performance.now() / 240;
+    vuBars.forEach((bar, i) => {
+      const shape = 0.4 + 0.6 * Math.abs(Math.sin(i * 0.55 + t));
+      const h = 3 + amp * 23 * shape;
+      bar.style.height = `${h.toFixed(1)}px`;
+    });
+  }
+
+  async function playBuffer(buffer, token) {
+    if (!ctx || token !== speakToken) return;
+    return new Promise((resolve) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(gain);
+      sources.push(src);
+      src.onended = () => {
+        sources = sources.filter((s) => s !== src);
+        resolve();
+      };
+      try { src.start(); } catch (e) { resolve(); }
+    });
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /* ── provider requests ───────────────────────────────── */
+  const abortables = new Set();
+
+  async function request(url, opts, timeoutMs) {
+    const ctrl = new AbortController();
+    abortables.add(ctrl);
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 25000);
+    try {
+      const res = await fetch(url, { ...opts, signal: ctrl.signal });
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.text()).slice(0, 220); } catch (e) { /* ignore */ }
+        throw new Error(`${res.status} ${detail || res.statusText}`);
+      }
+      return res;
+    } finally {
+      clearTimeout(timer);
+      abortables.delete(ctrl);
+    }
+  }
+
+  function proxyRequest(payload) {
+    return request(settings.proxy, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  }
+
+  async function fetchAudio(provider, text, shaped, cfg) {
+    const key = (cfg.keys && cfg.keys[provider]) || '';
+    const proxy = settings.proxy;
+
+    if (provider === 'elevenlabs') {
+      const settingsBody = {
+        stability: shaped.profile.eleven.stability,
+        similarity_boost: 0.82,
+        style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
+        use_speaker_boost: true,
+      };
+      const body = {
+        text: providerText(shaped, provider, cfg),
+        model_id: model(),
+        voice_settings: settingsBody,
+      };
+      const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream?optimize_streaming_latency=3&output_format=mp3_44100_128`;
+      const res = proxy
+        ? await proxyRequest({ provider, url, body })
+        : await request(url, {
+          method: 'POST',
+          headers: { 'xi-api-key': key, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      return toBuffer(await res.arrayBuffer());
+    }
+
+    if (provider === 'minimax') {
+      const body = {
+        model: model() || 'speech-02-hd',
+        text: providerText(shaped, provider, cfg),
+        stream: false,
+        voice_setting: {
+          voice_id: voiceId() || 'English_Graceful_Lady',
+          speed: clamp(shaped.pace, 0.5, 2),
+          vol: 1,
+          pitch: Math.round(shaped.pitch * 6),
+          emotion: shaped.profile.miniEmotion || 'happy',
+        },
+        audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
+      };
+      const group = cfg.group || '';
+      const url = `https://api.minimax.chat/v1/t2a_v2?GroupId=${encodeURIComponent(group)}`;
+      const res = proxy
+        ? await proxyRequest({ provider, url, body })
+        : await request(url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const json = await res.json();
+        const hex = json?.data?.audio;
+        if (!hex) throw new Error(json?.base_resp?.status_msg || 'minimax: no audio in response');
+        return hexToBuffer(hex);
+      }
+      return toBuffer(await res.arrayBuffer());
+    }
+
+    if (provider === 'cartesia') {
+      const body = {
+        model_id: model() || 'sonic-2',
+        transcript: shaped.text,
+        voice: { mode: 'id', id: voiceId() },
+        output_format: { container: 'mp3', bit_rate: 128000, sample_rate: 44100 },
+        speed: clamp(shaped.pace, 0.6, 1.5),
+        emotion: shaped.profile.cartesia,
+      };
+      const url = 'https://api.cartesia.ai/tts/bytes';
+      const res = proxy
+        ? await proxyRequest({ provider, url, body })
+        : await request(url, {
+          method: 'POST',
+          headers: {
+            'X-API-Key': key,
+            'Cartesia-Version': '2024-06-10',
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify(body),
+        });
+      return toBuffer(await res.arrayBuffer());
+    }
+
+    if (provider === 'openai') {
+      const instructions = `${shaped.profile.instructions} Pace ${shaped.pace.toFixed(2)}x, pitch ${shaped.pitch > 0 ? '+' : ''}${shaped.pitch.toFixed(2)}.` +
+        (cfg.humanise ? ' Take small audible breaths at commas; let the last words of a sentence soften.' : '');
+      const body = {
+        model: model() || 'gpt-4o-mini-tts',
+        voice: voiceId() || 'shimmer',
+        input: shaped.text,
+        instructions,
+        speed: clamp(shaped.pace, 0.25, 4),
+        response_format: 'mp3',
+      };
+      const res = proxy
+        ? await proxyRequest({ provider, url: 'https://api.openai.com/v1/audio/speech', body })
+        : await request('https://api.openai.com/v1/audio/speech', {
+          method: 'POST',
+          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      return toBuffer(await res.arrayBuffer());
+    }
+
+    throw new Error('unknown provider');
+  }
+
+  function toBuffer(ab) {
+    return ab instanceof ArrayBuffer ? ab : new Uint8Array(ab).buffer;
+  }
+
+  function hexToBuffer(hex) {
+    const len = hex.length >> 1;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return bytes.buffer;
+  }
+
+  /* ── browser speech ──────────────────────────────────── */
+  function browserVoices() {
+    if (!window.speechSynthesis) return [];
+    return window.speechSynthesis.getVoices().filter((v) => /en/i.test(v.lang));
+  }
+
+  function pickBrowserVoice() {
+    const list = browserVoices();
+    if (!list.length) return null;
+    if (settings.voiceId) {
+      const exact = list.find((v) => v.name === settings.voiceId || v.voiceURI === settings.voiceId);
+      if (exact) return exact;
+    }
+    const female = /samantha|zira|aria|jenny|female|google uk english female|sonia|libby|natasha|hazel|susan|karen|moira|tessa|veena/i;
+    return list.find((v) => female.test(v.name)) || list[0];
+  }
+
+  function browserSpeak(clause, shaped, cfg, token) {
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis) { resolve(); return; }
+      const u = new SpeechSynthesisUtterance(clause);
+      const v = pickBrowserVoice();
+      if (v) u.voice = v;
+      u.rate = clamp(shaped.pace, 0.6, 1.5);
+      u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);
+      u.volume = 1;
+      u.onend = () => resolve();
+      u.onerror = () => resolve();
+      window.speechSynthesis.speak(u);
+      fakeMeter(token);
+      // hard safety: some engines never fire onend
+      const est = Math.max(1200, clause.length * 62 / clamp(shaped.pace, 0.6, 1.5));
+      setTimeout(() => resolve(), est + 2500);
+    });
+  }
+
+  /* ── the public speak() ──────────────────────────────── */
+  const audioCache = new Map();
+
+  async function speak(text, opts) {
+    const cfg = { ...settings, ...(opts || {}) };
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    stop();
+
+    const token = ++speakToken;
+    speaking = true;
+    api.state = 'speaking';
+    if (api.onStart) api.onStart({ text: clean, provider: cfg.provider });
+
+    let emotion = cfg.emotion;
+    if (cfg.autoEmotion) {
+      const detected = detectEmotion(clean);
+      if (detected) emotion = detected;
+    }
+    api.emotion = emotion;
+
+    const clauses = splitSentences(clean);
+    const shapedClauses = clauses.map((c, i) => shape(c, emotion, cfg, i === clauses.length - 1));
+
+    const chain = [cfg.provider];
+    if (cfg.fallback && cfg.fallback !== cfg.provider) chain.push(cfg.fallback);
+    if (!chain.includes('browser')) chain.push('browser');
+
+    let provider = chain[0];
+    let announced = false;
+
+    for (let i = 0; i < shapedClauses.length; i++) {
+      if (token !== speakToken) break;
+      const shaped = shapedClauses[i];
+      let played = false;
+
+      for (const candidate of chain) {
+        if (token !== speakToken) break;
+        // never fire a request at a provider that has no key: go straight down the chain
+        if (candidate !== 'browser' && !api.providerReady(candidate)) {
+          if (api.onError && candidate === cfg.provider) {
+            api.onError(candidate, new Error('no key configured'));
+          }
+          continue;
+        }
+        try {
+          if (candidate === 'browser') {
+            if (!announced) { provider = 'browser'; announced = true; }
+            await browserSpeak(shaped.text, shaped, cfg, token);
+            played = true;
+            break;
+          }
+          ensureAudio();
+          const cacheKey = `${candidate}|${voiceId()}|${emotion}|${cfg.pace}|${cfg.pitch}|${shaped.text}`;
+          let buffer = cfg.cache ? audioCache.get(cacheKey) : null;
+          if (!buffer) {
+            const ab = await fetchAudio(candidate, shaped.text, shaped, cfg);
+            buffer = await ctx.decodeAudioData(ab.slice(0));
+            if (cfg.cache) {
+              if (audioCache.size > 60) audioCache.delete(audioCache.keys().next().value);
+              audioCache.set(cacheKey, buffer);
+            }
+          }
+          if (token !== speakToken) break;
+          if (!announced || provider !== candidate) {
+            provider = candidate;
+            announced = true;
+            if (api.onProvider) api.onProvider(candidate);
+          }
+          startMeter();
+          await playBuffer(buffer, token);
+          played = true;
+          break;
+        } catch (err) {
+          if (api.onError) api.onError(candidate, err);
+          if (candidate === chain[chain.length - 1]) {
+            // nothing left: speak nothing rather than hang silently
+            if (api.onError) api.onError('chain', new Error('all providers failed'));
+          }
+        }
+      }
+
+      if (!played && token === speakToken) break;
+      if (token !== speakToken) break;
+
+      if (cfg.humanise && i < shapedClauses.length - 1) {
+        const last = /[.!?…]$/.test(shaped.text);
+        await sleep((last ? 165 : 85) + Math.random() * 90);
+      }
+    }
+
+    if (token === speakToken) finish(token);
+  }
+
+  function finish(token) {
+    if (token !== speakToken) return;
+    speaking = false;
+    api.state = 'idle';
+    stopMeter();
+    if (api.onEnd) api.onEnd();
+  }
+
+  function stop() {
+    speakToken++;
+    speaking = false;
+    api.state = 'idle';
+    if (window.speechSynthesis) {
+      try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    }
+    sources.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } });
+    sources = [];
+    abortables.forEach((c) => { try { c.abort(); } catch (e) { /* ignore */ } });
+    abortables.clear();
+    stopMeter();
+    return true;
+  }
+
+  /* ── listening (mic + wake word) ─────────────────────── */
+  const rec = {
+    supported: !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+    instance: null,
+    on: false,
+    want: false,
+    wakeOnly: true,
+  };
+
+  function buildRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return null;
+    const r = new SR();
+    r.lang = 'en-US';
+    r.continuous = true;
+    r.interimResults = true;
+    r.maxAlternatives = 1;
+
+    r.onresult = (ev) => {
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const result = ev.results[i];
+        const transcript = result[0].transcript.trim();
+        if (!result.isFinal) {
+          if (api.onInterim) api.onInterim(transcript);
+          if (settings.bargeIn && api.state === 'speaking' && transcript.length > 2) {
+            stop();
+            if (api.onBargeIn) api.onBargeIn();
+          }
+          continue;
+        }
+        if (!transcript) continue;
+        if (rec.wakeOnly) {
+          const m = transcript.match(/\b(?:hey\s+)?ella\b[,:]?\s*(.*)/i);
+          if (!m) continue;
+          const rest = (m[1] || '').trim();
+          if (rest.length > 1) { if (api.onWake) api.onWake(rest); }
+          else { if (api.onWake) api.onWake(''); }
+        } else if (api.onWake) {
+          api.onWake(transcript);
+        }
+      }
+    };
+
+    r.onerror = (ev) => {
+      if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
+        rec.on = false;
+        rec.want = false;
+        if (api.onMicState) api.onMicState(false, 'mic blocked — allow mic permission');
+      }
+    };
+
+    r.onend = () => {
+      rec.on = false;
+      if (rec.want) {
+        setTimeout(() => { if (rec.want) listenOn(); }, 400);
+      } else if (api.onMicState) api.onMicState(false);
+    };
+    return r;
+  }
+
+  function listenOn(wakeOnly) {
+    if (!rec.supported) {
+      if (api.onMicState) api.onMicState(false, 'speech recognition needs Chrome or Edge');
+      return false;
+    }
+    if (wakeOnly !== undefined) rec.wakeOnly = wakeOnly;
+    rec.want = true;
+    if (!rec.instance) rec.instance = buildRecognition();
+    if (!rec.instance) return false;
+    try {
+      rec.instance.start();
+      rec.on = true;
+      if (api.onMicState) api.onMicState(true);
+      return true;
+    } catch (e) {
+      // already started
+      rec.on = true;
+      if (api.onMicState) api.onMicState(true);
+      return true;
+    }
+  }
+
+  function listenOff() {
+    rec.want = false;
+    if (rec.instance) { try { rec.instance.stop(); } catch (e) { /* ignore */ } }
+    rec.on = false;
+    if (api.onMicState) api.onMicState(false);
+  }
+
+  function toggleListen(opts) {
+    if (rec.on) { listenOff(); return false; }
+    return listenOn(opts && opts.wakeOnly !== undefined ? opts.wakeOnly : true);
+  }
+
+  /* ── public surface ──────────────────────────────────── */
+  const api = {
+    state: 'idle',
+    amp: 0,
+    emotion: DEFAULTS.emotion,
+    settings,
+    EMOTIONS,
+    LABELS,
+    DEFAULTS_BY_PROVIDER,
+    init() {
+      load();
+      api.settings = settings;
+      buildVu();
+      if (window.speechSynthesis) {
+        window.speechSynthesis.onvoiceschanged = () => { /* warm the voice list */ };
+        window.speechSynthesis.getVoices();
+      }
+      // unlock audio on the first gesture
+      const unlock = () => { ensureAudio(); window.removeEventListener('pointerdown', unlock); };
+      window.addEventListener('pointerdown', unlock, { once: true });
+      return settings;
+    },
+    load,
+    save,
+    speak,
+    stop,
+    isSpeaking: () => speaking,
+    providerLabel: (p) => LABELS[p || settings.provider] || p,
+    providerReady(p) {
+      const prov = p || settings.provider;
+      if (prov === 'browser') return true;
+      if (settings.proxy) return true;
+      if (prov === 'minimax') return !!(settings.keys.minimax && settings.group);
+      return !!(settings.keys[prov]);
+    },
+    currentVoiceLabel() {
+      const p = settings.provider;
+      const v = voiceId();
+      return v ? `${LABELS[p]} · ${v.length > 18 ? v.slice(0, 16) + '…' : v}` : LABELS[p];
+    },
+    listenOn,
+    listenOff,
+    toggleListen,
+    isListening: () => rec.on,
+    recSupported: rec.supported,
+    splitSentences,
+    detectEmotion,
+    emotionList: () => Object.keys(EMOTIONS),
+  };
+
+  window.ELLA = window.ELLA || {};
+  window.ELLA.voice = api;
+})();

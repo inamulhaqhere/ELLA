@@ -1,0 +1,1112 @@
+/* ELLA · app — boot, desk interaction, chat, voice lab, memory, guardrails, screen eyes. */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const V = () => window.ELLA.voice;
+  const B = () => window.ELLA.brain;
+  const A = () => window.ELLA.avatar;
+  const W = () => window.ELLA.widgets;
+
+  const app = {
+    muted: false,
+    screenStream: null,
+    cinemaOpen: false,
+    lastProviderError: null,
+    startedAt: Date.now(),
+  };
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  /* ── toasts ──────────────────────────────────────────── */
+  function toast(title, text, tone) {
+    const host = $('toasts');
+    if (!host) return;
+    const el = document.createElement('div');
+    el.className = `toast${tone ? ' ' + tone : ''}`;
+    el.innerHTML = `<i></i><p><b>${esc(title)}</b>${esc(text)}</p>`;
+    host.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 260);
+    }, tone === 'amber' ? 6400 : 4200);
+  }
+
+  /* ── log tail ────────────────────────────────────────── */
+  function log(tag, text) {
+    const host = $('log');
+    if (!host) return;
+    const row = document.createElement('div');
+    const time = new Date().toLocaleTimeString([], { hour12: false });
+    row.innerHTML = `<time>${time}</time><b>${esc(tag)}</b><span>${esc(text)}</span>`;
+    host.prepend(row);
+    while (host.children.length > 80) host.lastChild.remove();
+  }
+
+  /* ── tabs ────────────────────────────────────────────── */
+  function setTab(name) {
+    document.querySelectorAll('.tab').forEach((t) => {
+      const on = t.dataset.view === name;
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-selected', String(on));
+    });
+    document.querySelectorAll('.view').forEach((v) => {
+      v.classList.toggle('is-active', v.dataset.view === name);
+    });
+    if (name === 'talk') setTimeout(() => $('chatInput') && $('chatInput').focus(), 120);
+    log('ui.tab', name);
+  }
+
+  /* ── drawer ──────────────────────────────────────────── */
+  function setDrawer(open, tab) {
+    const d = $('drawer');
+    if (!d) return;
+    d.hidden = !open;
+    document.body.style.overflow = open ? 'hidden' : '';
+    if (open) {
+      if (tab) setDrawerTab(tab);
+      renderVoiceLab();
+      renderMemory();
+      renderAudit();
+      renderBrainPanel();
+    }
+  }
+
+  function setDrawerTab(tab) {
+    document.querySelectorAll('.dt').forEach((b) => b.classList.toggle('is-active', b.dataset.dtab === tab));
+    document.querySelectorAll('.dview').forEach((v) => v.classList.toggle('is-active', v.dataset.dview === tab));
+  }
+
+  /* ── presence ────────────────────────────────────────── */
+  const PRESENCE_LABEL = {
+    idle: 'IDLE', attentive: 'ATTENTIVE', listening: 'LISTENING', thinking: 'THINKING', speaking: 'SPEAKING',
+  };
+
+  function setPresenceUI(state) {
+    const chip = $('presenceChip');
+    const text = $('presenceText');
+    if (chip) {
+      chip.classList.remove('is-listening', 'is-thinking', 'is-speaking');
+      if (state === 'listening') chip.classList.add('is-listening');
+      if (state === 'thinking') chip.classList.add('is-thinking');
+      if (state === 'speaking') chip.classList.add('is-speaking');
+    }
+    if (text) text.textContent = PRESENCE_LABEL[state] || state.toUpperCase();
+    if ($('coreState')) $('coreState').textContent = (state === 'listening' ? 'LISTENING' : state.toUpperCase());
+    if ($('avatarState')) $('avatarState').textContent = (PRESENCE_LABEL[state] || state).toUpperCase();
+    if (A()) A().setState(state);
+  }
+
+  /* ── chat ────────────────────────────────────────────── */
+  function addMsg(who, text, opts) {
+    const host = $('chatLog');
+    if (!host) return null;
+    const wrap = document.createElement('div');
+    wrap.className = `msg msg-${who}`;
+    const label = who === 'me' ? 'YOU' : who === 'sys' ? 'SYSTEM' : 'ELLA';
+    wrap.innerHTML = `<span class="msg-who">${label}</span><div class="msg-b"></div>`;
+    const body = wrap.querySelector('.msg-b');
+    body.textContent = text || '';
+    host.appendChild(wrap);
+    if (!(opts && opts.noScroll)) host.scrollTop = host.scrollHeight;
+    return body;
+  }
+
+  let pendingReply = null;
+
+  async function send(text, opts) {
+    const clean = String(text || '').trim();
+    if (!clean) return;
+    addMsg('me', clean);
+    if (B()) B().pushMessage('me', clean);
+    if (B()) B().broadcast(clean);
+    log('chat.in', clean.slice(0, 70));
+
+    const body = addMsg('ella', '');
+    const spawn = document.createElement('span');
+    spawn.textContent = '…';
+    body.appendChild(spawn);
+
+    let buffer = '';
+    let first = true;
+
+    const voiceOn = !(opts && opts.silent) && !app.muted;
+
+    try {
+      const route = B().route(clean);
+      updateRouteChip(route);
+      await B().ask(clean, {
+        onToken: (piece) => {
+          if (first) { spawn.remove(); first = false; }
+          buffer += piece;
+          body.textContent = buffer;
+          body.closest('.msg').parentElement.scrollTop = body.closest('.msg').parentElement.scrollHeight;
+        },
+        onRoute: (r) => updateRouteChip(r),
+        onError: (err) => {
+          log('chat.err', String(err.message || err).slice(0, 120));
+        },
+        onDone: (result) => {
+          if (!buffer) { body.textContent = result.text || ''; }
+          if (B()) B().pushMessage('ella', result.text || buffer);
+          pendingReply = result;
+        },
+      });
+    } catch (err) {
+      if (first) spawn.remove();
+      body.textContent = 'Something broke on my side: ' + (err.message || err);
+      log('chat.err', String(err.message || err));
+    }
+
+    const reply = (pendingReply && pendingReply.text) || buffer;
+    pendingReply = null;
+    if (reply && voiceOn) speak(reply, { tag: 'chat' });
+    if (reply && W()) W().setLedText(reply.slice(0, 48));
+  }
+
+  function speak(text, opts) {
+    if (app.muted) { toast('MUTED', 'Unmute in the top bar to hear her.', 'amber'); return; }
+    const v = V();
+    if (!v) return;
+    v.speak(text, opts && opts.voiceOpts);
+  }
+
+  function updateRouteChip(route) {
+    const el = $('routeChip');
+    if (!el) return;
+    el.textContent = String(route || '').toUpperCase();
+    el.style.color = route === 'cloud' ? '#ffc46b' : '#6ff0ff';
+    el.style.borderColor = route === 'cloud' ? 'rgba(255,196,107,.4)' : 'rgba(111,240,255,.28)';
+  }
+
+  /* ── emotion chip ────────────────────────────────────── */
+  function updateEmotionChip() {
+    const v = V();
+    if (!v) return;
+    const el = $('emotionChip');
+    if (el) el.textContent = `emotion: ${v.settings.emotion}`;
+  }
+
+  function cycleEmotion() {
+    const v = V();
+    if (!v) return;
+    const list = v.emotionList();
+    const i = list.indexOf(v.settings.emotion);
+    const next = list[(i + 1) % list.length];
+    v.save({ emotion: next });
+    updateEmotionChip();
+    renderVoiceLab();
+    toast('VOICE', `Emotion set to ${next}.`, 'pink');
+    speak(`Okay — ${next}. Like this?`);
+  }
+
+  function updateVoiceChips() {
+    const v = V();
+    if (!v) return;
+    const label = v.currentVoiceLabel();
+    if ($('voiceChip')) $('voiceChip').textContent = `voice: ${v.settings.provider}`;
+    if ($('avatarProvider')) {
+      $('avatarProvider').textContent = v.providerReady()
+        ? `voice: ${v.settings.provider}`
+        : `voice: ${v.settings.provider} · no key`;
+    }
+    if ($('voiceCardTitle')) $('voiceCardTitle').textContent = label;
+    if ($('voiceCardNote')) {
+      $('voiceCardNote').textContent = v.providerReady()
+        ? 'ready · all five dialects wired'
+        : 'add a key in the voice lab — browser voice active meanwhile';
+    }
+  }
+
+  /* ── mic ─────────────────────────────────────────────── */
+  function setMicUI(on, note) {
+    const chip = $('micChip');
+    if (chip) chip.classList.toggle('chip-live', on);
+    if ($('micLabel')) $('micLabel').textContent = on ? 'LIVE' : 'MIC';
+    if ($('chatMic')) $('chatMic').classList.toggle('is-live', on);
+    if ($('avatarMic')) $('avatarMic').textContent = on ? 'LISTENING' : 'TALK';
+    if (note) toast('MIC', note, 'amber');
+  }
+
+  function toggleMic() {
+    const v = V();
+    if (!v) return;
+    if (!v.recSupported) {
+      toast('MIC', 'Speech recognition needs Chrome or Edge. Typing still works.', 'amber');
+      return;
+    }
+    const on = v.toggleListen({ wakeOnly: true });
+    if (on) {
+      setPresenceUI('listening');
+      log('mic', 'wake word armed');
+    } else {
+      setPresenceUI('idle');
+      log('mic', 'off');
+    }
+  }
+
+  function onHeard(transcript) {
+    const clean = String(transcript || '').trim();
+    if (!clean) {
+      setPresenceUI('attentive');
+      speak(app.muted ? '' : 'I\'m here.');
+      log('mic', 'wake word');
+      return;
+    }
+    setPresenceUI('attentive');
+    log('mic.heard', clean.slice(0, 70));
+    setTab('talk');
+    send(clean);
+  }
+
+  /* ── status speech ───────────────────────────────────── */
+  function statusText() {
+    const v = V();
+    const b = B();
+    const batt = b && b.ambient.battery;
+    const bits = [];
+    bits.push('All systems are in the green.');
+    bits.push(`Voice is running on ${v ? v.providerLabel(v.settings.provider) : 'browser'}, emotion ${v ? v.settings.emotion : 'warm'}.`);
+    if (batt) bits.push(`Battery ${batt.level} percent${batt.charging ? ', charging' : ''}.`);
+    bits.push(`${b ? b.mem.all().length : 0} things kept in memory.`);
+    return bits.join(' ');
+  }
+
+  function speakStatus() {
+    const text = statusText();
+    addMsg('sys', text);
+    if (W()) W().setLedText('STATUS · NOMINAL');
+    speak(text);
+    cinema(text, 6000);
+  }
+
+  /* ── cinema ──────────────────────────────────────────── */
+  function cinema(text, duration) {
+    const layer = $('cinema');
+    const line = $('cinemaLine');
+    if (!layer || !line) return;
+    app.cinemaOpen = true;
+    layer.hidden = false;
+    document.body.classList.add('is-cinema');
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    line.innerHTML = words
+      .map((w, i) => `<span style="animation-delay:${(i * 0.14).toFixed(2)}s" class="${i % 7 === 3 ? 'hi' : ''}">${esc(w)}</span>`)
+      .join(' ');
+    const close = () => {
+      app.cinemaOpen = false;
+      layer.hidden = true;
+      document.body.classList.remove('is-cinema');
+      layer.removeEventListener('click', close);
+    };
+    layer.addEventListener('click', close);
+    if (duration) setTimeout(() => { if (app.cinemaOpen) close(); }, duration);
+  }
+
+  /* ── screen vision ───────────────────────────────────── */
+  let screenRaf = 0;
+
+  async function shareScreen() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+      toast('SCREEN', 'This browser cannot share a window here.', 'amber');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 4 }, audio: false });
+      app.screenStream = stream;
+      const video = document.createElement('video');
+      video.srcObject = stream;
+      video.muted = true;
+      await video.play();
+      const canvas = $('screenCanvas');
+      const ctx = canvas.getContext('2d');
+      const paint = () => {
+        if (!app.screenStream) return;
+        const box = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        if (canvas.width !== Math.round(box.width * dpr) || canvas.height !== Math.round(box.height * dpr)) {
+          canvas.width = Math.round(box.width * dpr);
+          canvas.height = Math.round(box.height * dpr);
+        }
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        const ratio = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight) || 1;
+        const w = video.videoWidth * ratio;
+        const h = video.videoHeight * ratio;
+        ctx.fillStyle = '#04070c';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        if (video.videoWidth) ctx.drawImage(video, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        screenRaf = requestAnimationFrame(paint);
+      };
+      app.screenVideo = video;
+      paint();
+      if ($('screenMeta')) $('screenMeta').textContent = 'live';
+      if ($('screenNote')) $('screenNote').textContent = 'Sharing. Say “read it” or press READ IT.';
+      stream.getVideoTracks()[0].onended = stopScreen;
+      B().audit.log('screen.share', 'window shared', { deny: false });
+      toast('EYES', 'Window shared. Nothing leaves this machine unless you ask her to read it.', 'pink');
+      log('screen', 'stream live');
+    } catch (err) {
+      toast('SCREEN', 'Share cancelled.', 'amber');
+      log('screen.err', String(err.name || err));
+    }
+  }
+
+  function stopScreen() {
+    if (screenRaf) cancelAnimationFrame(screenRaf);
+    screenRaf = 0;
+    if (app.screenStream) app.screenStream.getTracks().forEach((t) => t.stop());
+    app.screenStream = null;
+    if ($('screenMeta')) $('screenMeta').textContent = 'off';
+    if ($('screenNote')) $('screenNote').textContent = 'Share a window and Ella describes it, or reads an error off it and explains the fix.';
+  }
+
+  async function readScreen() {
+    if (!app.screenStream || !app.screenVideo) { toast('EYES', 'Share a window first.', 'amber'); return; }
+    const canvas = document.createElement('canvas');
+    const v = app.screenVideo;
+    const scale = Math.min(1, 1280 / (v.videoWidth || 1280));
+    canvas.width = Math.round((v.videoWidth || 1280) * scale);
+    canvas.height = Math.round((v.videoHeight || 720) * scale);
+    canvas.getContext('2d').drawImage(v, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+    setPresenceUI('thinking');
+    const body = addMsg('ella', '');
+    body.textContent = '…';
+    try {
+      let out = '';
+      await B().askImage(dataUrl, 'What is on this screen? If there is an error, quote the core line and give the fix in one sentence.', (t) => {
+        out += t;
+        body.textContent = out;
+      });
+      if (!out) throw new Error('empty answer');
+      B().pushMessage('ella', out);
+      speak(out);
+      B().audit.log('screen.read', 'one frame sent to the model');
+    } catch (err) {
+      const msg = 'I cannot read this without a vision model — add a cloud key in the brain panel, then say it again.';
+      body.textContent = msg;
+      speak(msg);
+      log('screen.err', String(err.message || err));
+    }
+    setPresenceUI('idle');
+  }
+
+  /* ── memory UI ───────────────────────────────────────── */
+  function renderMemory() {
+    const list = $('memList');
+    const b = B();
+    if (!list || !b) return;
+    const items = b.mem.all();
+    if ($('memMeta')) $('memMeta').textContent = `${items.length} fact${items.length === 1 ? '' : 's'}`;
+    const latest = items[0];
+    if ($('memLatest')) {
+      $('memLatest').textContent = latest ? latest.text : 'nothing kept yet — say “Ella, keep that.”';
+    }
+    const pinned = b.mem.pinned();
+    if ($('pinnedCard')) $('pinnedCard').textContent = pinned ? `“${pinned.text}”` : 'nothing pinned';
+    if ($('pinnedNote')) {
+      $('pinnedNote').textContent = pinned
+        ? `kept ${timeAgo(pinned.at)}${pinned.pinned ? ' · pinned' : ''}`
+        : 'say “remember this…” in the chat';
+    }
+
+    if (!list) return;
+    list.innerHTML = '';
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.className = 'mem-empty';
+      li.textContent = 'Empty. Everything she learns lands here and stays deletable.';
+      list.appendChild(li);
+      return;
+    }
+    items.slice(0, 40).forEach((m) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="m-b">${esc(m.text)}</span><time>${timeAgo(m.at)}</time><button class="m-del" aria-label="Delete memory" data-mem="${m.id}">×</button>`;
+      list.appendChild(li);
+    });
+  }
+
+  function timeAgo(ts) {
+    const d = Math.max(0, Date.now() - ts);
+    const min = Math.floor(d / 60000);
+    if (min < 1) return 'just now';
+    if (min < 60) return `${min}m ago`;
+    const h = Math.floor(min / 60);
+    if (h < 24) return `${h}h ago`;
+    return `${Math.floor(h / 24)}d ago`;
+  }
+
+  /* ── audit + guardrails ──────────────────────────────── */
+  function renderAudit() {
+    const host = $('auditList');
+    const b = B();
+    if (!host || !b) return;
+    const items = b.audit.all().slice(0, 40);
+    host.innerHTML = '';
+    if (!items.length) {
+      const li = document.createElement('li');
+      li.textContent = 'no entries yet';
+      host.appendChild(li);
+      return;
+    }
+    items.forEach((a) => {
+      const li = document.createElement('li');
+      li.className = a.ok ? 'ok' : 'deny';
+      li.innerHTML = `<time>${new Date(a.at).toLocaleTimeString([], { hour12: false })}</time><b>${esc(a.action)}</b><span>${esc(a.detail)}</span>`;
+      host.appendChild(li);
+    });
+  }
+
+  function renderGuard() {
+    const b = B();
+    if (!b) return;
+    const g = b.guard.get();
+    if ($('gRead')) $('gRead').checked = g.read;
+    if ($('gWrite')) $('gWrite').checked = g.write;
+    if ($('gShell')) $('gShell').checked = g.shell;
+    if ($('gConfirm')) $('gConfirm').checked = g.confirm;
+    if ($('gNudge')) $('gNudge').checked = g.nudge;
+  }
+
+  function killSwitch() {
+    const b = B();
+    b.guard.set({ killed: true, read: false, write: false, shell: false, nudge: false });
+    b.stop();
+    if (V()) V().stop();
+    if (V()) V().listenOff();
+    stopScreen();
+    renderGuard();
+    renderAudit();
+    setPresenceUI('idle');
+    log('guard.kill', 'all capabilities revoked');
+    toast('KILL SWITCH', 'All capabilities revoked, voice stopped. Re-enable one by one above.', 'amber');
+  }
+
+  function undoLast() {
+    const b = B();
+    const last = b.audit.all().find((a) => a.ok);
+    if (!last) { toast('UNDO', 'Nothing to undo yet.', 'amber'); return; }
+    if (last.action === 'memory.add') {
+      const items = b.mem.all();
+      const target = items[0];
+      if (target) {
+        b.mem.remove(target.id);
+        b.audit.log('undo.memory', `removed “${target.text.slice(0, 60)}”`);
+        renderAudit();
+        toast('UNDO', `Forgot: ${target.text.slice(0, 80)}`);
+        return;
+      }
+    }
+    b.audit.log('undo.none', `nothing reversible for ${last.action}`);
+    renderAudit();
+    toast('UNDO', `“${last.action}” is not reversible here — the audit entry stays.`, 'amber');
+  }
+
+  /* ── voice lab ───────────────────────────────────────── */
+  function renderVoiceLab() {
+    const v = V();
+    if (!v) return;
+    const s = v.settings;
+    if ($('vProvider')) $('vProvider').value = s.provider;
+    if ($('vFallback')) $('vFallback').value = s.fallback;
+    if ($('vVoice')) $('vVoice').value = s.voiceId || '';
+    if ($('vModel')) {
+      $('vModel').value = s.model || '';
+      const def = v.DEFAULTS_BY_PROVIDER[s.provider] || {};
+      $('vModel').placeholder = def.model || 'model id';
+      if ($('vVoice')) $('vVoice').placeholder = def.voiceId ? `default: ${def.voiceId}` : 'provider voice id (blank = her default)';
+    }
+    if ($('vProxy')) $('vProxy').value = s.proxy || '';
+    if ($('vGroup')) $('vGroup').value = s.group || '';
+    if ($('vEmotion')) $('vEmotion').value = s.emotion;
+    if ($('vIntensity')) $('vIntensity').value = s.intensity;
+    if ($('vIntensityOut')) $('vIntensityOut').textContent = Number(s.intensity).toFixed(2);
+    if ($('vBreath')) $('vBreath').value = s.breath;
+    if ($('vBreathOut')) $('vBreathOut').textContent = Number(s.breath).toFixed(2);
+    if ($('vPace')) $('vPace').value = s.pace;
+    if ($('vPaceOut')) $('vPaceOut').textContent = Number(s.pace).toFixed(2);
+    if ($('vPitch')) $('vPitch').value = s.pitch;
+    if ($('vPitchOut')) $('vPitchOut').textContent = Number(s.pitch).toFixed(2);
+    if ($('vAutoEmotion')) $('vAutoEmotion').checked = s.autoEmotion;
+    if ($('vHumanise')) $('vHumanise').checked = s.humanise;
+    if ($('vBargeIn')) $('vBargeIn').checked = s.bargeIn;
+    if ($('vCache')) $('vCache').checked = s.cache;
+    if ($('vWake')) $('vWake').checked = s.wake;
+
+    const key = (s.keys && s.keys[s.provider]) || '';
+    if ($('vKey')) {
+      $('vKey').value = key;
+      $('vKey').placeholder = s.provider === 'browser' ? 'browser voice needs no key' : 'paste provider key';
+    }
+    if ($('keyState')) $('keyState').textContent = key ? 'saved in this browser' : 'not set';
+    if ($('groupField')) $('groupField').style.display = (s.provider === 'minimax' || s.fallback === 'minimax') ? '' : 'none';
+
+    document.querySelectorAll('.prov').forEach((p) => p.classList.toggle('is-active', p.dataset.provider === s.provider));
+
+    if ($('voiceStatus')) {
+      const ready = v.providerReady();
+      $('voiceStatus').textContent = ready
+        ? `Ready: ${v.providerLabel()}${s.proxy ? ' via your proxy' : ''}. Fallback: ${v.providerLabel(s.fallback)}, then browser speech.`
+        : `No key for ${v.providerLabel()} yet — she will speak with ${v.providerLabel(s.fallback)}, then the browser voice. Keys stay in this browser only.`;
+    }
+    updateVoiceChips();
+    updateEmotionChip();
+  }
+
+  function saveVoice(patch) {
+    const v = V();
+    if (!v) return;
+    v.save(patch);
+    renderVoiceLab();
+  }
+
+  /* ── brain panel ─────────────────────────────────────── */
+  function renderBrainPanel() {
+    const b = B();
+    if (!b) return;
+    const s = b.settings.get();
+    if ($('bLocalUrl')) $('bLocalUrl').value = s.localUrl || '';
+    if ($('bLocalModel')) $('bLocalModel').value = s.localModel || '';
+    if ($('bCloudUrl')) $('bCloudUrl').value = s.cloudUrl || '';
+    if ($('bCloudKey')) $('bCloudKey').value = s.cloudKey || '';
+    if ($('bCloudModel')) $('bCloudModel').value = s.cloudModel || '';
+    if ($('bTokens')) $('bTokens').value = s.threshold;
+    if ($('bTokensOut')) $('bTokensOut').textContent = s.threshold;
+    if ($('brainStatus')) {
+      $('brainStatus').textContent = (s.localModel || (s.cloudUrl && s.cloudKey))
+        ? `Router: local below ${s.threshold} words, cloud above. Local ${s.localModel || '—'} · cloud ${s.cloudModel || '—'}.`
+        : 'No model configured yet — she answers with intent rules only.';
+    }
+  }
+
+  async function testBrain() {
+    const b = B();
+    if ($('brainStatus')) $('brainStatus').textContent = 'checking…';
+    const res = await b.test();
+    if ($('brainStatus')) $('brainStatus').textContent = `local: ${res.local} · cloud: ${res.cloud}`;
+    toast('BRAIN', `Local ${res.local} · cloud ${res.cloud}`, res.local === 'unreachable' && res.cloud !== 'reachable · key accepted' ? 'amber' : null);
+  }
+
+  /* ── boot ────────────────────────────────────────────── */
+  const BOOT_LINES = [
+    ['core', 'kernel up · arm64'],
+    ['voice', 'provider chain armed'],
+    ['router', 'local / cloud split ready'],
+    ['face', 'avatar rig online'],
+    ['memory', 'store mounted'],
+    ['guard', 'capabilities scoped'],
+  ];
+
+  function runBoot(fast) {
+    const overlay = $('boot');
+    const list = $('bootLog');
+    if (!overlay || !list) return;
+    document.body.classList.add('is-booting');
+    overlay.classList.remove('is-done');
+    list.innerHTML = '';
+    let i = 0;
+    const step = () => {
+      if (i >= BOOT_LINES.length) {
+        setTimeout(() => {
+          overlay.classList.add('is-done');
+          document.body.classList.remove('is-booting');
+          if (!fast) speak('Online. I can see the desk, hear you, and I am listening for my name.', { voiceOpts: { autoEmotion: false } });
+        }, fast ? 120 : 520);
+        return;
+      }
+      const [tag, text] = BOOT_LINES[i++];
+      const li = document.createElement('li');
+      li.innerHTML = `<span>${esc(tag)}</span><span>${esc(text)}</span><b>ok</b>`;
+      list.appendChild(li);
+      setTimeout(step, fast ? 110 : 240);
+    };
+    step();
+    overlay.onclick = () => {
+      if (i < BOOT_LINES.length) return;
+      overlay.classList.add('is-done');
+      document.body.classList.remove('is-booting');
+    };
+  }
+
+  /* ── LED ─────────────────────────────────────────────── */
+  let ledMode = 0;
+  const LED_LINES = ['ELLA · HELLO, WORLD', 'LISTENING · SAY MY NAME', 'ELLA · SETUP', 'VOICE LAB READY'];
+
+  function pushLed() {
+    if (!W()) return;
+    ledMode = (ledMode + 1) % LED_LINES.length;
+    W().setLedText(LED_LINES[ledMode]);
+    flashKey('led');
+    log('led', LED_LINES[ledMode]);
+  }
+
+  function flashKey(act) {
+    document.querySelectorAll(`.key[data-act="${act}"]`).forEach((k) => {
+      k.classList.add('key-active');
+      setTimeout(() => k.classList.remove('key-active'), 420);
+    });
+  }
+
+  /* ── emotion demo ────────────────────────────────────── */
+  async function emotionDemo() {
+    const v = V();
+    if (!v) return;
+    const line = 'Here — this is what I sound like when it matters.';
+    const list = ['warm', 'seductive', 'playful', 'caring', 'excited', 'apologetic', 'focused', 'urgent'];
+    for (const emotion of list) {
+      addMsg('sys', `${emotion.toUpperCase()} — “${line}”`);
+      updateEmotionChip();
+      // speak sequentially; the loop awaits each finish
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((resolve) => {
+        let done = false;
+        const prevEnd = v.onEnd;
+        v.onEnd = () => {
+          if (done) return;
+          done = true;
+          v.onEnd = prevEnd;
+          if (prevEnd) prevEnd();
+          resolve();
+        };
+        v.save({ emotion });
+        v.speak(line, { autoEmotion: false });
+        setTimeout(() => { if (!done) { done = true; v.onEnd = prevEnd; resolve(); } }, 9000);
+      });
+      // eslint-disable-next-line no-await-in-loop
+      await new Promise((r) => setTimeout(r, 320));
+    }
+    v.save({ emotion: 'warm' });
+    renderVoiceLab();
+    toast('MOOD TEST', 'Every emotion spoken — pick your default in the voice lab.', 'pink');
+  }
+
+  /* ── handoff ─────────────────────────────────────────── */
+  function doHandoff() {
+    const b = B();
+    const payload = b.handoff();
+    const url = location.href.split('#')[0];
+    toast('HANDOFF', `Session saved (${payload.session.messages.length} messages). Open ${url} on your phone — same browser profile, or your tunnel host.`, 'pink');
+    log('handoff', `${payload.session.messages.length} messages · ${payload.memory.length} memories`);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).catch(() => {});
+    }
+  }
+
+  /* ── clocks + cards ──────────────────────────────────── */
+  function startClocks() {
+    const pad = (n) => String(n).padStart(2, '0');
+    const tick = () => {
+      const now = new Date();
+      if ($('clock')) $('clock').textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      const up = Math.floor((Date.now() - app.startedAt) / 1000);
+      if ($('uptime')) $('uptime').textContent = `${pad(Math.floor(up / 3600))}:${pad(Math.floor((up % 3600) / 60))}:${pad(up % 60)}`;
+    };
+    tick();
+    setInterval(tick, 1000);
+  }
+
+  function startDrift() {
+    let net = 72.7, cpu = 34, temp = 41;
+    setInterval(() => {
+      net = Math.max(12, Math.min(96, net + (Math.random() - 0.5) * 5));
+      cpu = Math.max(6, Math.min(92, cpu + (Math.random() - 0.5) * 7));
+      temp = Math.max(36, Math.min(74, temp + (Math.random() - 0.5) * 1.4));
+      if ($('chipNet')) $('chipNet').textContent = net.toFixed(1);
+      if ($('chipCpu')) $('chipCpu').textContent = String(Math.round(cpu));
+      if ($('tempValue')) $('tempValue').innerHTML = `${Math.round(temp)}<small>°C</small>`;
+      if ($('loadValue')) $('loadValue').textContent = String(Math.round(temp));
+      if ($('teleValue')) $('teleValue').textContent = (96 + Math.random() * 3).toFixed(1);
+    }, 2400);
+
+    const lines = [
+      ['boot', 'cold start complete · 1.42s'],
+      ['voice', 'provider chain armed · 5 dialects'],
+      ['eyes', 'three feeds nominal'],
+      ['router', 'local lane ready'],
+      ['memory', 'synced to this browser'],
+      ['guard', 'scopes loaded'],
+      ['face', 'gaze tracking on'],
+    ];
+    const track = $('tickerTrack');
+    if (track) {
+      const html = lines.map(([k, v]) => `<span><b>${k}</b> · ${v}</span>`).join('');
+      track.innerHTML = html + html;
+    }
+  }
+
+  function updateBatteryUI() {
+    const b = B();
+    const batt = b && b.ambient.battery;
+    if ($('battValue')) $('battValue').innerHTML = batt ? `${batt.level}<small>%</small>` : `—<small>%</small>`;
+    if ($('battMeter')) {
+      const bar = $('battMeter').querySelector('i');
+      if (bar) bar.style.setProperty('--w', batt ? `${Math.max(4, batt.level)}%` : '0%');
+    }
+    if ($('battNote')) {
+      $('battNote').textContent = batt
+        ? (batt.charging ? 'charging · mains' : batt.level < 20 ? 'low · plug in soon' : 'discharging')
+        : 'battery api not available';
+    }
+  }
+
+  /* ── action handler ──────────────────────────────────── */
+  function handleIntent(intent) {
+    if (!intent) return;
+    if (intent.type === 'tab') setTab(intent.value);
+    if (intent.type === 'mute') {
+      app.muted = !!intent.value;
+      if (app.muted && V()) V().stop();
+      toast('VOICE', app.muted ? 'Muted.' : 'Unmuted.', app.muted ? 'amber' : null);
+    }
+  }
+
+  const ACTIONS = {
+    mic: () => toggleMic(),
+    speak: () => speakStatus(),
+    cinema: () => cinema('Some nights the desk is the only warm light in the room — and I am right here in it.'),
+    led: () => pushLed(),
+    boot: () => runBoot(false),
+    'boot-led': () => { W().setLedText('ELLA · HELLO, WORLD'); flashKey('boot'); setTab('home'); },
+    reset: () => {
+      if ($('chatLog')) $('chatLog').innerHTML = '';
+      addMsg('sys', 'Log cleared. Memory untouched.');
+      log('ui.reset', 'chat cleared');
+      if (W()) W().setLedText('ELLA · RESET');
+    },
+    drawer: (el) => setDrawer(true, el.dataset.tab),
+    'drawer-close': () => setDrawer(false),
+    'voice-test': () => {
+      const text = ($('vTest') && $('vTest').value) || 'Hey. This is me.';
+      const v = V();
+      if (!v.providerReady()) {
+        toast('VOICE', `${v.providerLabel()} has no key — trying ${v.providerLabel(v.settings.fallback)}, then browser voice.`, 'amber');
+      }
+      v.speak(text);
+      log('voice.test', text.slice(0, 60));
+    },
+    'emotion-demo': () => emotionDemo(),
+    'emotion-cycle': () => cycleEmotion(),
+    handoff: () => doHandoff(),
+    screen: () => shareScreen(),
+    'screen-read': () => readScreen(),
+    'brain-test': () => testBrain(),
+    kill: () => killSwitch(),
+    undo: () => undoLast(),
+    'mem-add': () => {
+      const input = $('memInput');
+      const text = input && input.value;
+      if (!text) return;
+      const entry = B().mem.add(text);
+      if (entry) {
+        B().audit.log('memory.add', text.slice(0, 80));
+        input.value = '';
+        renderMemory();
+        renderAudit();
+        toast('MEMORY', `Kept: ${String(text).slice(0, 70)}`);
+      }
+    },
+    'mem-clear': () => {
+      B().mem.clear();
+      B().audit.log('memory.clear', 'all facts deleted');
+      renderMemory();
+      renderAudit();
+      toast('MEMORY', 'Everything forgotten.', 'amber');
+    },
+    'mem-export': () => {
+      const data = JSON.stringify(B().mem.all(), null, 2);
+      const blob = new Blob([data], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'ella-memory.json';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      B().audit.log('memory.export', 'json downloaded');
+      renderAudit();
+    },
+  };
+
+  function onAction(el) {
+    const act = el.dataset.act;
+    const fn = ACTIONS[act];
+    if (fn) { fn(el); return; }
+    log('ui.act', act || 'unknown');
+  }
+
+  /* ── bind ────────────────────────────────────────────── */
+  function bind() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (el) { e.preventDefault(); onAction(el); return; }
+      const prov = e.target.closest('.prov');
+      if (prov) {
+        saveVoice({ provider: prov.dataset.provider, voiceId: '', model: '' });
+        const v = V();
+        if (prov.dataset.provider !== 'browser' && !v.providerReady()) {
+          toast('VOICE', `${v.providerLabel()} selected — paste a key below to switch her on.`, 'amber');
+        }
+        return;
+      }
+      const dt = e.target.closest('.dt');
+      if (dt) { setDrawerTab(dt.dataset.dtab); return; }
+      const view = e.target.closest('.tab');
+      if (view) { setTab(view.dataset.view); return; }
+      const del = e.target.closest('[data-mem]');
+      if (del) {
+        const id = del.dataset.mem;
+        const item = B().mem.all().find((m) => m.id === id);
+        B().mem.remove(id);
+        B().audit.log('memory.remove', item ? item.text.slice(0, 70) : id);
+        renderMemory();
+        renderAudit();
+        return;
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.target.matches('input, textarea, select')) {
+        if (e.key === 'Escape') e.target.blur();
+        return;
+      }
+      if (e.key === '1') setTab('home');
+      if (e.key === '2') setTab('eyes');
+      if (e.key === '3') setTab('talk');
+      if (e.key === '4') setTab('ask');
+      if (e.key === ' ') { e.preventDefault(); toggleMic(); }
+      if (e.key === 'Escape') {
+        if ($('drawer') && !$('drawer').hidden) setDrawer(false);
+        else if (app.cinemaOpen) $('cinema').click();
+        else if (V()) V().stop();
+      }
+      if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) speakStatus();
+    });
+
+    const form = $('chatForm');
+    if (form) {
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = $('chatInput');
+        const text = input.value;
+        input.value = '';
+        send(text);
+      });
+    }
+
+    const photo = $('photoInput');
+    if (photo) {
+      photo.addEventListener('change', () => {
+        const file = photo.files && photo.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          A().setPhoto(reader.result);
+          toast('FACE', 'Photo mode on — she keeps breathing and lighting up when she talks.', 'pink');
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // voice lab bindings
+    const bindField = (id, key, cast) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        let value = el.value;
+        if (cast === 'num') value = Number(value);
+        if (cast === 'bool') value = el.checked;
+        if (key === 'key') {
+          const s = V().settings;
+          const keys = { ...(s.keys || {}), [s.provider]: value };
+          saveVoice({ keys });
+        } else {
+          saveVoice({ [key]: value });
+        }
+        if (key === 'wake') {
+          if (V().isListening() && !value) V().listenOff();
+        }
+        log('voice.cfg', `${key} → ${key === 'key' ? (value ? 'set' : 'cleared') : value}`);
+      });
+      if (cast === 'num') {
+        el.addEventListener('input', () => {
+          const out = $(id + 'Out');
+          if (out) out.textContent = Number(el.value).toFixed(2);
+        });
+      }
+    };
+
+    bindField('vProvider', 'provider');
+    bindField('vFallback', 'fallback');
+    bindField('vKey', 'key');
+    bindField('vGroup', 'group');
+    bindField('vVoice', 'voiceId');
+    bindField('vModel', 'model');
+    bindField('vProxy', 'proxy');
+    bindField('vEmotion', 'emotion');
+    bindField('vIntensity', 'intensity', 'num');
+    bindField('vBreath', 'breath', 'num');
+    bindField('vPace', 'pace', 'num');
+    bindField('vPitch', 'pitch', 'num');
+    bindField('vAutoEmotion', 'autoEmotion', 'bool');
+    bindField('vHumanise', 'humanise', 'bool');
+    bindField('vBargeIn', 'bargeIn', 'bool');
+    bindField('vCache', 'cache', 'bool');
+    bindField('vWake', 'wake', 'bool');
+
+    // brain bindings
+    const bindBrain = (id, key, cast) => {
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        let value = el.value;
+        if (cast === 'num') value = Number(value);
+        B().settings.set({ [key]: value });
+        renderBrainPanel();
+      });
+      if (cast === 'num') {
+        el.addEventListener('input', () => {
+          if (id === 'bTokens' && $('bTokensOut')) $('bTokensOut').textContent = el.value;
+        });
+      }
+    };
+    bindBrain('bLocalUrl', 'localUrl');
+    bindBrain('bLocalModel', 'localModel');
+    bindBrain('bCloudUrl', 'cloudUrl');
+    bindBrain('bCloudKey', 'cloudKey');
+    bindBrain('bCloudModel', 'cloudModel');
+    bindBrain('bTokens', 'threshold', 'num');
+
+    // memory + guard bindings
+    const memInput = $('memInput');
+    if (memInput) {
+      memInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          ACTIONS['mem-add']();
+        }
+      });
+    }
+
+    ['gRead:read', 'gWrite:write', 'gShell:shell', 'gConfirm:confirm', 'gNudge:nudge'].forEach((pair) => {
+      const [id, key] = pair.split(':');
+      const el = $(id);
+      if (!el) return;
+      el.addEventListener('change', () => {
+        B().guard.set({ [key]: el.checked, ...(el.checked ? { killed: false } : {}) });
+        renderAudit();
+        if (key === 'nudge' && el.checked) toast('NUDGES', 'She may speak up to three times a day, unprompted.', 'pink');
+      });
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && $('drawer') && !$('drawer').hidden) setDrawer(false);
+    });
+  }
+
+  /* ── voice callbacks ─────────────────────────────────── */
+  function wireVoice() {
+    const v = V();
+    if (!v) return;
+    v.onStart = () => {
+      setPresenceUI('speaking');
+      if ($('coreLine')) $('coreLine').textContent = 'speaking · barge-in ready';
+    };
+    v.onEnd = () => {
+      setPresenceUI(v.isListening() ? 'listening' : 'idle');
+      if ($('coreLine')) $('coreLine').textContent = 'stream idle · say “ella”';
+    };
+    v.onProvider = (p) => {
+      if ($('avatarProvider')) $('avatarProvider').textContent = `voice: ${p}`;
+      log('voice.out', `provider ${p}`);
+    };
+    v.onError = (provider, err) => {
+      const msg = String(err.message || err);
+      if (app.lastProviderError === msg) return;
+      app.lastProviderError = msg;
+      log('voice.err', `${provider}: ${msg.slice(0, 90)}`);
+      if (provider !== 'chain' && provider !== 'browser') {
+        toast('VOICE', `${provider} failed — falling back. ${msg.slice(0, 80)}`, 'amber');
+      }
+    };
+    v.onWake = (text) => onHeard(text);
+    v.onBargeIn = () => {
+      setPresenceUI('listening');
+      log('voice.barge', 'she stopped mid-word');
+    };
+    v.onMicState = (on, note) => setMicUI(on, note);
+    v.onAmp = () => {};
+  }
+
+  function wireBrain() {
+    const b = B();
+    if (!b) return;
+    b.intent = handleIntent;
+    b.onPresence = (state) => setPresenceUI(state);
+    b.onMemory = () => {
+      renderMemory();
+      updatePinnedCard();
+    };
+    b.onAudit = () => renderAudit();
+    b.onNudge = (text) => {
+      toast('ELLA', text, 'pink');
+      addMsg('sys', text);
+      speak(text);
+    };
+    b.onAmbient = () => updateBatteryUI();
+    b.onHandoff = (payload) => {
+      if (!payload) return;
+      toast('HANDOFF', `Session from another window: ${payload.session.messages.length} messages.`, 'pink');
+    };
+    b.onRemoteMessage = (msg) => {
+      if (msg && msg.text) {
+        addMsg('me', msg.text);
+        addMsg('sys', 'message from your other window');
+      }
+    };
+  }
+
+  function updatePinnedCard() {
+    const b = B();
+    const pinned = b.mem.pinned();
+    if ($('pinnedCard')) $('pinnedCard').textContent = pinned ? `“${pinned.text}”` : 'nothing pinned';
+    if ($('pinnedNote')) $('pinnedNote').textContent = pinned ? `kept ${timeAgo(pinned.at)}` : 'say “remember this…”';
+  }
+
+  /* ── start ───────────────────────────────────────────── */
+  function start() {
+    if (W()) W().init();
+    if (A()) A().init(document.getElementById('avatar'));
+    const initial = V() ? V().init() : null;
+    if (B()) B().init();
+
+    renderVoiceLab();
+    renderMemory();
+    renderAudit();
+    renderGuard();
+    renderBrainPanel();
+    updateVoiceChips();
+    updateEmotionChip();
+    updateBatteryUI();
+    updatePinnedCard();
+    startClocks();
+    startDrift();
+    bind();
+    wireVoice();
+    wireBrain();
+
+    if (A() && A().restorePhoto) A().restorePhoto();
+    if ($('avatarMeta')) $('avatarMeta').textContent = 'vector · 60fps';
+    if ($('chatMeta')) $('chatMeta').textContent = `session ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+    if (W()) W().setLedText('ELLA · HELLO, WORLD');
+
+    setTab('home');
+    addMsg('sys', 'Desk online. Say “ella” with the mic on, or type. Nothing leaves this machine except the model calls you configure.');
+    if (initial && initial.wake && V() && V().recSupported) {
+      // arm the wake word only after a gesture: browsers block mic without one
+      log('mic', 'wake word waits for your first click');
+    }
+
+    runBoot(false);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+  else start();
+})();

@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ELLA — personal intelligence HUD</title>
+<meta name="description" content="ELLA — a desk HUD for a personal intelligence: live feeds, telemetry, an expressive voice and a companion macropad.">
+<meta name="theme-color" content="#05070c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="is-booting">
+
+<div class="bg-grid" aria-hidden="true"></div>
+<div class="bg-glow" aria-hidden="true"></div>
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="topbar">
+  <a class="brand" href="#home" aria-label="ELLA home">
+    <span class="brand-mark">E</span>
+    <span class="brand-text">
+      <span class="brand-name">ELLA</span>
+      <span class="brand-sub">personal intelligence</span>
+    </span>
+  </a>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab is-active" role="tab" aria-selected="true" data-view="home">HOME</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="eyes">EYES</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="talk">TALK</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="ask">ASK</button>
+  </nav>
+
+  <div class="status">
+    <button class="chip chip-presence" id="presenceChip" data-act="drawer" data-tab="voice" title="Presence state — open voice lab">
+      <span class="pulse" id="presenceDot"></span><span id="presenceText">IDLE</span>
+    </button>
+    <span class="chip" id="chipNetWrap">NET <b id="chipNet">0.0</b><i>MB/s</i></span>
+    <span class="chip">CPU <b id="chipCpu">0</b><i>%</i></span>
+    <button class="chip chip-live" data-act="mic" id="micChip" title="Talk to Ella (space)">
+      <span class="pulse"></span><span id="micLabel">MIC</span>
+    </button>
+    <span class="chip chip-clock" id="clock">00:00:00</span>
+    <button class="chip chip-icon" data-act="drawer" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 13.7H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10.3 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="deck">
+
+  <section class="col col-left" aria-label="Live feeds">
+    <article class="panel" style="--h:1.15">
+      <header class="panel-h"><span class="led"></span><h2>FEED_01 · STUDIO</h2><span class="meta">RAW</span></header>
+      <div class="panel-b">
+        <canvas id="feed1"></canvas>
+        <div class="feed-hud">
+          <span class="feed-tag">CAM 01</span>
+          <span class="feed-rec"><span class="pulse"></span>REC</span>
+        </div>
+        <div class="feed-foot"><span id="feed1b">subject: 01 · track ok</span><span>1080p60</span></div>
+      </div>
+    </article>
+
+    <article class="panel" style="--h:1">
+      <header class="panel-h"><span class="led"></span><h2>FEED_02 · ELLA.VISION</h2><span class="meta">MESH</span></header>
+      <div class="panel-b">
+        <canvas id="feed2"></canvas>
+        <div class="feed-hud"><span class="feed-tag">CAM 02</span><span class="feed-tag pink">TRACKING</span></div>
+        <div class="feed-foot"><span id="feed2b">objects: 14</span><span>depth map</span></div>
+      </div>
+    </article>
+
+    <article class="panel panel-radar" style="--h:0.92">
+      <header class="panel-h"><span class="led"></span><h2>SIGNAL · PRESENCE</h2><span class="meta">2.4G</span></header>
+      <div class="panel-b">
+        <canvas id="radar"></canvas>
+        <div class="feed-foot"><span>sweep 3.6s</span><span id="radarCount">contacts 03</span></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="col col-mid" aria-label="Workspace">
+
+    <div class="stage">
+
+      <div class="view is-active" data-view="home">
+
+        <article class="panel panel-avatar" id="avatarPanel">
+          <header class="panel-h">
+            <span class="led"></span><h2>ELLA · FACE</h2>
+            <span class="meta" id="avatarMeta">vector · 60fps</span>
+          </header>
+          <div class="avatar-body">
+            <canvas id="avatar" aria-label="Ella avatar"></canvas>
+            <div class="avatar-hud" aria-hidden="true">
+              <span class="corner tl"></span><span class="corner tr"></span>
+              <span class="corner bl"></span><span class="corner br"></span>
+            </div>
+            <div class="avatar-top">
+              <span class="tag tag-live"><span class="pulse"></span><b id="avatarState">IDLE</b></span>
+              <span class="tag" id="avatarProvider">voice: —</span>
+            </div>
+            <div class="avatar-bottom">
+              <div class="vu" id="vu" aria-hidden="true"></div>
+              <div class="avatar-acts">
+                <button class="btn btn-sm" data-act="mic" id="avatarMic">TALK</button>
+                <button class="btn btn-sm btn-ghost" data-act="drawer" data-tab="voice">VOICE LAB</button>
+                <label class="photo-drop" title="Use a photo for the face">
+                  <input type="file" accept="image/*" id="photoInput" hidden>
+                  <span>PHOTO</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel panel-core">
+          <header class="panel-h"><span class="led"></span><h2>ELLA CORE</h2><span class="meta" id="coreMeta">v4.2 · NOMINAL</span></header>
+          <div class="core-body">
+            <div class="core-ring">
+              <canvas id="emblem"></canvas>
+            </div>
+            <div class="core-read">
+              <p class="core-state" id="coreState">LISTENING</p>
+              <p class="core-line" id="coreLine">no wake word found · stream idle</p>
+              <canvas class="wave" id="wave"></canvas>
+              <div class="core-actions">
+                <button class="btn" data-act="speak">SPEAK STATUS</button>
+                <button class="btn btn-ghost" data-act="cinema">CINEMA MODE</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <div class="mini-grid">
+          <article class="panel panel-mini">
+            <header class="panel-h"><span class="led"></span><h2>TELEMETRY</h2><span class="meta">24H</span></header>
+            <div class="panel-b">
+              <div class="big"><span id="teleValue">98.4</span><small>%</small></div>
+              <p class="sub" id="teleSub">context recall · up 2.1</p>
+              <canvas id="spark"></canvas>
+            </div>
+          </article>
+          <article class="panel panel-mini">
+            <header class="panel-h"><span class="led"></span><h2>LOAD</h2><span class="meta">CORES</span></header>
+            <div class="panel-b">
+              <div class="big"><span id="loadValue">41</span><small>°C</small></div>
+              <p class="sub" id="loadSub">threads 12 · idle</p>
+              <canvas id="bars"></canvas>
+            </div>
+          </article>
+          <article class="panel panel-mini panel-memory">
+            <header class="panel-h"><span class="led"></span><h2>MEMORY</h2><span class="meta" id="memMeta">0 facts</span></header>
+            <div class="panel-b">
+              <p class="mem-latest" id="memLatest">nothing kept yet — say “Ella, keep that.”</p>
+              <div class="core-actions">
+                <button class="btn btn-sm btn-ghost" data-act="drawer" data-tab="memory">OPEN</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="view" data-view="eyes">
+        <div class="eyes-grid">
+          <article class="panel"><header class="panel-h"><span class="led"></span><h2>DESK CAM</h2><span class="meta">01</span></header>
+            <div class="panel-b"><canvas data-scene="feed"></canvas></div></article>
+          <article class="panel"><header class="panel-h"><span class="led"></span><h2>ROOM CAM</h2><span class="meta">02</span></header>
+            <div class="panel-b"><canvas data-scene="mesh"></canvas></div></article>
+          <article class="panel"><header class="panel-h"><span class="led"></span><h2>DEPTH</h2><span class="meta">03</span></header>
+            <div class="panel-b"><canvas data-scene="mesh"></canvas></div></article>
+          <article class="panel"><header class="panel-h"><span class="led"></span><h2>PRESENCE</h2><span class="meta">RADAR</span></header>
+            <div class="panel-b"><canvas data-scene="radar"></canvas></div></article>
+        </div>
+        <article class="panel panel-screen">
+          <header class="panel-h"><span class="led"></span><h2>SCREEN · WHAT SHE SEES</h2><span class="meta" id="screenMeta">off</span></header>
+          <div class="panel-b screen-body">
+            <canvas id="screenCanvas"></canvas>
+            <div class="screen-side">
+              <p class="sub" id="screenNote">Share a window and Ella describes it, or reads an error off it and explains the fix.</p>
+              <div class="core-actions">
+                <button class="btn btn-sm" data-act="screen">SHARE WINDOW</button>
+                <button class="btn btn-sm btn-ghost" data-act="screen-read">READ IT</button>
+              </div>
+            </div>
+          </div>
+        </article>
+        <p class="view-note">EYES — Ella watches the room through three feeds and one radar. Nothing is recorded to disk unless you say <b>“Ella, keep that.”</b></p>
+      </div>
+
+      <div class="view" data-view="talk">
+        <article class="panel panel-chat">
+          <header class="panel-h"><span class="led"></span><h2>CONVERSATION</h2><span class="meta" id="chatMeta">session 01</span></header>
+          <div class="chat-tools">
+            <span class="chip chip-sm" id="routeChip">LOCAL</span>
+            <span class="chip chip-sm" id="emotionChip">emotion: warm</span>
+            <span class="chip chip-sm" id="voiceChip">voice: —</span>
+            <button class="chip chip-sm chip-btn" data-act="drawer" data-tab="voice">TUNE</button>
+          </div>
+          <div class="chat-log" id="chatLog" aria-live="polite"></div>
+          <form class="chat-form" id="chatForm">
+            <button class="btn btn-mic" type="button" data-act="mic" id="chatMic" aria-label="Talk to Ella">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <input id="chatInput" type="text" autocomplete="off" placeholder="ask ella anything…" aria-label="Message Ella">
+            <button class="btn" type="submit">SEND</button>
+          </form>
+        </article>
+      </div>
+
+      <div class="view" data-view="ask">
+        <article class="panel panel-ask">
+          <header class="panel-h"><span class="led"></span><h2>COMMANDS</h2><span class="meta">keyboard: 1–4</span></header>
+          <div class="ask-grid" id="askGrid">
+            <button class="ask" data-act="boot"><b>RUN BOOT</b><span>replay the cold start</span></button>
+            <button class="ask" data-act="cinema"><b>CINEMA MODE</b><span>word-by-word captions</span></button>
+            <button class="ask" data-act="led"><b>LED · SCROLL</b><span>push text to the macropad</span></button>
+            <button class="ask" data-act="speak"><b>SPEAK STATUS</b><span>voice report, out loud</span></button>
+            <button class="ask" data-act="boot-led"><b>HELLO, WORLD</b><span>classic first light</span></button>
+            <button class="ask" data-act="emotion-demo"><b>MOOD TEST</b><span>hear every emotion</span></button>
+            <button class="ask" data-act="handoff"><b>HANDOFF</b><span>continue on your phone</span></button>
+            <button class="ask" data-act="reset"><b>RESET</b><span>clear the log</span></button>
+          </div>
+        </article>
+      </div>
+
+    </div>
+
+    <article class="panel panel-log">
+      <header class="panel-h"><span class="led"></span><h2>ELLA.SYS</h2><span class="meta" id="logMeta">live tail</span></header>
+      <div class="log" id="log" aria-live="off"></div>
+    </article>
+
+  </section>
+
+  <section class="col col-right" aria-label="Telemetry cards">
+    <article class="card">
+      <p class="card-k">THROUGHPUT</p>
+      <p class="card-v">72.7<small>MB/s</small></p>
+      <canvas class="card-spark" data-scene="spark2"></canvas>
+    </article>
+    <article class="card">
+      <p class="card-k">TEMPERATURE</p>
+      <p class="card-v" id="tempValue">41<small>°C</small></p>
+      <div class="meter"><i style="--w:41%"></i></div>
+    </article>
+    <article class="card">
+      <p class="card-k">BATTERY</p>
+      <p class="card-v" id="battValue">—<small>%</small></p>
+      <div class="meter amber" id="battMeter"><i style="--w:0%"></i></div>
+      <p class="card-n" id="battNote">desktop · mains power</p>
+    </article>
+    <article class="card">
+      <p class="card-k">UPTIME</p>
+      <p class="card-v" id="uptime">06:12:44</p>
+      <p class="card-n" id="uptimeNote">no restarts · 3 patched</p>
+    </article>
+    <article class="card card-wide card-voice">
+      <p class="card-k">VOICE</p>
+      <p class="card-t" id="voiceCardTitle">Browser speech</p>
+      <p class="card-n" id="voiceCardNote">add a key in the voice lab for ElevenLabs or MiniMax</p>
+      <button class="btn btn-sm btn-ghost" data-act="drawer" data-tab="voice">OPEN LAB</button>
+    </article>
+    <article class="card card-wide card-alert">
+      <p class="card-k">MEMORY · PINNED</p>
+      <p class="card-t" id="pinnedCard">“remind me to ship Friday.”</p>
+      <p class="card-n" id="pinnedNote">pinned · 2d ago</p>
+    </article>
+  </section>
+
+</main>
+
+<footer class="ticker" aria-hidden="true">
+  <div class="ticker-track" id="tickerTrack"></div>
+</footer>
+
+<aside class="macropad" id="macropad" aria-label="Ella desk device">
+  <div class="pad-body">
+    <canvas id="led" class="pad-led"></canvas>
+    <p class="pad-name">ELLA <span>· SETUP</span></p>
+  </div>
+  <div class="pad-keys">
+    <button class="key" data-act="boot"><span>BOOT</span></button>
+    <button class="key" data-act="led"><span>SCROLL</span></button>
+    <button class="key" data-act="cinema"><span>FILM</span></button>
+    <button class="key key-dial" data-act="speak" aria-label="Speak status"><span></span></button>
+  </div>
+</aside>
+
+<div class="cinema" id="cinema" hidden>
+  <div class="cinema-line" id="cinemaLine"></div>
+  <p class="cinema-hint">click anywhere to exit</p>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<aside class="drawer" id="drawer" hidden aria-label="Ella settings">
+  <div class="drawer-backdrop" data-act="drawer-close"></div>
+  <div class="drawer-panel" role="dialog" aria-modal="true" aria-label="Settings">
+    <header class="drawer-h">
+      <div>
+        <p class="drawer-k">ELLA · CONTROL</p>
+        <h2 class="drawer-title">Voice, brain, memory, guardrails</h2>
+      </div>
+      <button class="chip chip-icon" data-act="drawer-close" aria-label="Close settings">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <nav class="drawer-tabs" role="tablist">
+      <button class="dt is-active" data-dtab="voice" role="tab">VOICE</button>
+      <button class="dt" data-dtab="brain" role="tab">BRAIN</button>
+      <button class="dt" data-dtab="memory" role="tab">MEMORY</button>
+      <button class="dt" data-dtab="guard" role="tab">GUARDRAILS</button>
+    </nav>
+
+    <div class="drawer-body">
+      <section class="dview is-active" data-dview="voice">
+        <p class="d-lead">She speaks with a chain of providers. First one that answers wins; the browser voice is the floor so she is never mute.</p>
+
+        <div class="prov-grid" id="provGrid">
+          <button class="prov" data-provider="elevenlabs">
+            <b>ElevenLabs</b><span>most acted · flash v2.5 / v3 tags</span><i>key needed</i>
+          </button>
+          <button class="prov" data-provider="minimax">
+            <b>MiniMax</b><span>warmest timbre · speech-02-hd</span><i>key + group</i>
+          </button>
+          <button class="prov" data-provider="cartesia">
+            <b>Cartesia</b><span>~40ms first audio · word timings</span><i>key needed</i>
+          </button>
+          <button class="prov" data-provider="openai">
+            <b>OpenAI TTS</b><span>style in plain words</span><i>key needed</i>
+          </button>
+          <button class="prov" data-provider="browser">
+            <b>Browser</b><span>offline · zero setup · zero cost</span><i>always on</i>
+          </button>
+        </div>
+
+        <div class="field-row">
+          <label class="field"><span>ACTIVE</span>
+            <select id="vProvider">
+              <option value="elevenlabs">ElevenLabs</option>
+              <option value="minimax">MiniMax</option>
+              <option value="cartesia">Cartesia</option>
+              <option value="openai">OpenAI TTS</option>
+              <option value="browser">Browser</option>
+            </select>
+          </label>
+          <label class="field"><span>FALLBACK</span>
+            <select id="vFallback">
+              <option value="minimax">MiniMax</option>
+              <option value="elevenlabs">ElevenLabs</option>
+              <option value="openai">OpenAI TTS</option>
+              <option value="cartesia">Cartesia</option>
+              <option value="browser">Browser</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field"><span>API KEY <em id="keyState">not set</em></span>
+          <input type="password" id="vKey" placeholder="sk_… / paste provider key" autocomplete="off">
+        </label>
+        <label class="field" id="groupField"><span>MINIMAX GROUP ID</span>
+          <input type="text" id="vGroup" placeholder="group_id" autocomplete="off">
+        </label>
+        <label class="field"><span>VOICE ID</span>
+          <input type="text" id="vVoice" placeholder="provider voice id (blank = her default)" autocomplete="off">
+        </label>
+        <label class="field"><span>MODEL</span>
+          <input type="text" id="vModel" placeholder="eleven_flash_v2_5" autocomplete="off">
+        </label>
+        <label class="field"><span>PROXY URL <em>optional</em></span>
+          <input type="url" id="vProxy" placeholder="https://your-worker.dev/tts" autocomplete="off">
+        </label>
+
+        <hr class="rule">
+        <p class="d-lead">Prosody — this is where “human” actually comes from.</p>
+
+        <label class="field"><span>DEFAULT EMOTION</span>
+          <select id="vEmotion">
+            <option value="warm">warm</option>
+            <option value="seductive">seductive</option>
+            <option value="playful">playful</option>
+            <option value="caring">caring</option>
+            <option value="focused">focused</option>
+            <option value="excited">excited</option>
+            <option value="apologetic">apologetic</option>
+            <option value="urgent">urgent</option>
+          </select>
+        </label>
+
+        <label class="slider"><span>INTENSITY <b id="vIntensityOut">0.65</b></span>
+          <input type="range" id="vIntensity" min="0" max="1" step="0.05" value="0.65">
+        </label>
+        <label class="slider"><span>BREATHINESS <b id="vBreathOut">0.45</b></span>
+          <input type="range" id="vBreath" min="0" max="1" step="0.05" value="0.45">
+        </label>
+        <label class="slider"><span>PACE <b id="vPaceOut">0.95</b></span>
+          <input type="range" id="vPace" min="0.7" max="1.25" step="0.01" value="0.95">
+        </label>
+        <label class="slider"><span>PITCH <b id="vPitchOut">0.00</b></span>
+          <input type="range" id="vPitch" min="-1" max="1" step="0.05" value="0">
+        </label>
+
+        <div class="toggles">
+          <label class="tg"><input type="checkbox" id="vAutoEmotion" checked><span>auto-detect emotion from her text</span></label>
+          <label class="tg"><input type="checkbox" id="vHumanise" checked><span>humanise: breaths, micro-pauses, sentence decay</span></label>
+          <label class="tg"><input type="checkbox" id="vBargeIn" checked><span>barge-in: stop mid-word when you speak</span></label>
+          <label class="tg"><input type="checkbox" id="vCache" checked><span>cache repeated lines in memory</span></label>
+          <label class="tg"><input type="checkbox" id="vWake" checked><span>wake word “ella” (Chrome/Edge)</span></label>
+        </div>
+
+        <div class="test-line">
+          <input type="text" id="vTest" value="Hey, I'm here. Say the word and I'll take it from here." aria-label="Test line">
+          <button class="btn btn-sm" data-act="voice-test">SPEAK</button>
+        </div>
+        <p class="d-note" id="voiceStatus">Keys stay in this browser's localStorage. Nothing is sent anywhere except to the provider you pick.</p>
+      </section>
+
+      <section class="dview" data-dview="brain">
+        <p class="d-lead">Fast intents stay local; heavy coding goes to the cloud. The router decides per message and shows its choice.</p>
+        <label class="field"><span>LOCAL ENDPOINT <em>Ollama</em></span>
+          <input type="url" id="bLocalUrl" placeholder="http://localhost:11434">
+        </label>
+        <label class="field"><span>LOCAL MODEL</span>
+          <input type="text" id="bLocalModel" placeholder="qwen2.5:7b">
+        </label>
+        <label class="field"><span>CLOUD ENDPOINT <em>OpenAI-compatible</em></span>
+          <input type="url" id="bCloudUrl" placeholder="https://api.openai.com/v1">
+        </label>
+        <label class="field"><span>CLOUD KEY</span>
+          <input type="password" id="bCloudKey" placeholder="sk_…" autocomplete="off">
+        </label>
+        <label class="field"><span>CLOUD MODEL</span>
+          <input type="text" id="bCloudModel" placeholder="gpt-4o-mini">
+        </label>
+        <label class="slider"><span>ESCALATE ABOVE <b id="bTokensOut">40</b> words</span>
+          <input type="range" id="bTokens" min="10" max="200" step="5" value="40">
+        </label>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="brain-test">TEST CONNECTION</button>
+        </div>
+        <p class="d-note" id="brainStatus">No model configured yet — she answers with intent rules only.</p>
+      </section>
+
+      <section class="dview" data-dview="memory">
+        <p class="d-lead">Everything she keeps about you is here, readable and deletable. Lexical recall over what you taught her.</p>
+        <div class="mem-add">
+          <input type="text" id="memInput" placeholder="a fact, a preference, a name…" aria-label="New memory">
+          <button class="btn btn-sm" data-act="mem-add">KEEP</button>
+        </div>
+        <ul class="mem-list" id="memList"></ul>
+        <div class="core-actions">
+          <button class="btn btn-sm btn-ghost" data-act="mem-export">EXPORT JSON</button>
+          <button class="btn btn-sm btn-ghost" data-act="mem-clear">CLEAR ALL</button>
+        </div>
+      </section>
+
+      <section class="dview" data-dview="guard">
+        <p class="d-lead">She can read freely, write inside your folders, and run allow-listed commands. Destructive things stop and ask, out loud, showing the exact command.</p>
+        <div class="toggles">
+          <label class="tg"><input type="checkbox" id="gRead" checked><span>read files &amp; screen</span></label>
+          <label class="tg"><input type="checkbox" id="gWrite" checked><span>write inside ~/projects</span></label>
+          <label class="tg"><input type="checkbox" id="gShell" checked><span>run allow-listed commands</span></label>
+          <label class="tg"><input type="checkbox" id="gConfirm" checked><span>spoken confirm before anything destructive</span></label>
+          <label class="tg"><input type="checkbox" id="gNudge"><span>proactive nudges (max <b id="nudgeCap">3</b>/day)</span></label>
+        </div>
+        <div class="core-actions">
+          <button class="btn btn-sm btn-danger" data-act="kill">KILL SWITCH</button>
+          <button class="btn btn-sm btn-ghost" data-act="undo">UNDO LAST ACTION</button>
+        </div>
+        <h3 class="d-sub">AUDIT · APPEND ONLY</h3>
+        <ul class="audit" id="auditList"></ul>
+      </section>
+    </div>
+  </div>
+</aside>
+
+<div class="boot" id="boot">
+  <div class="boot-inner">
+    <span class="boot-ring" aria-hidden="true"></span>
+    <p class="boot-word">ELLA</p>
+    <p class="boot-sub">personal intelligence · cold start</p>
+    <ul class="boot-log" id="bootLog"></ul>
+    <p class="boot-skip">click to skip</p>
+  </div>
+</div>
+
+<script src="js/widgets.js"></script>
+<script src="js/voice.js"></script>
+<script src="js/avatar.js"></script>
+<script src="js/brain.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

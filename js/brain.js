@@ -1,0 +1,608 @@
+/* ELLA · brain — router, memory, presence, guardrails, ambient awareness, handoff. */
+(function () {
+  'use strict';
+
+  const K = {
+    mem: 'ella.memory.v1',
+    audit: 'ella.audit.v1',
+    brain: 'ella.brain.v1',
+    guard: 'ella.guard.v1',
+    nudges: 'ella.nudges.v1',
+    session: 'ella.session.v1',
+    handoff: 'ella.handoff.v1',
+  };
+
+  /* ── tiny store ──────────────────────────────────────── */
+  const store = {
+    get(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw === null ? fallback : JSON.parse(raw);
+      } catch (e) { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* full or blocked */ }
+      return value;
+    },
+    del(key) { try { localStorage.removeItem(key); } catch (e) { /* ignore */ } },
+  };
+
+  /* ── memory ──────────────────────────────────────────── */
+  const mem = {
+    all() { return store.get(K.mem, []); },
+    add(text, opts) {
+      const clean = String(text || '').trim();
+      if (!clean) return null;
+      const list = mem.all();
+      const dupe = list.find((m) => m.text.toLowerCase() === clean.toLowerCase());
+      if (dupe) return dupe;
+      const entry = {
+        id: `m${Date.now().toString(36)}`,
+        text: clean.slice(0, 400),
+        at: Date.now(),
+        pinned: !!(opts && opts.pinned),
+      };
+      list.unshift(entry);
+      store.set(K.mem, list.slice(0, 400));
+      if (api.onMemory) api.onMemory();
+      return entry;
+    },
+    remove(id) {
+      const list = mem.all().filter((m) => m.id !== id);
+      store.set(K.mem, list);
+      if (api.onMemory) api.onMemory();
+    },
+    clear() { store.set(K.mem, []); if (api.onMemory) api.onMemory(); },
+    pinned() { return mem.all().find((m) => m.pinned) || mem.all()[0] || null; },
+    search(query, limit) {
+      const q = tokenise(query);
+      if (!q.length) return [];
+      return mem.all()
+        .map((m) => {
+          const t = tokenise(m.text);
+          let hit = 0;
+          for (const w of q) if (t.includes(w)) hit += w.length > 4 ? 2 : 1;
+          return { m, score: hit };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit || 4)
+        .map((x) => x.m);
+    },
+  };
+
+  const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'for', 'in', 'on', 'is', 'it', 'me', 'my', 'i', 'you', 'that', 'this', 'with', 'was', 'be', 'are']);
+  function tokenise(text) {
+    return String(text || '').toLowerCase()
+      .replace(/[^a-z0-9\s']/g, ' ')
+      .split(/\s+/)
+      .filter((w) => w.length > 2 && !STOP.has(w));
+  }
+
+  /* ── audit ───────────────────────────────────────────── */
+  const audit = {
+    all() { return store.get(K.audit, []); },
+    log(action, detail, opts) {
+      const list = audit.all();
+      list.unshift({
+        at: Date.now(),
+        action,
+        detail: String(detail || '').slice(0, 160),
+        ok: !(opts && opts.deny === true),
+      });
+      store.set(K.audit, list.slice(0, 200));
+      if (api.onAudit) api.onAudit();
+    },
+    clear() { store.set(K.audit, []); if (api.onAudit) api.onAudit(); },
+  };
+
+  /* ── guardrails ──────────────────────────────────────── */
+  const guardDefaults = { read: true, write: true, shell: true, confirm: true, nudge: false, killed: false };
+  const guard = {
+    get() { return { ...guardDefaults, ...store.get(K.guard, {}) }; },
+    set(patch) {
+      const next = { ...guard.get(), ...patch };
+      store.set(K.guard, next);
+      audit.log('guard.policy', Object.entries(next).map(([k, v]) => `${k}=${v}`).join(' '));
+      return next;
+    },
+  };
+
+  /* ── brain settings ──────────────────────────────────── */
+  const brainDefaults = {
+    localUrl: 'http://localhost:11434',
+    localModel: 'qwen2.5:7b',
+    cloudUrl: '',
+    cloudKey: '',
+    cloudModel: '',
+    threshold: 40,
+    temperature: 0.7,
+  };
+  const bset = {
+    get() { return { ...brainDefaults, ...store.get(K.brain, {}) }; },
+    set(patch) {
+      const next = { ...bset.get(), ...patch };
+      store.set(K.brain, next);
+      return next;
+    },
+  };
+
+  /* ── presence machine ────────────────────────────────── */
+  const PRESENCE = ['idle', 'attentive', 'listening', 'thinking', 'speaking'];
+  let presence = 'idle';
+  function setPresence(next) {
+    if (!PRESENCE.includes(next) || next === presence) return;
+    presence = next;
+    if (window.ELLA.avatar) window.ELLA.avatar.setState(next);
+    if (api.onPresence) api.onPresence(next);
+  }
+
+  /* ── router ──────────────────────────────────────────── */
+  const HEAVY = [
+    'refactor', 'debug', 'stack trace', 'traceback', 'implement', 'architecture', 'migrate',
+    'function', 'class', 'regex', 'sql', 'query', 'kubernetes', 'docker', 'typescript',
+    'python', 'react', 'algorithm', 'optimi', 'explain', 'why', 'compare', 'design',
+    'write a', 'build me', 'test case', 'unit test', 'api', 'schema',
+  ];
+
+  function route(text) {
+    const words = String(text).trim().split(/\s+/).length;
+    const lower = String(text).toLowerCase();
+    const heavyHit = HEAVY.some((h) => lower.includes(h));
+    const cfg = bset.get();
+    if (heavyHit) return 'cloud';
+    if (words > cfg.threshold) return 'cloud';
+    if (/^(open|close|show|hide|switch|go|set|mute|stop|keep|remember|note|read|what time|status|screenshot)/.test(lower)) return 'local';
+    return words > 14 ? 'cloud' : 'local';
+  }
+
+  /* ── person ──────────────────────────────────────────── */
+  function systemPrompt() {
+    const facts = mem.search('who is the user preference likes name', 5).map((m) => `- ${m.text}`).join('\n');
+    const pinned = mem.pinned();
+    return [
+      'You are ELLA, a personal intelligence living on the user\'s machine.',
+      'You speak out loud: keep replies short, human and specific — two or three sentences unless asked for more.',
+      'Voice: warm, low, a little playful, unhurried. You never open with "As an AI" and never pad.',
+      'When you are unsure, say so plainly in one clause and offer the next step.',
+      'You can control the desk HUD (tabs, voice, memory, screen vision) when asked.',
+      facts ? `What you know about them:\n${facts}` : '',
+      pinned && !facts.includes(pinned.text) ? `Pinned: ${pinned.text}` : '',
+      'Never invent facts about their files or machine; if you cannot see it, ask or say you cannot.',
+    ].filter(Boolean).join('\n');
+  }
+
+  /* ── model calls ─────────────────────────────────────── */
+  let abortCurrent = null;
+
+  async function streamOllama(url, model, messages, onToken, signal) {
+    const res = await fetch(`${url.replace(/\/$/, '')}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, messages, stream: true, options: { temperature: bset.get().temperature } }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`ollama ${res.status}`);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const json = JSON.parse(line);
+          const piece = json.message?.content || '';
+          if (piece) { full += piece; onToken(piece); }
+        } catch (e) { /* partial line */ }
+      }
+    }
+    return full;
+  }
+
+  async function streamOpenAI(url, key, model, messages, onToken, signal) {
+    const res = await fetch(`${url.replace(/\/$/, '')}/chat/completions`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({ model, messages, stream: true, temperature: bset.get().temperature }),
+      signal,
+    });
+    if (!res.ok) {
+      const detail = (await res.text()).slice(0, 180);
+      throw new Error(`cloud ${res.status} ${detail}`);
+    }
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+      for (const line of lines) {
+        const s = line.trim();
+        if (!s.startsWith('data:')) continue;
+        const payload = s.slice(5).trim();
+        if (payload === '[DONE]') continue;
+        try {
+          const json = JSON.parse(payload);
+          const piece = json.choices?.[0]?.delta?.content || '';
+          if (piece) { full += piece; onToken(piece); }
+        } catch (e) { /* ignore */ }
+      }
+    }
+    return full;
+  }
+
+  /* Image (screen vision) — same endpoints, multimodal payload. */
+  async function askImage(dataUrl, question, onToken) {
+    const cfg = bset.get();
+    const messages = [
+      { role: 'system', content: systemPrompt() },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: question || 'What am I looking at? Read any error text and tell me the fix, in two sentences.' },
+          { type: 'image_url', image_url: { url: dataUrl } },
+        ],
+      },
+    ];
+    if (cfg.cloudKey && cfg.cloudUrl) {
+      const res = await fetch(`${cfg.cloudUrl.replace(/\/$/, '')}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.cloudKey}` },
+        body: JSON.stringify({ model: cfg.cloudModel || 'gpt-4o-mini', messages, max_tokens: 400 }),
+      });
+      if (!res.ok) throw new Error(`cloud ${res.status}`);
+      const json = await res.json();
+      const text = json.choices?.[0]?.message?.content || '';
+      if (text && onToken) onToken(text);
+      return text;
+    }
+    if (cfg.localModel) {
+      const res = await fetch(`${cfg.localUrl.replace(/\/$/, '')}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: cfg.localModel, messages, stream: false }),
+      });
+      if (!res.ok) throw new Error(`local ${res.status}`);
+      const json = await res.json();
+      const text = json.message?.content || '';
+      if (text && onToken) onToken(text);
+      return text;
+    }
+    throw new Error('no vision model — add a cloud key in the brain panel');
+  }
+
+  /* ── offline intents ─────────────────────────────────── */
+  const INTENTS = [
+    {
+      test: /^(what time is it|time\?|what's the time)/i,
+      run: () => `It's ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`,
+    },
+    {
+      test: /^(remember|keep|note|save)( that| this)?[:,]?\s+(.+)/i,
+      run: (m) => {
+        const fact = m[3].trim();
+        mem.add(fact);
+        audit.log('memory.add', fact);
+        return `Kept: ${fact}`;
+      },
+    },
+    {
+      test: /^(open|show|go to)\s+(home|eyes|talk|ask|the eyes|the chat)/i,
+      run: (m) => {
+        const map = { home: 'home', eyes: 'eyes', talk: 'talk', ask: 'ask', 'the eyes': 'eyes', 'the chat': 'talk' };
+        api.intent({ type: 'tab', value: map[m[2].toLowerCase()] || 'home' });
+        return `Opening ${m[2].toLowerCase()}.`;
+      },
+    },
+    {
+      test: /^(stop|quiet|shut up|silence)$/i,
+      run: () => {
+        if (window.ELLA.voice) window.ELLA.voice.stop();
+        return 'Going quiet.';
+      },
+    },
+    {
+      test: /^(mute|unmute)\b/i,
+      run: (m) => {
+        api.intent({ type: 'mute', value: m[1].toLowerCase() === 'mute' });
+        return m[1].toLowerCase() === 'mute' ? 'Muted.' : 'Back on.';
+      },
+    },
+    {
+      test: /^(status|system status|how are you|report)$/i,
+      run: () => api.statusLine(),
+    },
+    {
+      test: /^(help|what can you do)\b/i,
+      run: () => 'I can hold a conversation, drive this desk, keep facts you give me, read a shared window, and speak in any of five voices. Say "open the chat", "remember…", or "read my screen".',
+    },
+  ];
+
+  /* ── ambient loop ────────────────────────────────────── */
+  const ambient = {
+    battery: null,
+    online: navigator.onLine,
+    lastRun: 0,
+  };
+
+  async function readBattery() {
+    if (!navigator.getBattery) return null;
+    try {
+      const b = await navigator.getBattery();
+      ambient.battery = { level: Math.round(b.level * 100), charging: b.charging };
+      return ambient.battery;
+    } catch (e) { return null; }
+  }
+
+  let nudgeTimer = 0;
+  function maybeNudgeBattery() {
+    const b = ambient.battery;
+    if (!b || b.charging || b.level > 15) return;
+    const today = new Date().toISOString().slice(0, 10);
+    const log = store.get(K.nudges, { day: today, count: 0, seen: [] });
+    if (log.day !== today) { log.day = today; log.count = 0; log.seen = []; }
+    if (log.seen.includes('battery-low')) return;
+    if (!nudge('Battery at ' + b.level + '%, on your lap. Plug in before the next build run.')) return;
+    log.seen.push('battery-low');
+    log.count += 1;
+    store.set(K.nudges, log);
+  }
+
+  function nudge(text, opts) {
+    const g = guard.get();
+    if (g.killed || !g.nudge) return false;
+    const today = new Date().toISOString().slice(0, 10);
+    const log = store.get(K.nudges, { day: today, count: 0, seen: [] });
+    if (log.day !== today) { log.day = today; log.count = 0; log.seen = []; }
+    const cap = 3;
+    if (log.count >= cap && !(opts && opts.force)) return false;
+    log.count += 1;
+    store.set(K.nudges, log);
+    if (api.onNudge) api.onNudge(text);
+    return true;
+  }
+
+  function startAmbient() {
+    const tick = async () => {
+      ambient.online = navigator.onLine;
+      await readBattery();
+      maybeNudgeBattery();
+      if (api.onAmbient) api.onAmbient(ambient);
+    };
+    tick();
+    setInterval(tick, 45000);
+    window.addEventListener('online', tick);
+    window.addEventListener('offline', tick);
+  }
+
+  /* ── session + handoff ───────────────────────────────── */
+  let session = store.get(K.session, { id: `s${Date.now().toString(36)}`, messages: [], startedAt: Date.now() });
+
+  function saveSession() { store.set(K.session, session); }
+
+  function pushMessage(role, text) {
+    session.messages.push({ role, text, at: Date.now() });
+    if (session.messages.length > 60) session.messages = session.messages.slice(-60);
+    saveSession();
+  }
+
+  function handoffPayload() {
+    return {
+      at: Date.now(),
+      session,
+      memory: mem.all().slice(0, 30),
+      presence,
+    };
+  }
+
+  let channel = null;
+  function initChannel() {
+    try {
+      channel = new BroadcastChannel('ella.session');
+      channel.onmessage = (ev) => {
+        const msg = ev.data || {};
+        if (msg.type === 'handoff' && api.onHandoff) api.onHandoff(msg.payload);
+        if (msg.type === 'message' && api.onRemoteMessage) api.onRemoteMessage(msg);
+      };
+    } catch (e) { channel = null; }
+  }
+
+  function handoff() {
+    const payload = handoffPayload();
+    store.set(K.handoff, payload);
+    if (channel) channel.postMessage({ type: 'handoff', payload });
+    audit.log('session.handoff', `${session.messages.length} messages`);
+    return payload;
+  }
+
+  function resumeIfFresh() {
+    const h = store.get(K.handoff, null);
+    if (!h || !h.at) return null;
+    if (Date.now() - h.at > 1000 * 60 * 30) return null;
+    return h;
+  }
+
+  /* ── public ──────────────────────────────────────────── */
+  const api = {
+    store, mem, audit, guard, settings: bset,
+    presence: () => presence,
+    route,
+    nudge,
+    ambient,
+    session: () => session,
+    pushMessage,
+    handoff,
+    resumeIfFresh,
+    intent: null,
+
+    init() {
+      initChannel();
+      startAmbient();
+      if (!guard.get().killed) setPresence('idle');
+      return api;
+    },
+
+    async ask(text, handlers) {
+      const h = handlers || {};
+      const cfg = bset.get();
+      const chosen = route(text);
+      if (h.onRoute) h.onRoute(chosen);
+      setPresence('thinking');
+
+      const history = session.messages.slice(-8).map((m) => ({
+        role: m.role === 'me' ? 'user' : 'assistant',
+        content: m.text,
+      }));
+
+      const facts = mem.search(text, 4).map((m) => `- ${m.text}`);
+      const messages = [
+        {
+          role: 'system',
+          content: systemPrompt() + (facts.length ? `\nRelevant memories for this turn:\n${facts.join('\n')}` : ''),
+        },
+        ...history,
+        { role: 'user', content: text },
+      ];
+
+      // offline intents run first — they are instant and always true
+      for (const intent of INTENTS) {
+        const m = String(text).match(intent.test);
+        if (!m) continue;
+        let reply;
+        try { reply = intent.run(m); } catch (e) { reply = null; }
+        if (reply) {
+          setPresence('idle');
+          if (h.onToken) h.onToken(reply);
+          if (h.onDone) h.onDone({ text: reply, route: 'local', provider: 'intent' });
+          return { text: reply, route: 'local', provider: 'intent' };
+        }
+      }
+
+      const tryLocal = chosen === 'local' && cfg.localUrl && cfg.localModel;
+      const tryCloud = chosen === 'cloud' && cfg.cloudUrl && cfg.cloudKey && cfg.cloudModel;
+
+      const controller = new AbortController();
+      abortCurrent = controller;
+
+      const run = async (which) => {
+        if (which === 'local') {
+          return streamOllama(cfg.localUrl, cfg.localModel, messages, h.onToken, controller.signal);
+        }
+        return streamOpenAI(cfg.cloudUrl, cfg.cloudKey, cfg.cloudModel, messages, h.onToken, controller.signal);
+      };
+
+      let full = '';
+      let usedRoute = chosen;
+      let usedProvider = null;
+
+      try {
+        if (tryLocal) { usedProvider = 'local'; full = await run('local'); }
+        else if (tryCloud) { usedProvider = 'cloud'; full = await run('cloud'); }
+      } catch (err) {
+        if (h.onError) h.onError(err);
+        // fall through to the other side of the router once
+        try {
+          if (usedProvider === 'local' && cfg.cloudUrl && cfg.cloudKey) {
+            usedProvider = 'cloud'; usedRoute = 'cloud';
+            full = await run('cloud');
+          } else if (usedProvider === 'cloud' && cfg.localUrl && cfg.localModel) {
+            usedProvider = 'local'; usedRoute = 'local';
+            full = await run('local');
+          }
+        } catch (err2) {
+          if (h.onError) h.onError(err2);
+          full = '';
+        }
+      }
+
+      if (!full) {
+        const anyModel = (cfg.localUrl && cfg.localModel) || (cfg.cloudUrl && cfg.cloudKey);
+        if (!anyModel) {
+          full = 'No model is connected yet, so I am running on intent rules only. Add Ollama or a cloud key in the brain panel and I can actually think.';
+        } else if (usedRoute === 'cloud') {
+          full = `My cloud endpoint (${cfg.cloudUrl}) did not answer — check the key and model name in the brain panel.`;
+        } else {
+          full = `Nothing answered at ${cfg.localUrl} — is Ollama running and ${cfg.localModel} pulled?`;
+        }
+        usedProvider = 'offline';
+        if (h.onToken) h.onToken(full);
+      }
+
+      setPresence('idle');
+      audit.log('chat', `${usedProvider || 'none'} · ${String(text).slice(0, 60)}`);
+      if (h.onDone) h.onDone({ text: full, route: usedRoute, provider: usedProvider });
+      if (abortCurrent === controller) abortCurrent = null;
+      return { text: full, route: usedRoute, provider: usedProvider };
+    },
+
+    stop() {
+      if (abortCurrent) { try { abortCurrent.abort(); } catch (e) { /* ignore */ } abortCurrent = null; }
+    },
+
+    askImage,
+    setPresence,
+
+    async test() {
+      const cfg = bset.get();
+      const out = { local: 'not configured', cloud: 'not configured' };
+      if (cfg.localUrl) {
+        try {
+          const res = await fetch(`${cfg.localUrl.replace(/\/$/, '')}/api/tags`, { signal: AbortSignal.timeout(3500) });
+          if (res.ok) {
+            const json = await res.json();
+            const names = (json.models || []).map((m) => m.name);
+            out.local = names.length
+              ? `up · ${names.length} models${names.includes(cfg.localModel) ? ` · ${cfg.localModel} ready` : ` · ${cfg.localModel} not pulled`}`
+              : 'up · no models pulled';
+          } else out.local = `error ${res.status}`;
+        } catch (e) { out.local = 'unreachable'; }
+      }
+      if (cfg.cloudUrl && cfg.cloudKey) {
+        try {
+          const res = await fetch(`${cfg.cloudUrl.replace(/\/$/, '')}/models`, {
+            headers: { authorization: `Bearer ${cfg.cloudKey}` },
+            signal: AbortSignal.timeout(6000),
+          });
+          out.cloud = res.ok ? 'reachable · key accepted' : `error ${res.status}`;
+        } catch (e) { out.cloud = 'unreachable'; }
+      }
+      return out;
+    },
+
+    statusLine() {
+      const b = ambient.battery;
+      const v = window.ELLA.voice;
+      const bits = [
+        `presence ${presence}`,
+        v ? `voice ${v.providerLabel(v.settings.provider)}` : null,
+        b ? `battery ${b.level}%${b.charging ? ' charging' : ''}` : null,
+        ambient.online ? 'online' : 'offline',
+        `${mem.all().length} memories`,
+      ].filter(Boolean);
+      return bits.join(' · ') + '.';
+    },
+
+    memoryContext(text) { return mem.search(text, 4); },
+
+    /* send a message to other open tabs (phone / second window) */
+    broadcast(text) {
+      if (!channel) return false;
+      channel.postMessage({ type: 'message', text, at: Date.now() });
+      return true;
+    },
+  };
+
+  window.ELLA = window.ELLA || {};
+  window.ELLA.brain = api;
+  window.ELLA.store = store;
+})();
