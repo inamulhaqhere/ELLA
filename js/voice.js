@@ -27,6 +27,7 @@
     wake: true,
     ack: true,
     bed: false,
+    autoMood: true,
     character: '',
   };
 
@@ -440,6 +441,16 @@
     });
   }
 
+  /* A mood that follows the clock, because how she should sound at 2am is not
+     how she should sound at 10am. */
+  function characterForHour(hour) {
+    const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12;
+    if (h >= 22 || h < 6) return 'night';
+    if (h < 12) return 'warm';
+    if (h < 18) return 'studio';
+    return 'playful';
+  }
+
   function applyCharacter(name) {
     const c = CHARACTERS[name];
     if (!c) return settings;
@@ -663,6 +674,7 @@
     const cfg = { ...settings, ...(opts || {}) };
     const raw = String(text || '').trim();
     if (!raw) return;
+    api.lastLine = raw;
     const clean = opts && opts.raw ? raw : (cfg.normalise === false ? raw : spokenText(raw));
     if (!clean) return;
     stop();
@@ -696,6 +708,23 @@
     let provider = chain[0];
     let announced = false;
 
+    /* The gap between sentences is what makes her feel slow. Synthesise the
+       next clause while the current one is still playing. */
+    const preloaded = new Map();
+    const fetchBuffer = async (prov, shapedClause) => {
+      ensureAudio();
+      const cacheKey = `${prov}|${voiceId()}|${emotion}|${cfg.pace}|${cfg.pitch}|${shapedClause.text}`;
+      let buf = cfg.cache ? audioCache.get(cacheKey) : null;
+      if (buf) return buf;
+      const ab = await fetchAudio(prov, shapedClause.text, shapedClause, cfg);
+      buf = await ctx.decodeAudioData(ab.slice(0));
+      if (cfg.cache) {
+        if (audioCache.size > 60) audioCache.delete(audioCache.keys().next().value);
+        audioCache.set(cacheKey, buf);
+      }
+      return buf;
+    };
+
     for (let i = 0; i < shapedClauses.length; i++) {
       if (token !== speakToken) break;
       const shaped = shapedClauses[i];
@@ -718,21 +747,23 @@
             break;
           }
           ensureAudio();
-          const cacheKey = `${candidate}|${voiceId()}|${emotion}|${cfg.pace}|${cfg.pitch}|${shaped.text}`;
-          let buffer = cfg.cache ? audioCache.get(cacheKey) : null;
-          if (!buffer) {
-            const ab = await fetchAudio(candidate, shaped.text, shaped, cfg);
-            buffer = await ctx.decodeAudioData(ab.slice(0));
-            if (cfg.cache) {
-              if (audioCache.size > 60) audioCache.delete(audioCache.keys().next().value);
-              audioCache.set(cacheKey, buffer);
-            }
-          }
+          const key = `${i}|${candidate}`;
+          const ahead = preloaded.get(key);
+          preloaded.delete(key);
+          const buffer = ahead ? await ahead : await fetchBuffer(candidate, shaped);
+          if (!buffer) throw new Error('no audio');
           if (token !== speakToken) break;
           if (!announced || provider !== candidate) {
             provider = candidate;
             announced = true;
             if (api.onProvider) api.onProvider(candidate);
+          }
+          // start the next clause now, so it is decoded before this one ends
+          if (i + 1 < shapedClauses.length) {
+            const nextKey = `${i + 1}|${candidate}`;
+            if (!preloaded.has(nextKey)) {
+              preloaded.set(nextKey, fetchBuffer(candidate, shapedClauses[i + 1]).catch(() => null));
+            }
           }
           startMeter();
           await playBuffer(buffer, token);
@@ -890,6 +921,7 @@
     init() {
       load();
       api.settings = settings;
+      if (settings.autoMood !== false) applyCharacter(characterForHour(new Date().getHours()));
       buildVu();
       if (window.speechSynthesis) {
         window.speechSynthesis.onvoiceschanged = () => { /* warm the voice list */ };
@@ -915,6 +947,13 @@
       return line;
     },
     speak,
+    lastLine: '',
+    replay() {
+      if (!api.lastLine) return false;
+      speak(api.lastLine);
+      return true;
+    },
+    characterForHour,
     stop,
     isSpeaking: () => speaking,
     providerLabel: (p) => LABELS[p || settings.provider] || p,

@@ -535,6 +535,7 @@
     if ($('vArc')) $('vArc').checked = s.arc !== false;
     if ($('vNormalise')) $('vNormalise').checked = s.normalise !== false;
     if ($('vAck')) $('vAck').checked = s.ack !== false;
+    if ($('vAutoMood')) $('vAutoMood').checked = s.autoMood !== false;
     if ($('vBed')) $('vBed').checked = s.bed === true;
     document.querySelectorAll('.char').forEach((c) => c.classList.toggle('is-active', c.dataset.char === s.character));
     if ($('vGroup')) $('vGroup').value = s.group || '';
@@ -805,6 +806,11 @@
       log('voice.test', text.slice(0, 60));
     },
     'emotion-demo': () => emotionDemo(),
+    replay: () => {
+      const v = V();
+      if (!v || !v.replay()) { toast('VOICE', 'She has not said anything yet.', 'amber'); return; }
+      log('voice.replay', String(v.lastLine).slice(0, 60));
+    },
     'emotion-cycle': () => cycleEmotion(),
     handoff: () => doHandoff(),
     screen: () => shareScreen(),
@@ -896,6 +902,7 @@
         if (!v) return;
         const name = ch.dataset.char;
         v.applyCharacter(name);
+        v.save({ autoMood: false });
         renderVoiceLab();
         updateEmotionChip();
         toast('CHARACTER', `${v.CHARACTERS[name].label} — ${v.CHARACTERS[name].note}.`, 'pink');
@@ -1008,6 +1015,7 @@
     bindField('vArc', 'arc', 'bool');
     bindField('vNormalise', 'normalise', 'bool');
     bindField('vAck', 'ack', 'bool');
+    bindField('vAutoMood', 'autoMood', 'bool');
     bindField('vBed', 'bed', 'bool');
 
     const pick = $('vVoicePick');
