@@ -38,6 +38,7 @@ There is no data migration: state lives only in the browser profile, so a deploy
 
 - Whole app: `git reset --hard 5bb4045` (workspace starting point) and reload.
 - One phase: `git revert <phase commit>`.
+- Latest phase (mouth shapes, speech progress, barge-in threshold): `git reset --hard 84d7937`.
 - Behaviour only: clear that browser's localStorage keys above; no server state to unwind.
 
 ## Verification (reproducible here)
@@ -47,7 +48,8 @@ for f in js/*.js; do node --check "$f"; done      # syntax, all files
 node /tmp/ella-normalise-check.js                  # speech text normaliser, 6 cases
 node /tmp/ella-character-check.js                  # 4 characters set all five prosody fields
 node /tmp/ella-mood-check.js                       # characterForHour across 9 hour boundaries
-node /tmp/ella-gain-check.js                       # per-emotion level for all 8 emotions
+node /tmp/ella-gain-check.js                       # per-emotion level, all 8 emotions
+node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cases
 ```
 UI: open `http://127.0.0.1:3000` at 390px and 1280px; check tabs, drawer, presets, chat.
 
