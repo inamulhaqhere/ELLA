@@ -301,28 +301,81 @@
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   /* ── audio graph ─────────────────────────────────────── */
-  let ctx = null, gain = null, analyser = null, ampData = null;
+  /* source → level (per emotion) → master (fades) → compressor → analyser → out.
+     The compressor is what stops a loud syllable from clipping and makes a
+     laptop speaker sound produced instead of raw. */
+  let ctx = null, master = null, level = null, analyser = null, ampData = null;
   let ampRaf = 0;
   let sources = [];
   let speakToken = 0;
   let speaking = false;
+
+  const EMOTION_GAIN = {
+    seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
+    playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
+  };
+
+  function emotionGain(emotion) {
+    return EMOTION_GAIN[emotion] == null ? 1 : EMOTION_GAIN[emotion];
+  }
 
   function ensureAudio() {
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       ctx = new AC();
-      gain = ctx.createGain();
-      gain.gain.value = 1;
+      level = ctx.createGain();
+      level.gain.value = 1;
+      master = ctx.createGain();
+      master.gain.value = 1;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -20;
+      comp.knee.value = 22;
+      comp.ratio.value = 3.2;
+      comp.attack.value = 0.006;
+      comp.release.value = 0.22;
       analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.65;
       ampData = new Uint8Array(analyser.fftSize);
-      gain.connect(analyser);
+      level.connect(master);
+      master.connect(comp);
+      comp.connect(analyser);
       analyser.connect(ctx.destination);
     }
     if (ctx.state === 'suspended') ctx.resume().catch(() => {});
     return ctx;
+  }
+
+  function setLevel(emotion) {
+    if (!ctx || !level) return;
+    const t = ctx.currentTime;
+    level.gain.cancelScheduledValues(t);
+    level.gain.setValueAtTime(level.gain.value, t);
+    level.gain.linearRampToValueAtTime(emotionGain(emotion), t + 0.12);
+  }
+
+  /* A person does not cut off mid-word; she lifts off it. */
+  function fadeOutAndStop() {
+    if (!ctx || !master) {
+      sources.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } });
+      sources = [];
+      return;
+    }
+    const t = ctx.currentTime;
+    master.gain.cancelScheduledValues(t);
+    master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
+    master.gain.linearRampToValueAtTime(0.0001, t + 0.06);
+    const dying = sources.slice();
+    sources = [];
+    setTimeout(() => {
+      dying.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } });
+      if (!master || !ctx) return;
+      const t2 = ctx.currentTime;
+      master.gain.cancelScheduledValues(t2);
+      master.gain.setValueAtTime(0, t2);
+      master.gain.linearRampToValueAtTime(1, t2 + 0.05);
+    }, 95);
   }
 
   function startMeter() {
@@ -379,7 +432,7 @@
       bedGain.gain.value = 0;
       bedNode.connect(lp);
       lp.connect(bedGain);
-      bedGain.connect(gain);
+      bedGain.connect(master);
       bedNode.start();
     }
     const target = Math.max(0, Math.min(0.05, level || 0));
@@ -431,7 +484,7 @@
     return new Promise((resolve) => {
       const src = ctx.createBufferSource();
       src.buffer = buffer;
-      src.connect(gain);
+      src.connect(level);
       sources.push(src);
       src.onended = () => {
         sources = sources.filter((s) => s !== src);
@@ -682,12 +735,16 @@
     const token = ++speakToken;
     speaking = true;
     api.state = 'speaking';
-    if (cfg.bed) { ensureAudio(); setBed(0.022); }
     if (api.onStart) api.onStart({ text: clean, provider: cfg.provider });
 
     const overall = cfg.autoEmotion ? (detectEmotion(clean) || cfg.emotion) : cfg.emotion;
     let emotion = overall;
     api.emotion = overall;
+    // a whisper close to the mic is quieter than an urgent one — that difference
+    // is most of what makes an emotion land
+    ensureAudio();
+    setLevel(overall);
+    if (cfg.bed) setBed(0.022);
 
     const clauses = splitSentences(clean);
     // emotional arc: each clause can move on its own — a question lifts, a short
@@ -807,8 +864,7 @@
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     }
-    sources.forEach((s) => { try { s.stop(); } catch (e) { /* ignore */ } });
-    sources = [];
+    fadeOutAndStop();
     abortables.forEach((c) => { try { c.abort(); } catch (e) { /* ignore */ } });
     abortables.clear();
     stopMeter();
@@ -954,6 +1010,7 @@
       return true;
     },
     characterForHour,
+    gainFor: emotionGain,
     stop,
     isSpeaking: () => speaking,
     providerLabel: (p) => LABELS[p || settings.provider] || p,
