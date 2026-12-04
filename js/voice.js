@@ -730,6 +730,12 @@
     api.lastLine = raw;
     const clean = opts && opts.raw ? raw : (cfg.normalise === false ? raw : spokenText(raw));
     if (!clean) return;
+    // rough timing so the face can follow which word is being said
+    api.line = {
+      text: clean,
+      startedAt: performance.now(),
+      duration: Math.max(500, (clean.length / (13.5 * (cfg.pace || 1))) * 1000),
+    };
     stop();
 
     const token = ++speakToken;
@@ -895,9 +901,13 @@
         const transcript = result[0].transcript.trim();
         if (!result.isFinal) {
           if (api.onInterim) api.onInterim(transcript);
-          if (settings.bargeIn && api.state === 'speaking' && transcript.length > 2) {
-            stop();
-            if (api.onBargeIn) api.onBargeIn();
+          if (settings.bargeIn && api.state === 'speaking') {
+            const words = transcript.trim().split(/\s+/).filter(Boolean).length;
+            // a single half-word is usually room noise or her own tail, not you
+            if (words >= 2 || transcript.length > 10) {
+              stop();
+              if (api.onBargeIn) api.onBargeIn();
+            }
           }
           continue;
         }
@@ -1004,6 +1014,13 @@
     },
     speak,
     lastLine: '',
+    line: null,
+    /* 0..1 through the current line, by wall clock — good enough to drive a mouth */
+    progress() {
+      if (!speaking || !api.line) return 0;
+      const d = api.line.duration || 1;
+      return Math.max(0, Math.min(1, (performance.now() - api.line.startedAt) / d));
+    },
     replay() {
       if (!api.lastLine) return false;
       speak(api.lastLine);

@@ -775,6 +775,28 @@
     }
   }
 
+  /* ── mouth shape from the word being said ────────────── */
+  /* Nearest vowel to the cursor decides the width; a bilabial right after it
+     (m, b, p) snaps the lips shut. That is enough to read as speech. */
+  function vowelWidth(text, progress) {
+    const str = String(text || '');
+    if (!str) return 0.5;
+    const i = Math.min(str.length - 1, Math.max(0, Math.floor(str.length * progress)));
+    const isVowel = (ch) => !!ch && /[aeiouy]/i.test(ch);
+    let vi = -1;
+    for (let d = 0; d <= 3 && vi < 0; d++) {
+      if (isVowel(str[i + d])) vi = i + d;
+      else if (isVowel(str[i - d])) vi = i - d;
+    }
+    if (vi < 0) return 0.22;
+    if (/[mbp]/i.test(str[vi + 1] || '')) return 0.16;
+    const v = str[vi].toLowerCase();
+    if (v === 'a') return 1;
+    if (v === 'o' || v === 'u') return 0.78;
+    if (v === 'e' || v === 'i') return 0.46;
+    return 0.5;
+  }
+
   /* ── loop ────────────────────────────────────────────── */
   function tick(now) {
     const box = resize();
@@ -784,8 +806,10 @@
       const live = v ? v.amp || 0 : 0;
       s.amp = live;
       s.ampSmooth = lerp(s.ampSmooth, s.amp, 0.35);
-      s.mouthOpen = Math.pow(s.ampSmooth, 0.75) * (0.85 + Math.sin(s.t * 6.2) * 0.15);
-      s.mouthWide = 0.35 + Math.sin(s.t * 2.3) * 0.25 + s.ampSmooth * 0.5;
+      const speakingNow = !!(v && v.isSpeaking && v.isSpeaking());
+      const wide = speakingNow && v.progress ? vowelWidth(v.line && v.line.text, v.progress()) : 0.35;
+      s.mouthWide = lerp(s.mouthWide, wide, 0.3);
+      s.mouthOpen = Math.pow(s.ampSmooth, 0.75) * (0.62 + s.mouthWide * 0.55);
 
       // gaze easing
       s.gazeX = lerp(s.gazeX, s.gazeTX, 0.06);
@@ -851,6 +875,7 @@
       if (saved) api.setPhoto(saved);
     },
     hasPhoto: () => !!s.photoImg,
+    vowelWidth,
   };
 
   window.ELLA = window.ELLA || {};
