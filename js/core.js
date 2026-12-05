@@ -222,11 +222,13 @@
     }
 
     // the spectrum ring: real audio bins, mirrored so it reads as one organism
+    ctx.globalCompositeOperation = 'source-over';
     const bars = spectrumBars(speaking ? (v && v.bins) : null, 48);
     const ringR = R * spec.radius;
     for (let i = 0; i < bars.length; i++) {
+      // mirror by folding the index, not by hoping the bins are symmetric
       const half = i < bars.length / 2 ? i : bars.length - i;
-      const mag = Math.max(bars[i] * (speaking ? 1 : 0.25), speaking ? 0.02 : 0.01 + 0.02 * (Math.sin(t * 1.4 + half * 0.5) + 1) / 2);
+      const mag = Math.max(bars[half] * (speaking ? 1 : 0.25), speaking ? 0.02 : 0.01 + 0.02 * (Math.sin(t * 1.4 + half * 0.5) + 1) / 2);
       const a = (i / bars.length) * TAU - Math.PI / 2 + t * spec.spin;
       const len = ringR * (0.10 + spec.wobble) * (0.35 + mag * 1.7);
       const x1 = cx + Math.cos(a) * ringR;
@@ -259,22 +261,35 @@
     ctx.arc(cx, cy, coreR, 0, TAU);
     ctx.clip();
     const sphere = ctx.createRadialGradient(cx - coreR * 0.25, cy - coreR * 0.3, coreR * 0.05, cx, cy, coreR);
-    sphere.addColorStop(0, pal.core);
-    sphere.addColorStop(0.42, pal.mid);
+    sphere.addColorStop(0, pal.mid);
+    sphere.addColorStop(0.55, pal.mid);
     sphere.addColorStop(1, pal.rim);
     ctx.fillStyle = sphere;
     ctx.fillRect(cx - coreR, cy - coreR, coreR * 2, coreR * 2);
 
     for (let i = 0; i < 5; i++) {
-      const bandY = cy + Math.sin(t * (0.7 + i * 0.23) + i * 1.9) * coreR * 0.42;
-      const thick = coreR * (0.10 + g * 0.22) * (0.6 + ((i * 0.37) % 1));
-      const band = ctx.createLinearGradient(cx - coreR, bandY, cx + coreR, bandY);
-      band.addColorStop(0, 'rgba(255,255,255,0)');
-      band.addColorStop(0.5, `rgba(255,255,255,${(0.10 + g * 0.20).toFixed(3)})`);
-      band.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = band;
-      ctx.fillRect(cx - coreR, bandY - thick / 2, coreR * 2, thick);
+      // latitude rings, not stripes: each sits on the sphere's surface, so it
+      // narrows toward the poles the way a real ringed sphere does
+      const off = Math.sin(t * (0.55 + i * 0.19) + i * 1.9) * coreR * 0.7;
+      const half = Math.sqrt(Math.max(0, 1 - Math.pow(off / coreR, 2)));
+      const ry = coreR * 0.16 * half;
+      ctx.strokeStyle = `rgba(${pal.wash},${(0.22 + g * 0.30).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, coreR * (0.03 + g * 0.05) * (0.7 + ((i * 0.37) % 1)));
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + off, coreR * half * 0.98, ry, 0, 0, TAU);
+      ctx.stroke();
     }
+
+    // one hot equator band: the part of her that moves with the syllable
+    const bandY = cy + Math.sin(t * 0.9) * coreR * 0.12;
+    const band = ctx.createLinearGradient(cx - coreR, bandY, cx + coreR, bandY);
+    band.addColorStop(0, `rgba(${pal.wash},0)`);
+    band.addColorStop(0.5, `rgba(255,255,255,${(0.10 + g * 0.26).toFixed(3)})`);
+    band.addColorStop(1, `rgba(${pal.wash},0)`);
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = band;
+    ctx.fillRect(cx - coreR, bandY - coreR * (0.02 + g * 0.05), coreR * 2, coreR * (0.04 + g * 0.10));
+    ctx.globalCompositeOperation = 'source-over';
     ctx.restore();
 
     // rim light + inner corona
@@ -293,12 +308,14 @@
     ctx.fill();
 
     // hot centre: small, bright, always slightly off-centre like a real light
-    const hot = ctx.createRadialGradient(cx, cy - coreR * 0.08, 0, cx, cy, coreR * (0.34 + g * 0.18));
-    hot.addColorStop(0, `rgba(255,255,255,${(0.55 + g * 0.35).toFixed(3)})`);
+    const hotR = coreR * (0.16 + g * 0.10);
+    const hot = ctx.createRadialGradient(cx, cy - coreR * 0.08, 0, cx, cy - coreR * 0.08, hotR);
+    hot.addColorStop(0, `rgba(255,255,255,${(0.30 + g * 0.22).toFixed(3)})`);
+    hot.addColorStop(0.55, `rgba(255,255,255,${(0.08 + g * 0.08).toFixed(3)})`);
     hot.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = hot;
     ctx.beginPath();
-    ctx.arc(cx, cy, coreR * (0.34 + g * 0.18), 0, TAU);
+    ctx.arc(cx, cy - coreR * 0.08, hotR, 0, TAU);
     ctx.fill();
 
     // sweep: a thin radar line that runs once per breath, the "I am here" tell
