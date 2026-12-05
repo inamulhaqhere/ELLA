@@ -41,7 +41,7 @@ browser profile and a release is a file swap.
 | `84d7937` | This ledger, phase plan, preserved behaviour | revert `84d7937` |
 | `a8d6db5` | Vowel-driven mouth width, `progress()` from the engine, barge-in needs 2+ words | `git reset --hard 84d7937` |
 | `4d857f3` | Clause pitch contour, synthesised inhale, bilabial timing fix | `git reset --hard a8d6db5` |
-| next | Per-clause loudness ramp (`clauseGain`) | `git reset --hard 478fd6b` |
+| `9a32d19` | Per-clause loudness ramp (`clauseGain`, `setClauseLevel`) | `git reset --hard 478fd6b` |
 
 Whole-app rollback: `git reset --hard 5bb4045`.
 
