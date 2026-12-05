@@ -833,6 +833,18 @@ async def delete_report(report_id: str):
 class TTSRequest(BaseModel):
     text: str
     style: str = "night"
+    # Per-clause delivery from the browser (js/voice.js). Without these the
+    # server voice answers a whole reply in one flat tone.
+    pace: float = 1.0
+    pitch: float = 0.0
+    intensity: float | None = None
+    breath: float = 0.0
+    voice: str = ""
+
+
+def _delivery(req: TTSRequest) -> tts.Delivery:
+    return tts.Delivery(pace=req.pace, pitch=req.pitch,
+                        intensity=req.intensity, breath=req.breath, voice=req.voice)
 
 
 @app.get("/api/tts/status")
@@ -841,7 +853,8 @@ async def tts_status():
 
 
 @app.get("/api/tts/stream")
-async def tts_stream(text: str, style: str = "warm"):
+async def tts_stream(text: str, style: str = "warm", pace: float = 1.0, pitch: float = 0.0,
+                     intensity: float | None = None, breath: float = 0.0, voice: str = ""):
     """NDJSON: one line per clause, base64 mp3, so the first words land early."""
     from fastapi.responses import StreamingResponse
     gate = await budget.allow(store.db, "tts")
@@ -850,7 +863,8 @@ async def tts_stream(text: str, style: str = "warm"):
                             status_code=503, headers={"X-Ella-Free": "1"})
 
     async def lines():
-        async for item in tts.synthesize_stream(text, style):
+        delivery = tts.Delivery(pace=pace, pitch=pitch, intensity=intensity, breath=breath, voice=voice)
+        async for item in tts.synthesize_stream(text, style, delivery):
             yield json.dumps(item) + "\n"
     return StreamingResponse(lines(), media_type="application/x-ndjson",
                              headers={"Cache-Control": "no-store"})
@@ -894,7 +908,7 @@ async def tts_speak(req: TTSRequest):
                              "reason": gate["reason"], "budget": gate["state"]}, status_code=503,
                             headers={"X-Ella-Free": "1"})
     try:
-        audio, provider = await tts.synthesize(req.text, req.style)
+        audio, provider = await tts.synthesize(req.text, req.style, _delivery(req))
     except LookupError:
         raise HTTPException(503, "no voice provider configured")
     except ValueError:

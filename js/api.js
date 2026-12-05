@@ -199,11 +199,22 @@
   }
 
   /* Voice from the server's key chain (ElevenLabs → MiniMax), mp3 bytes. */
-  async function tts(text, style) {
+  /* prosody: per-clause delivery {pace, pitch, intensity, breath, voice} from
+     js/voice.js. The server folds it into the mood preset; without it every
+     clause of a reply is read in exactly the same tone. */
+  async function tts(text, style, prosody) {
+    const p = prosody || {};
     const res = await fetch(base() + '/api/tts', {
       method: 'POST',
       headers: headers(),
-      body: JSON.stringify({ text, style: style || 'night' }),
+      body: JSON.stringify({
+        text, style: style || 'night',
+        pace: Number.isFinite(p.pace) ? p.pace : 1,
+        pitch: Number.isFinite(p.pitch) ? p.pitch : 0,
+        intensity: Number.isFinite(p.intensity) ? p.intensity : null,
+        breath: Number.isFinite(p.breath) ? p.breath : 0,
+        voice: p.voice || '',
+      }),
     });
     if (!res.ok) throw new Error('tts ' + res.status);
     return { blob: await res.blob(), provider: res.headers.get('X-Ella-Provider') || 'server' };

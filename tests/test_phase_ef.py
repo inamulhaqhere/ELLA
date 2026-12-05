@@ -130,7 +130,7 @@ def test_disk_cache_prunes_to_the_cap(tmp_path, monkeypatch):
 
 
 def test_stream_yields_one_line_per_clause(monkeypatch):
-    async def fake_synth(piece, style):
+    async def fake_synth(piece, style, delivery=None):
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
 
@@ -143,6 +143,64 @@ def test_stream_yields_one_line_per_clause(monkeypatch):
     assert len(items) == 3
     assert base64.b64decode(items[0]["audio"]).startswith(b"\xff\xfb")
     assert items[0]["provider"] == "minimax"
+
+
+# ── per-clause delivery reaches the server voice ──────────────────────────
+
+def test_delivery_moves_the_preset_clause_by_clause():
+    base = tts.preset("night")
+    got = tts.preset("night", tts.Delivery(pace=1.2, pitch=2, intensity=0.9, breath=1.0))
+    assert got.speed > base.speed
+    assert got.pitch == base.pitch + 2
+    assert got.style > base.style
+    assert got.stability < base.stability
+
+
+def test_delivery_is_clamped_to_provider_limits():
+    loud = tts.preset("warm", tts.Delivery(pace=9, pitch=99, intensity=5, breath=9))
+    assert 0.5 <= loud.speed <= 1.5
+    assert -12 <= loud.pitch <= 12
+    assert 0 <= loud.style <= 1
+    assert loud.stability >= 0.05
+    soft = tts.preset("warm", tts.Delivery(pace=0.01, pitch=-99, intensity=-3))
+    assert soft.speed >= 0.5 and soft.pitch >= -12 and soft.style >= 0
+
+
+def test_delivery_voice_overrides_the_env_default():
+    got = tts.preset("night", tts.Delivery(voice="my-voice"))
+    assert got.voice == "my-voice"
+    assert tts.preset("night").voice == ""
+
+
+def test_cache_key_separates_two_deliveries_of_the_same_words():
+    plain = tts._cache_key("eleven", "same words", "night")
+    assert plain == tts._cache_key("eleven", "same words", "night", tts.Delivery())
+    assert tts._cache_key("eleven", "same words", "night", tts.Delivery(breath=0.8)) != plain
+
+
+def test_stream_passes_delivery_to_each_clause(monkeypatch):
+    seen = []
+
+    async def fake_synth(piece, style, delivery=None):
+        seen.append(delivery)
+        return b"\xff\xfb" + piece.encode()[:8], "minimax"
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    delivery = tts.Delivery(pace=1.1, breath=0.4)
+
+    async def go():
+        async for _ in tts.synthesize_stream("Ek. Do.", "night", delivery):
+            pass
+    run(go())
+    assert seen == [delivery, delivery]
+
+
+def test_api_request_becomes_a_delivery():
+    from server.app import TTSRequest, _delivery
+    req = TTSRequest(text="hi", pace=1.2, pitch=2, intensity=0.8, breath=0.5, voice="v1")
+    got = _delivery(req)
+    assert (got.pace, got.pitch, got.intensity, got.breath, got.voice) == (1.2, 2.0, 0.8, 0.5, "v1")
+    assert _delivery(TTSRequest(text="hi")) == tts.Delivery()
 
 
 # ── signed updates ────────────────────────────────────────────────────────

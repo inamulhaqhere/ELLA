@@ -17,7 +17,7 @@ import base64
 import hashlib
 import os
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import httpx
@@ -32,6 +32,23 @@ class Preset:
     pitch: int
     volume: float
     emotion: list[str] = field(default_factory=list)
+    voice: str = ""
+
+
+@dataclass(frozen=True)
+class Delivery:
+    """How one clause is said, sent by the client beside the text.
+
+    A preset is the mood for the whole reply; this is the per-clause layer on top
+    of it — the browser shapes pace/pitch/breath clause by clause so a question
+    lifts and a closing line softens, and without these fields the server voice
+    ignores all of it and answers in one flat tone.
+    """
+    pace: float = 1.0        # 0.6..1.4 multiplier
+    pitch: float = 0.0       # semitones, -6..6
+    intensity: float | None = None  # 0..1, None keeps the preset's style
+    breath: float = 0.0      # 0..1, lowers stability
+    voice: str = ""          # explicit voice id; empty = provider env default
 
 
 # One character per preset. Numbers were chosen for a low, slow, close-mic feel:
@@ -53,10 +70,35 @@ DEFAULT_PRESET = "night"
 ALIASES = {"dawn": "studio", "day": "studio", "evening": "warm", "night": "night"}
 
 
-def preset(name: str) -> Preset:
+def clamp(value: float, low: float, high: float) -> float:
+    return low if value < low else high if value > high else value
+
+
+def _apply(p: Preset, d: Delivery | None) -> Preset:
+    """Fold the client's per-clause delivery into the preset.
+
+    Bounds are the providers' own: MiniMax speed is 0.5..2, ElevenLabs accepts
+    0.7..1.2, so a wild number from a client must never reach an API and fail.
+    """
+    if d is None:
+        return p
+    pace = clamp(float(d.pace or 1.0), 0.6, 1.4)
+    breath = clamp(float(d.breath or 0.0), 0.0, 1.0)
+    intensity = clamp(float(d.intensity), 0.0, 1.0) if d.intensity is not None else p.style
+    return replace(
+        p,
+        stability=clamp(p.stability - breath * 0.12, 0.05, 0.95),
+        style=clamp(p.style * 0.6 + intensity * 0.4, 0.0, 1.0),
+        speed=clamp(p.speed * pace, 0.5, 1.5),
+        pitch=max(-12, min(12, p.pitch + round(float(d.pitch or 0.0)))),
+        voice=(d.voice or "").strip() or p.voice,
+    )
+
+
+def preset(name: str, delivery: Delivery | None = None) -> Preset:
     key = (name or "").lower()
     key = ALIASES.get(key, key)
-    return PRESETS.get(key, PRESETS[DEFAULT_PRESET])
+    return _apply(PRESETS.get(key, PRESETS[DEFAULT_PRESET]), delivery)
 
 
 def providers() -> list[tuple[str, bool]]:
@@ -185,8 +227,12 @@ def disk_stats() -> dict[str, Any]:
             "mb": round(sum(f.stat().st_size for f in files) / 1e6, 2) if files else 0.0}
 
 
-def _cache_key(provider: str, text: str, style: str) -> str:
-    return hashlib.sha256(f"{provider}|{style}|{text}".encode()).hexdigest()
+def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None = None) -> str:
+    """The same words said two ways are two recordings; a cache that ignored
+    pace/pitch would replay a soft closing line at full intensity."""
+    d = delivery or Delivery()
+    shape = f"{d.pace:.3f}|{d.pitch:.3f}|{'x' if d.intensity is None else f'{d.intensity:.3f}'}|{d.breath:.3f}|{d.voice}"
+    return hashlib.sha256(f"{provider}|{style}|{shape}|{text}".encode()).hexdigest()
 
 
 def _cache_get(key: str) -> tuple[bytes, str] | None:
@@ -204,7 +250,7 @@ def _cache_put(key: str, value: tuple[bytes, str]) -> None:
 
 # ── providers ───────────────────────────────────────────────
 async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
-    voice = os.environ.get("ELLA_ELEVEN_VOICE", "21m00Tcm4TlvDq8ikWAM")
+    voice = p.voice or os.environ.get("ELLA_ELEVEN_VOICE", "21m00Tcm4TlvDq8ikWAM")
     body = {
         "text": text,
         "model_id": os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2"),
@@ -212,6 +258,7 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
             "stability": p.stability,
             "similarity_boost": p.similarity,
             "style": p.style,
+            "speed": clamp(p.speed, 0.7, 1.2),
             "use_speaker_boost": True,
         },
     }
@@ -232,7 +279,7 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     group = os.environ.get("ELLA_MINIMAX_GROUP")
     if not group:
         raise RuntimeError("ELLA_MINIMAX_GROUP not set")
-    voice = os.environ.get("ELLA_MINIMAX_VOICE", "English_Graceful_Lady")
+    voice = p.voice or os.environ.get("ELLA_MINIMAX_VOICE", "English_Graceful_Lady")
     body = {
         "model": os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd"),
         "text": text,
@@ -246,14 +293,27 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
         },
         "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
     }
-    r = await client.post(
-        "https://api.minimax.io/v1/t2a_v2",
-        params={"GroupId": group},
-        headers={"Authorization": f"Bearer {os.environ['ELLA_MINIMAX_KEY']}", "Content-Type": "application/json"},
-        json=body,
-        timeout=25.0,
-    )
-    r.raise_for_status()
+    # MiniMax moved hosts: api.minimax.io is current, api.minimax.chat the older
+    # one some keys still live on. Try the current host, fall back once.
+    headers = {"Authorization": f"Bearer {os.environ['ELLA_MINIMAX_KEY']}", "Content-Type": "application/json"}
+    last: Exception | None = None
+    r = None
+    for host in ("https://api.minimax.io", "https://api.minimax.chat"):
+        try:
+            r = await client.post(
+                f"{host}/v1/t2a_v2",
+                params={"GroupId": group},
+                headers=headers,
+                json=body,
+                timeout=25.0,
+            )
+            r.raise_for_status()
+            break
+        except Exception as exc:
+            last = exc
+            r = None
+    if r is None:
+        raise last or RuntimeError("minimax unreachable")
     data = r.json()
     hexed = (data.get("data") or {}).get("audio") or ""
     if not hexed:
@@ -271,7 +331,7 @@ def _pcm_to_wav(pcm: bytes, rate: int = 24000, channels: int = 1) -> bytes:
 async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     body: dict[str, Any] = {
         "model": os.environ.get("ELLA_OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
-        "voice": os.environ.get("ELLA_OPENAI_VOICE", "nova"),
+        "voice": p.voice or os.environ.get("ELLA_OPENAI_VOICE", "nova"),
         "input": text,
         "speed": p.speed,
         "response_format": "mp3",
@@ -293,7 +353,7 @@ async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
 
 async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     model = os.environ.get("ELLA_GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-    voice = os.environ.get("ELLA_GEMINI_VOICE", "Kore")
+    voice = p.voice or os.environ.get("ELLA_GEMINI_VOICE", "Kore")
     body = {
         "contents": [{"parts": [{"text": text}]}],
         "generationConfig": {
@@ -327,7 +387,7 @@ async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     body = {
         "model_id": os.environ.get("ELLA_CARTESIA_MODEL", "sonic-2"),
         "transcript": text,
-        "voice": {"mode": "id", "id": os.environ.get("ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238")},
+        "voice": {"mode": "id", "id": p.voice or os.environ.get("ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238")},
         "output_format": {"container": "mp3", "bit_rate": 128000, "sample_rate": 44100},
         "generation_config": {"speed": p.speed, "volume": p.volume},
     }
@@ -343,7 +403,7 @@ async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
 
 
 async def _deepgram(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
-    model = os.environ.get("ELLA_DEEPGRAM_VOICE", "aura-asteria-en")
+    model = p.voice or os.environ.get("ELLA_DEEPGRAM_VOICE", "aura-asteria-en")
     r = await client.post(f"https://api.deepgram.com/v1/speak?model={model}&encoding=mp3",
                           headers={"authorization": f"Token {os.environ['DEEPGRAM_API_KEY']}",
                                    "content-type": "application/json"},
@@ -355,7 +415,7 @@ async def _deepgram(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
 
 
 async def _playht(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
-    voice = os.environ.get("ELLA_PLAYHT_VOICE", "")
+    voice = p.voice or os.environ.get("ELLA_PLAYHT_VOICE", "")
     if not voice:
         raise RuntimeError("ELLA_PLAYHT_VOICE not set")
     body = {"text": text, "voice": voice, "voice_engine": os.environ.get("ELLA_PLAYHT_ENGINE", "PlayHT2.0-turbo"),
@@ -373,7 +433,7 @@ async def _playht(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
 
 
 async def _azure(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
-    voice = os.environ.get("ELLA_AZURE_VOICE", "en-US-AvaMultilingualNeural")
+    voice = p.voice or os.environ.get("ELLA_AZURE_VOICE", "en-US-AvaMultilingualNeural")
     region = os.environ["AZURE_SPEECH_REGION"]
     escaped = (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
     ssml = (
@@ -401,7 +461,7 @@ async def _custom(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
         headers["authorization"] = f"Bearer {os.environ['ELLA_TTS_KEY']}"
     r = await client.post(url, headers=headers, json={
         "model": os.environ.get("ELLA_TTS_MODEL", "tts-1"),
-        "voice": os.environ.get("ELLA_TTS_VOICE", "alloy"),
+        "voice": p.voice or os.environ.get("ELLA_TTS_VOICE", "alloy"),
         "input": text, "speed": p.speed, "response_format": "mp3",
     }, timeout=30.0)
     r.raise_for_status()
@@ -418,12 +478,13 @@ CHAIN = (
 _BY_NAME = dict(CHAIN)
 
 
-async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str]:
+async def synthesize(text: str, style: str = DEFAULT_PRESET,
+                     delivery: Delivery | None = None) -> tuple[bytes, str]:
     """First provider that answers wins. Raises LookupError when none is configured."""
     text = (text or "").strip()[:1200]
     if not text:
         raise ValueError("nothing to say")
-    p = preset(style)
+    p = preset(style, delivery)
     tried: list[str] = []
     configured = False
     order = [(n, _BY_NAME[n]) for n in _chain_names() if n in _BY_NAME]
@@ -432,7 +493,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str
             if not _has(name):
                 continue
             configured = True
-            key = _cache_key(name, text, style)
+            key = _cache_key(name, text, style, delivery)
             hit = _cache_get(key)
             if hit:
                 return hit
@@ -479,7 +540,8 @@ def clauses(text: str, limit: int = 220) -> list[str]:
     return out
 
 
-async def synthesize_stream(text: str, style: str = DEFAULT_PRESET):
+async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
+                            delivery: Delivery | None = None):
     """Yield one mp3 per clause, as soon as it is ready.
 
     The first clause is spoken while the second is still synthesising, which is
@@ -487,7 +549,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET):
     """
     for piece in clauses(text)[:12]:
         try:
-            audio, provider = await synthesize(piece, style)
+            audio, provider = await synthesize(piece, style, delivery)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
             return

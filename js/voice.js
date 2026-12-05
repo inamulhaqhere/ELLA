@@ -693,7 +693,15 @@
     if (provider === 'server') {
       const A = window.ELLA && window.ELLA.api;
       if (!A) throw new Error('server voice: api client missing');
-      const out = await A.tts(shaped.text, cfg.emotion || 'night');
+      // the clause's own emotion and shaping, not the reply's opening mood —
+      // otherwise a question and the closing line are said identically
+      const out = await A.tts(shaped.text, shaped.emotion || cfg.emotion || 'night', {
+        pace: shaped.pace,
+        pitch: shaped.pitch,
+        intensity: shaped.intensity,
+        breath: shaped.breath,
+        voice: (cfg.voices && cfg.voices.server) || '',
+      });
       return toBuffer(await out.blob.arrayBuffer());
     }
 
@@ -735,14 +743,26 @@
         audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
       };
       const group = cfg.group || '';
-      const url = `https://api.minimax.chat/v1/t2a_v2?GroupId=${encodeURIComponent(group)}`;
-      const res = proxy
-        ? await proxyRequest({ provider, url, body })
-        : await request(url, {
-          method: 'POST',
-          headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        });
+      // MiniMax's current host is api.minimax.io; older keys still answer on
+      // api.minimax.chat. A 401/403 is about the key, not the host, so only a
+      // missing route or a network failure moves on to the second host.
+      const post = async (host) => {
+        const url = `${host}/v1/t2a_v2?GroupId=${encodeURIComponent(group)}`;
+        return proxy
+          ? proxyRequest({ provider, url, body })
+          : request(url, {
+            method: 'POST',
+            headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+      };
+      let res;
+      try {
+        res = await post('https://api.minimax.io');
+      } catch (err) {
+        if (/^40[13]\b/.test(String(err && err.message))) throw err;
+        res = await post('https://api.minimax.chat');
+      }
       const ct = res.headers.get('content-type') || '';
       if (ct.includes('application/json')) {
         const json = await res.json();
@@ -911,9 +931,12 @@
         ws.send(JSON.stringify({
           text: ' ',
           voice_settings: {
-            stability: shaped.profile.eleven.stability,
+            // the same breath/pace rule the server applies, so the streamed
+            // voice and the request path do not drift apart
+            stability: clamp(shaped.profile.eleven.stability - shaped.breath * 0.12, 0.05, 0.95),
             similarity_boost: 0.82,
             style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
+            speed: clamp(shaped.pace, 0.7, 1.2),
             use_speaker_boost: true,
           },
           generation_config: { chunk_length_schedule: [20, 60, 120, 200] },
@@ -1047,7 +1070,9 @@
     const preloaded = new Map();
     const fetchBuffer = async (prov, shapedClause) => {
       ensureAudio();
-      const cacheKey = `${prov}|${voiceId()}|${shapedClause.emotion || emotion}|${Number(shapedClause.pace).toFixed(3)}|${Number(shapedClause.pitch).toFixed(3)}|${shapedClause.text}`;
+      // breath and intensity change how a line lands too — a cache keyed only on
+      // pace/pitch replays a whispered close at full strength
+      const cacheKey = `${prov}|${voiceId()}|${shapedClause.emotion || emotion}|${Number(shapedClause.pace).toFixed(3)}|${Number(shapedClause.pitch).toFixed(3)}|${Number(shapedClause.breath || 0).toFixed(2)}|${Number(shapedClause.intensity || 0).toFixed(2)}|${shapedClause.text}`;
       let buf = cfg.cache ? audioCache.get(cacheKey) : null;
       if (buf) return buf;
       const ab = await fetchAudio(prov, shapedClause.text, shapedClause, cfg);
