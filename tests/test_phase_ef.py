@@ -1,0 +1,288 @@
+"""Phase E and F: speech in, streamed voice, signed updates, crash reports."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+import time
+
+import aiosqlite
+import pytest
+
+from server import crash, ops, stt, tts, update
+
+
+def run(coro):
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+def fake_key() -> str:
+    return "sk-" + "dummy" + "0" * 40
+
+
+# ── speech in ─────────────────────────────────────────────────────────────
+
+def test_stt_status_reports_what_is_configured(monkeypatch):
+    for name in ("ELLA_WHISPER_BIN", "OPENAI_API_KEY", "GROQ_API_KEY", "DEEPGRAM_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    assert stt.status()["configured"] is False
+    assert not any(ok for _, ok in stt.providers())
+    monkeypatch.setenv("GROQ_API_KEY", fake_key())
+    assert stt.status()["configured"] is True
+
+
+def test_stt_without_provider_raises_lookuperror(monkeypatch):
+    for name in ("ELLA_WHISPER_BIN", "OPENAI_API_KEY", "GROQ_API_KEY", "DEEPGRAM_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+    async def go():
+        await stt.transcribe(b"RIFF....WAVE", "audio/wav")
+    with pytest.raises(LookupError):
+        run(go())
+
+
+def test_stt_rejects_empty_and_oversized_audio(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", fake_key())
+
+    async def empty():
+        await stt.transcribe(b"", "audio/wav")
+    with pytest.raises(ValueError):
+        run(empty())
+
+    async def huge():
+        await stt.transcribe(b"x" * (stt.MAX_BYTES + 1), "audio/wav")
+    with pytest.raises(ValueError):
+        run(huge())
+
+    assert stt._guess_mime(b"RIFF....") == "audio/wav"
+    assert stt._guess_mime(b"\x1aE\xdf\xa3") == "audio/webm"
+    assert stt._guess_mime(b"OggS....") == "audio/ogg"
+
+
+def test_stt_normalises_a_groq_reply(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", fake_key())
+    for name in ("OPENAI_API_KEY", "DEEPGRAM_API_KEY", "ELLA_WHISPER_BIN"):
+        monkeypatch.delenv(name, raising=False)
+
+    class Resp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {"text": " kal subah baje milte hain ", "language": "ur"}
+
+    class Client:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, **kw):
+            assert "groq.com" in url and kw["files"]["file"][0].endswith(".webm")
+            return Resp()
+
+    monkeypatch.setattr(stt.httpx, "AsyncClient", Client)
+
+    async def go():
+        return await stt.transcribe(b"\x1aE\xdf\xa3fake", "audio/webm")
+    out = run(go())
+    assert out["text"] == "kal subah baje milte hain"
+    assert out["provider"] == "groq" and out["language"] == "ur"
+    assert out["usd"] >= 0
+
+
+# ── voice out ─────────────────────────────────────────────────────────────
+
+def test_clauses_split_on_punctuation_not_mid_word():
+    parts = tts.clauses("Ye pehla jumla hai. Aur yeh doosra! Kya teesra?")
+    assert parts == ["Ye pehla jumla hai.", "Aur yeh doosra!", "Kya teesra?"]
+    long = "word " * 90
+    parts = tts.clauses(long, limit=60)
+    assert len(parts) > 1 and all(len(p) <= 75 for p in parts)
+
+
+def test_disk_cache_survives_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELLA_TTS_DIR", str(tmp_path / "tts"))
+    key = tts._cache_key("eleven", "hello there", "night")
+    assert tts._disk_get(key) is None
+    tts._disk_put(key, b"\xff\xfb" + b"x" * 900, "eleven")
+    got = tts._disk_get(key)
+    assert got and got[1] == "disk" and len(got[0]) > 512
+    assert tts.disk_stats()["files"] == 1
+
+
+def test_disk_cache_prunes_to_the_cap(tmp_path, monkeypatch):
+    monkeypatch.setenv("ELLA_TTS_DIR", str(tmp_path / "tts"))
+    monkeypatch.setattr(tts, "DISK_KEEP", 2)
+    for i in range(4):
+        tts._disk_put(f"k{i}", b"x" * 600, "eleven")
+        time.sleep(0.01)
+    assert tts.disk_stats()["files"] == 2
+
+
+def test_stream_yields_one_line_per_clause(monkeypatch):
+    async def fake_synth(piece, style):
+        return b"\xff\xfb" + piece.encode()[:8], "minimax"
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def go():
+        out = []
+        async for item in tts.synthesize_stream("Ek. Do. Teen.", "night"):
+            out.append(item)
+        return out
+    items = run(go())
+    assert len(items) == 3
+    assert base64.b64decode(items[0]["audio"]).startswith(b"\xff\xfb")
+    assert items[0]["provider"] == "minimax"
+
+
+# ── signed updates ────────────────────────────────────────────────────────
+
+VECTOR = {
+    "pub": "d/qPh+d/M1RSFcbAD+FuPZ1laRextkB7QQ0qJDcviT4=",
+    "sig": "kf4wqgR1Hie7o0lIRCaPpyRODCy4/WMZuPGdHzX+Vxwb0KuocD9XCWem0n5uqnLVfrxUyDXF+FRhvtuek1YHDQ==",
+    "msg": '{"version":"9.9.9"}',
+}
+
+
+def test_ed25519_verifies_a_real_signature():
+    pub = base64.b64decode(VECTOR["pub"])
+    sig = base64.b64decode(VECTOR["sig"])
+    assert update.verify(pub, VECTOR["msg"].encode(), sig) is True
+
+
+def test_ed25519_rejects_tampering():
+    pub = base64.b64decode(VECTOR["pub"])
+    sig = base64.b64decode(VECTOR["sig"])
+    assert update.verify(pub, b'{"version":"9.9.8"}', sig) is False
+    assert update.verify(pub[:31] + b"\x00", VECTOR["msg"].encode(), sig) is False
+    assert update.verify(pub, VECTOR["msg"].encode(), sig[:-1] + b"\x00") is False
+
+
+def test_version_compare_and_pinned_key(tmp_path, monkeypatch):
+    assert update._newer("1.2.0", "1.1.9")
+    assert not update._newer("1.1.0", "1.1.0")
+    monkeypatch.delenv("ELLA_UPDATE_PUBKEY", raising=False)
+    monkeypatch.setenv("ELLA_UPDATE_PUBKEY_FILE", str(tmp_path / "k.txt"))
+    assert update.pubkey() is None
+    (tmp_path / "k.txt").write_text(VECTOR["pub"] + "\n")
+    assert update.pubkey() == base64.b64decode(VECTOR["pub"])
+
+
+def test_update_check_refuses_an_unsigned_manifest(monkeypatch):
+    monkeypatch.setenv("ELLA_UPDATE_PUBKEY", VECTOR["pub"])
+    monkeypatch.setenv("ELLA_VERSION", "1.0.0")
+
+    async def fake_fetch(url, timeout=12.0):
+        body = {"version": "2.0.0", "platforms": {"win": {"url": "x", "sha256": "y"}}}
+        return body, json.dumps(body).encode()
+    monkeypatch.setattr(update, "fetch", fake_fetch)
+
+    out = run(update.check("https://example.test/update.json"))
+    assert out["ok"] and out["verified"] is False
+    assert out["update_available"] is False and "signature" in out["reason"]
+
+
+def test_update_check_refuses_a_body_that_differs_from_the_signature(monkeypatch):
+    manifest = {"version": "1.0.0", "platforms": {"win": {"url": "https://example.test/setup.exe",
+                                                          "sha256": "a" * 64, "size": 5}},
+                "signature": VECTOR["sig"]}
+
+    async def fake_fetch(url, timeout=12.0):
+        return manifest, b"{}"
+    monkeypatch.setattr(update, "fetch", fake_fetch)
+    monkeypatch.setenv("ELLA_UPDATE_PUBKEY", VECTOR["pub"])
+    monkeypatch.setenv("ELLA_VERSION", "1.0.0")
+    out = run(update.check("https://example.test/update.json"))
+    assert out["ok"] and out["verified"] is False, "a body that differs from what was signed is refused"
+    assert out["update_available"] is False
+
+
+def test_update_check_without_url_or_key(monkeypatch):
+    monkeypatch.delenv("ELLA_UPDATE_URL", raising=False)
+    assert run(update.check(None))["ok"] is False
+    monkeypatch.setenv("ELLA_UPDATE_URL", "https://example.test/u.json")
+    monkeypatch.delenv("ELLA_UPDATE_PUBKEY", raising=False)
+    monkeypatch.setenv("ELLA_UPDATE_PUBKEY_FILE", "/nonexistent/key.txt")
+    assert run(update.check(None))["ok"] is False
+
+
+def test_download_refuses_a_sha_mismatch(tmp_path, monkeypatch):
+    class Resp:
+        content = b"payload"
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+    class Client:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def get(self, url):
+            return Resp()
+
+    monkeypatch.setattr(update.httpx, "AsyncClient", Client)
+
+    async def go():
+        await update.download_verified({"url": "https://example.test/x.exe", "sha256": "0" * 64},
+                                       str(tmp_path / "x.exe"))
+    with pytest.raises(ValueError) as exc:
+        run(go())
+    assert "mismatch" in str(exc.value)
+
+
+# ── crash reports ─────────────────────────────────────────────────────────
+
+@pytest.fixture()
+def db_factory():
+    async def make():
+        db = await aiosqlite.connect(":memory:")
+        db.row_factory = aiosqlite.Row
+        await ops.init(db)
+        await crash.init(db)
+        return db
+    return make
+
+
+def test_crash_dedupes_and_redacts_tokens(db_factory):
+    token_like = "sk-" + "live" + "abcdefghijklmnop"
+
+    async def go():
+        db = await db_factory()
+        payload = {"kind": "error", "message": "boom " + token_like,
+                   "stack": "Error: boom\n  at boot (app.js:12)"}
+        first = await crash.report(db, payload, "ua/1")
+        second = await crash.report(db, payload, "ua/1")
+        rows = await crash.listing(db)
+        stats = await crash.stats(db)
+        await db.close()
+        return first, second, rows, stats
+    first, second, rows, stats = run(go())
+    assert first["fingerprint"] == second["fingerprint"]
+    assert second["count"] == 2
+    assert len(rows) == 1 and stats["events"] == 2
+    assert "abcdefghijklmnop" not in rows[0]["message"]
+
+
+def test_crash_rate_limit_and_shape_check():
+    crash._IP_HIT.clear()
+    assert crash.looks_like_crash({"message": "boom"}) is True
+    assert crash.looks_like_crash({}) is False
+    assert all(crash.rate_ok("10.0.0.5", 3) for _ in range(3))
+    assert crash.rate_ok("10.0.0.5", 3) is False

@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, budget, chat, connectors, llm, persona, providers, security, state, tools, tts
+from . import agents, budget, chat, connectors, llm, ops, persona, providers, security, state, tools, tts
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -54,13 +54,14 @@ async def lifespan(app: FastAPI):
         pass
 
     research = ResearchManager(store, publish)
-    from . import branches, critic, ops, push, scheduler, state, toolcall, vectors
+    from . import branches, crash, critic, ops, push, scheduler, state, toolcall, vectors
     await ops.init(store.db)
     await security.init(store.db)
     await critic.init(store.db)
     await toolcall.init(store.db)
     await vectors.init(store.db)
     await branches.init(store.db)
+    await crash.init(store.db)
     await scheduler.init(store.db)
     await push.init(store.db)
     await state.init(store.db)
@@ -712,8 +713,7 @@ async def branch_delete(ident: str):
     return {"deleted": await branches.delete(store.db, ident)}
 
 
-# ── database: backup, restore, export ─────────────────────────────────────
-@app.get("/api/db/backups")
+# ── database: backup, restore, export ─────────────────────────────────────@app.get("/api/db/backups")
 async def db_backups():
     from . import backup
     return {"backups": backup.listing(), "stats": backup.stats()}
@@ -751,6 +751,66 @@ async def db_export(format: str = "json"):
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+# ── crashes ───────────────────────────────────────────────────────────────
+class CrashReport(BaseModel):
+    kind: str = "error"
+    message: str = ""
+    stack: str = ""
+    context: dict[str, Any] = {}
+    version: str = ""
+
+
+@app.post("/api/crash")
+async def crash_report(req: CrashReport, request: Request):
+    from . import crash
+    ip = request.client.host if request.client else ""
+    if not crash.rate_ok(ip):
+        raise HTTPException(429, "too many crash reports")
+    payload = req.model_dump()
+    if not crash.looks_like_crash(payload):
+        raise HTTPException(400, "nothing to report")
+    out = await crash.report(store.db, payload, request.headers.get("user-agent", ""))
+    await security.log(store.db, "app", "crash.report", "write",
+                       {"fingerprint": out["fingerprint"], "kind": req.kind})
+    return out
+
+
+@app.get("/api/crash")
+async def crash_list(limit: int = 20, since: float = 0):
+    from . import crash
+    return {"crashes": await crash.listing(store.db, limit, since), "stats": await crash.stats(store.db)}
+
+
+@app.delete("/api/crash")
+async def crash_clear(fingerprint: str = ""):
+    from . import crash
+    return {"cleared": await crash.clear(store.db, fingerprint or None)}
+
+
+# ── updates ───────────────────────────────────────────────────────────────
+@app.get("/api/update/check")
+async def update_check(url: str = "", platform: str = "win"):
+    from . import update
+    return await update.check(url or None, platform)
+
+
+class UpdatePull(BaseModel):
+    url: str
+    sha256: str
+    dest: str = "var/updates"
+
+
+@app.post("/api/update/download")
+async def update_download(req: UpdatePull):
+    from . import update
+    try:
+        return await update.download_verified(req.model_dump(), req.dest + "/download")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"download failed: {type(exc).__name__}")
+
+
 @app.get("/api/reports")
 async def reports(q: str = "", limit: int = 50):
     items = await store.list_reports(query=q, limit=limit)
@@ -778,6 +838,51 @@ class TTSRequest(BaseModel):
 @app.get("/api/tts/status")
 async def tts_status():
     return tts.status() | tts.metrics()
+
+
+@app.get("/api/tts/stream")
+async def tts_stream(text: str, style: str = "warm"):
+    """NDJSON: one line per clause, base64 mp3, so the first words land early."""
+    from fastapi.responses import StreamingResponse
+    gate = await budget.allow(store.db, "tts")
+    if gate["free_voice"] and not os.environ.get("ELLA_PAID_VOICE_ALWAYS"):
+        return JSONResponse({"ok": False, "free_voice": True, "reason": gate["reason"]},
+                            status_code=503, headers={"X-Ella-Free": "1"})
+
+    async def lines():
+        async for item in tts.synthesize_stream(text, style):
+            yield json.dumps(item) + "\n"
+    return StreamingResponse(lines(), media_type="application/x-ndjson",
+                             headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/stt/status")
+async def stt_status():
+    from . import stt
+    return stt.status()
+
+
+@app.post("/api/stt")
+async def stt_transcribe(request: Request, language: str = "", mime: str = ""):
+    """Raw audio body in, transcript out. Bytes are never written to disk here."""
+    from . import stt
+    gate = await budget.allow(store.db, "stt")
+    if not gate["ok"]:
+        raise HTTPException(402, gate["reason"])
+    audio = await request.body()
+    try:
+        out = await stt.transcribe(audio, mime or request.headers.get("content-type", ""), language)
+    except LookupError:
+        raise HTTPException(503, "no speech-to-text provider configured")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:
+        raise HTTPException(502, f"speech-to-text failed: {str(exc)[:160]}")
+    if out.get("usd"):
+        await ops.spend_add(store.db, out["provider"], "stt", float(out["usd"]), kind="stt")
+    await security.log(store.db, "owner", "stt.transcribe", "write",
+                       {"provider": out["provider"], "chars": len(out["text"]), "ms": out["ms"]})
+    return out
 
 
 @app.post("/api/tts")

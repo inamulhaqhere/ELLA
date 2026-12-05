@@ -1715,8 +1715,53 @@
       // arm the wake word only after a gesture: browsers block mic without one
       log('mic', 'wake word waits for your first click');
     }
+    wireRuntime();
 
     runBoot(false);
+  }
+
+  /* ── runtime: wake word, barge-in, first-run wizard ─── */
+  function wireRuntime() {
+    const v = V();
+    const wake = window.ELLA.wake;
+    const vad = window.ELLA.vad;
+
+    /* Barge-in: while she speaks, watch the room; a real burst stops her. */
+    if (v && vad && vad.onSpeech) {
+      vad.onSpeech(() => {
+        if (!v.isSpeaking()) return;
+        v.stop();
+        setPresenceUI('attentive');
+        log('vad', 'barge-in: you cut in, she stopped');
+      });
+      setInterval(() => {
+        try {
+          if (v.isSpeaking()) {
+            if (!vad.state().running) vad.start().catch(() => {});
+          } else if (vad.state().running) {
+            vad.stop();
+          }
+        } catch (e) { /* the mic is optional */ }
+      }, 800);
+    }
+
+    /* Wake word: needs one gesture for the mic, then it runs locally. */
+    if (wake && v) {
+      wake.onHit(() => {
+        if (v.isListening && v.isListening()) return;
+        toggleMic();
+        log('wake', 'heard “ella”');
+      });
+      const arm = async () => {
+        document.removeEventListener('pointerdown', arm, true);
+        if (!wake.state().taught) return;
+        try {
+          const r = await wake.enable();
+          if (r && r.running) log('mic', 'wake word armed locally');
+        } catch (e) { /* no mic, no wake word; typing still works */ }
+      };
+      document.addEventListener('pointerdown', arm, true);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);

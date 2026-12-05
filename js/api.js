@@ -213,9 +213,85 @@
     try { return await call('/api/persona', { timeout: 4000 }); } catch (_) { return null; }
   }
 
+  /* Speech in. Sends the recorded bytes, never a credentials-bearing URL. */
+  async function stt(blob, language) {
+    const res = await fetch(base() + '/api/stt?language=' + encodeURIComponent(language || ''), {
+      method: 'POST',
+      headers: { ...headers(), 'content-type': blob.type || 'audio/webm' },
+      body: blob,
+    });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.detail || ('stt ' + res.status));
+    }
+    return await res.json();
+  }
+
+  /* One clause at a time, so the first words are spoken while the rest renders. */
+  async function ttsStream(text, style, onClause) {
+    const res = await fetch(base() + '/api/tts/stream?text=' + encodeURIComponent(text) +
+      '&style=' + encodeURIComponent(style || 'night'), { headers: headers() });
+    if (!res.ok) throw new Error('tts stream ' + res.status);
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const out = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let item = null;
+        try { item = JSON.parse(line); } catch (_) { continue; }
+        if (item.audio) {
+          const bytes = Uint8Array.from(atob(item.audio), (c) => c.charCodeAt(0));
+          const blob = new Blob([bytes], { type: item.mime || 'audio/mpeg' });
+          out.push({ blob, provider: item.provider, clause: item.clause });
+          if (onClause) { try { onClause(out[out.length - 1]); } catch (_) {} }
+        }
+      }
+    }
+    return out;
+  }
+
+  async function pairNew(scopes) {
+    return await call('/api/pair/new?scopes=' + encodeURIComponent(scopes || 'read,write'), { method: 'POST' });
+  }
+
+  async function pair(code, name) {
+    const out = await call('/api/pair', {
+      method: 'POST', body: { code, name: name || 'phone' }, timeout: 8000,
+    });
+    if (out && out.token) config({ token: out.token });
+    return out;
+  }
+
+  async function sttStatus() { try { return await call('/api/stt/status'); } catch (_) { return null; } }
+  async function budget() { try { return await call('/api/ops/budget'); } catch (_) { return null; } }
+  async function audit(limit) { try { return await call('/api/audit?limit=' + (limit || 40)); } catch (_) { return null; } }
+  async function backup(label) {
+    return await call('/api/db/backup?label=' + encodeURIComponent(label || 'manual'), { method: 'POST' });
+  }
+  async function backups() { return await call('/api/db/backups'); }
+  async function branch(history, at, label) {
+    return await call('/api/branch', { method: 'POST', body: { session: 'main', history, at, label } });
+  }
+  async function tools(text, approve) {
+    return await call('/api/tools/run', {
+      method: 'POST', body: { text, approve: !!approve, session: 'main' }, timeout: 60000,
+    });
+  }
+  async function vecStatus() { try { return await call('/api/vec/status'); } catch (_) { return null; } }
+
   window.ELLA = window.ELLA || {};
   window.ELLA.api = {
     config, probe, call, chat, streamChat, kvGet, kvPut, kvAll, tts, persona,
+    stt, sttStatus, ttsStream, pairNew, pair, budget, audit, backup, backups,
+    branch, tools, vecStatus,
     base: () => base(),
     get online() { return online; },
   };

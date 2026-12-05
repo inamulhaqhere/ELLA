@@ -59,3 +59,22 @@ jobs:
           path: |
             desktop/src-tauri/target/release/bundle/nsis/*.exe
             desktop/src-tauri/target/release/bundle/msi/*.msi
+
+      # The manifest is what the app trusts, so it is signed here and nowhere
+      # else. The private key lives in the ELLA_UPDATE_KEY secret; its public
+      # half is pinned in the app as ELLA_UPDATE_PUBKEY.
+      - name: Sign the update manifest
+        shell: bash
+        env:
+          ELLA_UPDATE_KEY: ${{ secrets.ELLA_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          FILE=$(ls desktop/src-tauri/target/release/bundle/nsis/*.exe | head -1)
+          node scripts/sign.mjs --file "$FILE" --out dist/update.json \
+            --base "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ella-update-manifest
+          if-no-files-found: error
+          path: dist/update.json

@@ -24,6 +24,7 @@
     humanise: true,
     stream: true,
     bargeIn: true,
+    localStt: false,
     cache: true,
     wake: true,
     wakeWord: 'ella',
@@ -1186,7 +1187,16 @@
   async function detectEngine() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) { rec.engine = 'unsupported'; if (api.onEngine) api.onEngine(rec.engine); return rec.engine; }
-    if (typeof SR.available !== 'function') { rec.engine = 'cloud'; if (api.onEngine) api.onEngine(rec.engine); return rec.engine; }
+    /* SpeechRecognition.available() asks the browser for its on-device model and
+       crashes the renderer in Chromium builds without the speech service
+       (headless, some Linux installs). So it only runs when the person asked for
+       on-device recognition; everything else reports cloud straight away. */
+    if (!settings.localStt || typeof SR.available !== 'function') {
+      rec.engine = 'cloud';
+      rec.downloadable = false;
+      if (api.onEngine) api.onEngine(rec.engine, { downloadable: false });
+      return rec.engine;
+    }
     try {
       const status = await SR.available({ langs: ['en-US'], processLocally: true });
       if (status === 'available') { rec.engine = 'local'; rec.downloadable = false; }

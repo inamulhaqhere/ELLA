@@ -136,6 +136,53 @@ def status() -> dict[str, Any]:
 # A line repeated inside one answer ("yes", "okay") costs nothing twice.
 _CACHE: dict[str, tuple[bytes, str]] = {}
 _CACHE_MAX = 60
+DISK_DIR = "var/tts"
+DISK_KEEP = int(os.environ.get("ELLA_TTS_KEEP", "400") or 400)
+
+
+def _disk_dir() -> str:
+    """Read the env per call: a launcher or a test may point it elsewhere later."""
+    return os.environ.get("ELLA_TTS_DIR") or DISK_DIR
+
+
+def _disk_path(key: str):
+    from pathlib import Path
+    return Path(_disk_dir()) / f"{key}.mp3"
+
+
+def _disk_get(key: str) -> tuple[bytes, str] | None:
+    """Audio outlives a restart: the same line is never paid for twice."""
+    path = _disk_path(key)
+    try:
+        if path.exists() and path.stat().st_size > 512:
+            return path.read_bytes(), "disk"
+    except OSError:
+        pass
+    return None
+
+
+def _disk_put(key: str, audio: bytes, provider: str) -> None:
+    from pathlib import Path
+    directory = _disk_dir()
+    try:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        path = _disk_path(key)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(audio)
+        tmp.replace(path)
+        files = sorted(Path(directory).glob("*.mp3"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for old in files[DISK_KEEP:]:
+            old.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def disk_stats() -> dict[str, Any]:
+    from pathlib import Path
+    directory = _disk_dir()
+    files = list(Path(directory).glob("*.mp3")) if Path(directory).exists() else []
+    return {"dir": directory, "files": len(files),
+            "mb": round(sum(f.stat().st_size for f in files) / 1e6, 2) if files else 0.0}
 
 
 def _cache_key(provider: str, text: str, style: str) -> str:
@@ -389,12 +436,17 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str
             hit = _cache_get(key)
             if hit:
                 return hit
+            on_disk = _disk_get(key)
+            if on_disk:
+                _cache_put(key, (on_disk[0], name))
+                return on_disk[0], name
             try:
                 audio = await fn(client, text, p)
             except Exception as exc:  # provider down, quota, bad key: next in chain
                 tried.append(f"{name}: {type(exc).__name__}")
                 continue
             _cache_put(key, (audio, name))
+            _disk_put(key, audio, name)
             return audio, name
     if not configured:
         raise LookupError("no voice provider configured")
@@ -402,4 +454,42 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str
 
 
 def metrics() -> dict[str, Any]:
-    return {"cached_lines": len(_CACHE), "providers": status()["providers"]}
+    return {"cached_lines": len(_CACHE), "providers": status()["providers"], "disk": disk_stats()}
+
+
+# ── streaming ───────────────────────────────────────────────
+CLAUSE_SPLIT = "。！？.!?…\n"
+
+
+def clauses(text: str, limit: int = 220) -> list[str]:
+    """Split into speakable clauses at real punctuation, never mid-word."""
+    out: list[str] = []
+    buf = ""
+    for ch in (text or ""):
+        buf += ch
+        if ch in CLAUSE_SPLIT:
+            if buf.strip():
+                out.append(buf.strip())
+            buf = ""
+        elif len(buf) >= limit and ch == " ":
+            out.append(buf.strip())
+            buf = ""
+    if buf.strip():
+        out.append(buf.strip())
+    return out
+
+
+async def synthesize_stream(text: str, style: str = DEFAULT_PRESET):
+    """Yield one mp3 per clause, as soon as it is ready.
+
+    The first clause is spoken while the second is still synthesising, which is
+    the difference between a voice that answers and a voice that waits.
+    """
+    for piece in clauses(text)[:12]:
+        try:
+            audio, provider = await synthesize(piece, style)
+        except (LookupError, RuntimeError, ValueError) as exc:
+            yield {"error": str(exc)[:200], "clause": piece}
+            return
+        yield {"audio": base64.b64encode(audio).decode(), "provider": provider, "clause": piece,
+               "mime": "audio/mpeg"}
