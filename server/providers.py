@@ -272,7 +272,8 @@ async def _call_openai(client: httpx.AsyncClient, p: Provider, messages: list[di
         url = f"{endpoint}/openai/deployments/{model}/chat/completions?api-version=2024-08-01-preview"
         headers = {"api-key": p.key(), "content-type": "application/json"}
     else:
-        base = os.environ["ELLA_LLM_URL"] if p.id == "custom" and os.environ.get("ELLA_LLM_URL") else p.base_url
+        base = (os.environ.get("ELLA_LLM_URL") if p.id == "custom" else "")
+        base = base or (os.environ.get("ELLA_CUSTOM_LLM_URL") if p.id == "custom" else "") or p.base_url
         base = base.rstrip("/")
         url = base if base.endswith("/chat/completions") else base + "/chat/completions"
         headers = {"content-type": "application/json"}

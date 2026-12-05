@@ -125,7 +125,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="analyst", label="Analyst", emoji="A", max_steps=3,
         role="Turns numbers into a short read: what moved, why, what to watch.",
-        tools=("library",),
+        tools=("library", "remember"),
         system=(
             "You are ELLA's analyst. Answer with the number first, then the one-line reason, "
             "then the risk. Never invent a figure; if the data is missing, say which figure is missing."
@@ -279,11 +279,14 @@ async def run(agent_id: str, task: str, store: Store, *, approve: bool = False,
         while steps < min(agent.max_steps, MAX_STEPS_CAP):
             steps += 1
             reply = await llm.reply(messages, temperature=0.3, timeout=40.0, json_mode=True)
-            if reply is None:
-                trace.status = "no_model"
+            if reply is None or not reply.text:
+                trace.status = "no_model" if reply is None else "model_error"
                 trace.final = (
                     "No brain provider is configured, so this helper cannot reason. "
                     "Add a key (ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY) and retry."
+                    if reply is None else
+                    "Every brain provider failed. Last attempts: "
+                    + "; ".join((reply.attempts or [])[-3:])
                 )
                 break
             trace.provider = reply.provider or trace.provider
