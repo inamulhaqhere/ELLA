@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "build": "node scripts/build.mjs",
+    "build": "npm --prefix web run build",
+    "bundle": "node scripts/build.mjs",
     "start": "node scripts/dev.mjs --prod"
   }
 }
