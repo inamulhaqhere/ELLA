@@ -27,3 +27,16 @@ def test_websocket_protocol():
 def test_agents_eval():
     body = _run("agents_eval.py")
     assert "accuracy 5/5" in body, body
+
+
+def test_setup_card_waits_for_idle():
+    """The first-run card is a modal, so it covers whatever sits under it. On a
+    fixed 1.2 s delay after load it landed on top of the owner's first tap and
+    the tab they aimed at never took the click. It must open only after the
+    panel has been still, and any interaction must restart that wait."""
+    src = (ROOT / "js" / "wizard.js").read_text(encoding="utf-8")
+    assert "const IDLE_MS" in src, "the setup card has no idle window"
+    assert "clearTimeout(idleTimer)" in src, "an interaction does not restart the wait"
+    assert "window.addEventListener(ev, armIdle" in src, "interactions are not observed"
+    fixed = "setTimeout(() => { try { open(false); } catch (_) {} }, 1200)"
+    assert fixed not in src, "the setup card is back on a fixed delay after load"

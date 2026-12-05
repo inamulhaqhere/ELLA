@@ -199,12 +199,31 @@
   window.ELLA = window.ELLA || {};
   window.ELLA.wizard = { open, close, state, show };
 
+  /* The setup card is a modal, so it swallows whatever is under it. Opening it
+     on a fixed delay after load meant it landed on top of the first tap (a tab
+     the owner had already aimed at). It now opens only once the panel has been
+     still for a few seconds, and any tap, key or scroll restarts that wait. */
+  const IDLE_MS = 5000;
+  let idleTimer = 0;
+  let armed = false;
+
+  function armIdle() {
+    if (!armed) return;
+    clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => {
+      if (store().finished) return;
+      try { open(false); } catch (_) {}
+    }, IDLE_MS);
+  }
+
   if (typeof window !== 'undefined') {
+    ['pointerdown', 'keydown', 'touchstart', 'wheel'].forEach((ev) =>
+      window.addEventListener(ev, armIdle, { passive: true }));
     window.addEventListener('load', () => {
       const hasServer = window.ELLA && window.ELLA.api;
-      if (!store().finished && (hasServer || document.body.dataset.firstRun)) {
-        setTimeout(() => { try { open(false); } catch (_) {} }, 1200);
-      }
+      if (store().finished || !(hasServer || document.body.dataset.firstRun)) return;
+      armed = true;
+      armIdle();
     });
   }
 })();
