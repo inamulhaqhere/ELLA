@@ -1,0 +1,468 @@
+"""Cloud brain providers for ELLA.
+
+One registry, one call shape, ten backends: Anthropic (Claude), OpenAI
+(ChatGPT), Google (Gemini), OpenRouter, Groq, Mistral, DeepSeek, Azure OpenAI,
+a local Ollama, and any custom OpenAI-compatible endpoint. Keys live in the
+environment only and are never sent to the browser.
+
+A caller asks for a reply; this module walks the ordered chain
+(`ELLA_LLM_CHAIN`, default below), skips providers with no key, retries a
+transient failure with jittered backoff, and records every turn in a bounded
+cost ledger so the HUD can show spend per provider.
+
+Env
+  ELLA_LLM_CHAIN        order, e.g. "anthropic,openai,google,openrouter"
+  ELLA_LLM_PROVIDER     force one provider id
+  ELLA_LLM_MODEL        force one model id (any provider)
+  ELLA_LLM_MAX_TOKENS   hard cap for one reply (default 900)
+  ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
+  GROQ_API_KEY / MISTRAL_API_KEY / DEEPSEEK_API_KEY / AZURE_OPENAI_KEY
+  ELLA_CUSTOM_LLM_URL + ELLA_CUSTOM_LLM_KEY + ELLA_CUSTOM_LLM_MODEL
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import random
+import time
+from collections import deque
+from dataclasses import dataclass
+from typing import Any, AsyncIterator
+
+import httpx
+
+MAX_TOKENS_CAP = 4000
+DEFAULT_MAX_TOKENS = 900
+RETRIES = 3
+
+
+@dataclass(frozen=True)
+class Provider:
+    id: str
+    label: str
+    kind: str                      # anthropic | openai | azure | google
+    base_url: str
+    key_env: str
+    model_env: str
+    default_model: str
+    models: tuple[str, ...] = ()
+    price_in: float = 0.0          # USD per 1M input tokens
+    price_out: float = 0.0         # USD per 1M output tokens
+    note: str = ""
+
+    def key(self) -> str:
+        return os.environ.get(self.key_env, "").strip()
+
+    def model(self) -> str:
+        return os.environ.get(self.model_env, "").strip() or self.default_model
+
+    def configured(self) -> bool:
+        if self.id == "azure":
+            return bool(self.key() and os.environ.get("AZURE_OPENAI_ENDPOINT"))
+        if self.id == "ollama":
+            # Opt-in: only counts as configured when the URL is set explicitly, so
+            # the HUD never claims a brain is reachable that has not been probed.
+            return bool(os.environ.get("ELLA_OLLAMA_URL"))
+        if self.id == "custom":
+            return bool(os.environ.get("ELLA_CUSTOM_LLM_URL") or os.environ.get("ELLA_LLM_URL"))
+        return bool(self.key())
+
+
+# Prices are list prices at authoring time and only feed an estimate; override
+# any of them with ELLA_PRICE_<PROVIDER>_IN / _OUT.
+REGISTRY: tuple[Provider, ...] = (
+    Provider(
+        id="anthropic", label="Claude", kind="anthropic",
+        base_url="https://api.anthropic.com/v1/messages",
+        key_env="ANTHROPIC_API_KEY", model_env="ELLA_CLAUDE_MODEL",
+        default_model="claude-sonnet-4-5",
+        models=("claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"),
+        price_in=3.0, price_out=15.0,
+        note="Best long-form reasoning and tool use.",
+    ),
+    Provider(
+        id="openai", label="ChatGPT", kind="openai",
+        base_url="https://api.openai.com/v1",
+        key_env="OPENAI_API_KEY", model_env="ELLA_OPENAI_MODEL",
+        default_model="gpt-4.1-mini",
+        models=("gpt-4.1", "gpt-4.1-mini", "gpt-4o", "o4-mini"),
+        price_in=0.4, price_out=1.6,
+        note="Fastest general answer, good JSON adherence.",
+    ),
+    Provider(
+        id="google", label="Gemini", kind="google",
+        base_url="https://generativelanguage.googleapis.com/v1beta",
+        key_env="GEMINI_API_KEY", model_env="ELLA_GEMINI_MODEL",
+        default_model="gemini-2.5-flash",
+        models=("gemini-2.5-pro", "gemini-2.5-flash"),
+        price_in=0.3, price_out=2.5,
+        note="Very large context; good for long transcripts.",
+    ),
+    Provider(
+        id="openrouter", label="OpenRouter", kind="openai",
+        base_url="https://openrouter.ai/api/v1",
+        key_env="OPENROUTER_API_KEY", model_env="ELLA_OPENROUTER_MODEL",
+        default_model="anthropic/claude-sonnet-4.5",
+        models=("anthropic/claude-sonnet-4.5", "openai/gpt-4.1", "google/gemini-2.5-flash"),
+        price_in=3.0, price_out=15.0,
+        note="One key, many vendors; fails over across them.",
+    ),
+    Provider(
+        id="groq", label="Groq", kind="openai",
+        base_url="https://api.groq.com/openai/v1",
+        key_env="GROQ_API_KEY", model_env="ELLA_GROQ_MODEL",
+        default_model="llama-3.3-70b-versatile",
+        models=("llama-3.3-70b-versatile",),
+        price_in=0.59, price_out=0.79,
+        note="Lowest latency; good for the spoken one-liner.",
+    ),
+    Provider(
+        id="mistral", label="Mistral", kind="openai",
+        base_url="https://api.mistral.ai/v1",
+        key_env="MISTRAL_API_KEY", model_env="ELLA_MISTRAL_MODEL",
+        default_model="mistral-large-latest",
+        models=("mistral-large-latest", "mistral-small-latest"),
+        price_in=2.0, price_out=6.0,
+    ),
+    Provider(
+        id="deepseek", label="DeepSeek", kind="openai",
+        base_url="https://api.deepseek.com/v1",
+        key_env="DEEPSEEK_API_KEY", model_env="ELLA_DEEPSEEK_MODEL",
+        default_model="deepseek-chat",
+        models=("deepseek-chat", "deepseek-reasoner"),
+        price_in=0.27, price_out=1.1,
+        note="Cheapest reasoning tier.",
+    ),
+    Provider(
+        id="azure", label="Azure OpenAI", kind="azure",
+        base_url="",
+        key_env="AZURE_OPENAI_KEY", model_env="ELLA_AZURE_DEPLOYMENT",
+        default_model="gpt-4.1-mini",
+        price_in=0.4, price_out=1.6,
+        note="Keeps traffic inside your own cloud tenant.",
+    ),
+    Provider(
+        id="ollama", label="Local", kind="openai",
+        base_url=os.environ.get("ELLA_OLLAMA_URL", "http://127.0.0.1:11434"),
+        key_env="ELLA_OLLAMA_KEY", model_env="ELLA_OLLAMA_MODEL",
+        default_model=os.environ.get("ELLA_OLLAMA_MODEL", "llama3.1"),
+        price_in=0.0, price_out=0.0,
+        note="Offline brain: no key, no cost, nothing leaves the machine.",
+    ),
+    Provider(
+        id="custom", label="Custom", kind="openai",
+        base_url=os.environ.get("ELLA_CUSTOM_LLM_URL", ""),
+        key_env="ELLA_CUSTOM_LLM_KEY", model_env="ELLA_CUSTOM_LLM_MODEL",
+        default_model="default",
+        note="Any OpenAI-compatible URL: vLLM, LM Studio, your own gateway.",
+    ),
+)
+
+BY_ID = {p.id: p for p in REGISTRY}
+DEFAULT_CHAIN = ("anthropic", "openai", "google", "openrouter", "groq", "deepseek", "ollama")
+
+_TURNS: deque[dict[str, Any]] = deque(maxlen=200)
+_TOTALS: dict[str, dict[str, float]] = {}
+
+
+class ProviderError(RuntimeError):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+    @property
+    def retryable(self) -> bool:
+        return self.status in (408, 409, 425, 429, 500, 502, 503, 504, 529)
+
+
+def _price(p: Provider, which: str) -> float:
+    raw = os.environ.get(f"ELLA_PRICE_{p.id.upper()}_{which.upper()}", "").strip()
+    default = p.price_out if which == "out" else p.price_in
+    try:
+        return float(raw) if raw else default
+    except ValueError:
+        return default
+
+
+def _record(entry: dict[str, Any]) -> None:
+    _TURNS.append(entry)
+    total = _TOTALS.setdefault(entry["provider"], {"calls": 0, "tokens_in": 0, "tokens_out": 0, "usd": 0.0})
+    total["calls"] += 1
+    total["tokens_in"] += entry["tokens_in"]
+    total["tokens_out"] += entry["tokens_out"]
+    total["usd"] = round(total["usd"] + entry["usd"], 6)
+
+
+def ledger() -> dict[str, Any]:
+    return {"totals": _TOTALS, "recent": list(_TURNS)[-20:],
+            "usd_all": round(sum(t["usd"] for t in _TOTALS.values()), 6)}
+
+
+def chain() -> list[Provider]:
+    forced = os.environ.get("ELLA_LLM_PROVIDER", "").strip().lower()
+    if forced in BY_ID:
+        return [BY_ID[forced]] if BY_ID[forced].configured() else []
+    names = [n.strip().lower() for n in os.environ.get("ELLA_LLM_CHAIN", "").split(",") if n.strip()]
+    order = names or list(DEFAULT_CHAIN)
+    if (os.environ.get("ELLA_LLM_URL") or os.environ.get("ELLA_CUSTOM_LLM_URL")) and "custom" not in order:
+        order.append("custom")
+    return [BY_ID[n] for n in order if n in BY_ID and BY_ID[n].configured()]
+
+
+def configured() -> bool:
+    return bool(chain())
+
+
+def catalog() -> list[dict[str, Any]]:
+    """What the HUD shows. Never the key, only whether one is present."""
+    return [
+        {
+            "id": p.id, "label": p.label, "kind": p.kind,
+            "configured": p.configured(),
+            "model": p.model(), "models": list(p.models),
+            "key_env": p.key_env, "model_env": p.model_env, "note": p.note,
+            "price_in": _price(p, "in"), "price_out": _price(p, "out"),
+        }
+        for p in REGISTRY
+    ]
+
+
+def _split(messages: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
+    system = "\n".join(m["content"] for m in messages if m.get("role") == "system")
+    rest = [m for m in messages if m.get("role") != "system"]
+    return system, rest
+
+
+async def _post(client: httpx.AsyncClient, url: str, *, headers: dict[str, str],
+                body: dict[str, Any]) -> dict[str, Any]:
+    r = await client.post(url, headers=headers, json=body)
+    if r.status_code >= 400:
+        raise ProviderError(r.status_code, f"{r.status_code}: {r.text[:300]}")
+    return r.json()
+
+
+async def _call_anthropic(client: httpx.AsyncClient, p: Provider, messages: list[dict[str, str]],
+                          model: str, temperature: float, max_tokens: int,
+                          json_mode: bool) -> tuple[str, int, int]:
+    system, rest = _split(messages)
+    body: dict[str, Any] = {
+        "model": model, "max_tokens": max_tokens, "temperature": temperature,
+        "messages": [{"role": m["role"], "content": m["content"]} for m in rest],
+    }
+    if system:
+        body["system"] = system
+    if json_mode:
+        body["system"] = (system + "\nReturn only a JSON object.").strip()
+    data = await _post(client, p.base_url, headers={
+        "x-api-key": p.key(), "anthropic-version": "2023-06-01", "content-type": "application/json",
+    }, body=body)
+    text = "".join(c.get("text", "") for c in data.get("content", []) if c.get("type") == "text")
+    usage = data.get("usage") or {}
+    return text.strip(), int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+
+
+async def _call_openai(client: httpx.AsyncClient, p: Provider, messages: list[dict[str, str]],
+                       model: str, temperature: float, max_tokens: int,
+                       json_mode: bool) -> tuple[str, int, int]:
+    body: dict[str, Any] = {"messages": messages, "temperature": temperature,
+                            "max_tokens": max_tokens, "stream": False}
+    if p.kind == "azure":
+        endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
+        url = f"{endpoint}/openai/deployments/{model}/chat/completions?api-version=2024-08-01-preview"
+        headers = {"api-key": p.key(), "content-type": "application/json"}
+    else:
+        base = os.environ["ELLA_LLM_URL"] if p.id == "custom" and os.environ.get("ELLA_LLM_URL") else p.base_url
+        base = base.rstrip("/")
+        url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+        headers = {"content-type": "application/json"}
+        if p.key():
+            headers["authorization"] = f"Bearer {p.key()}"
+        if p.id == "openrouter":
+            headers["HTTP-Referer"] = "https://code.ml.ai"
+            headers["X-Title"] = "ELLA"
+        body["model"] = model
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
+    data = await _post(client, url, headers=headers, body=body)
+    choice = (data.get("choices") or [{}])[0]
+    text = str((choice.get("message") or {}).get("content", "")).strip()
+    usage = data.get("usage") or {}
+    return text, int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+
+
+async def _call_google(client: httpx.AsyncClient, p: Provider, messages: list[dict[str, str]],
+                       model: str, temperature: float, max_tokens: int,
+                       json_mode: bool) -> tuple[str, int, int]:
+    system, rest = _split(messages)
+    body: dict[str, Any] = {
+        "contents": [{"role": "model" if m["role"] == "assistant" else "user",
+                      "parts": [{"text": m["content"]}]} for m in rest],
+        "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens},
+    }
+    if system:
+        body["systemInstruction"] = {"parts": [{"text": system}]}
+    if json_mode:
+        body["generationConfig"]["responseMimeType"] = "application/json"
+    data = await _post(client, f"{p.base_url}/models/{model}:generateContent", headers={
+        "x-goog-api-key": p.key(), "content-type": "application/json",
+    }, body=body)
+    cand = (data.get("candidates") or [{}])[0]
+    text = "".join(part.get("text", "") for part in (cand.get("content") or {}).get("parts", []))
+    usage = data.get("usageMetadata") or {}
+    return text.strip(), int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
+
+
+_CALLERS = {"anthropic": _call_anthropic, "openai": _call_openai,
+            "azure": _call_openai, "google": _call_google}
+
+
+@dataclass
+class Reply:
+    text: str = ""
+    provider: str = ""
+    model: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    usd: float = 0.0
+    ms: int = 0
+    attempts: list[str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.attempts is None:
+            self.attempts = []
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "provider": self.provider, "model": self.model,
+                "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+                "usd": round(self.usd, 6), "ms": self.ms, "attempts": self.attempts}
+
+
+async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
+               max_tokens: int = 0, timeout: float = 45.0,
+               json_mode: bool = False, only: str | None = None) -> Reply | None:
+    """Walk the chain. Returns None only when nothing is configured."""
+    if only and only in BY_ID:
+        provs = [BY_ID[only]] if BY_ID[only].configured() else []
+    else:
+        provs = chain()
+    if not provs:
+        return None
+    cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
+              MAX_TOKENS_CAP)
+    attempts: list[str] = []
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for p in provs:
+            caller = _CALLERS.get(p.kind)
+            if not caller:
+                continue
+            model = os.environ.get("ELLA_LLM_MODEL") or p.model()
+            for attempt in range(1, RETRIES + 1):
+                t0 = time.perf_counter()
+                try:
+                    text, tin, tout = await caller(client, p, messages, model, temperature, cap, json_mode)
+                except ProviderError as exc:
+                    attempts.append(f"{p.id}#{attempt}: {exc}")
+                    if not exc.retryable:
+                        break
+                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                    continue
+                except Exception as exc:  # network, DNS, timeout, bad JSON
+                    attempts.append(f"{p.id}#{attempt}: {type(exc).__name__}")
+                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                    continue
+                if not text:
+                    attempts.append(f"{p.id}#{attempt}: empty reply")
+                    break
+                ms = int((time.perf_counter() - t0) * 1000)
+                usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
+                _record({"ts": time.time(), "provider": p.id, "model": model,
+                         "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
+                return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
+                             tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
+            attempts.append(f"{p.id}: giving up")
+    return Reply(attempts=attempts)
+
+
+async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
+                 max_tokens: int = 0, timeout: float = 45.0) -> AsyncIterator[str]:
+    """Token-level streaming where the provider supports it.
+
+    Anthropic and the OpenAI family stream server-sent events; Gemini answers in
+    one piece. Any streaming failure falls back to the non-streaming path, so the
+    caller always receives text.
+    """
+    provs = chain()
+    if not provs:
+        return
+    p = provs[0]
+    model = os.environ.get("ELLA_LLM_MODEL") or p.model()
+    cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
+              MAX_TOKENS_CAP)
+    try:
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            if p.kind == "anthropic":
+                system, rest = _split(messages)
+                body: dict[str, Any] = {
+                    "model": model, "max_tokens": cap, "temperature": temperature, "stream": True,
+                    "messages": [{"role": m["role"], "content": m["content"]} for m in rest],
+                }
+                if system:
+                    body["system"] = system
+                async with client.stream("POST", p.base_url, headers={
+                    "x-api-key": p.key(), "anthropic-version": "2023-06-01",
+                    "content-type": "application/json",
+                }, json=body) as r:
+                    r.raise_for_status()
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if not payload or payload == "[DONE]":
+                            continue
+                        try:
+                            event = json.loads(payload)
+                        except ValueError:
+                            continue
+                        if event.get("type") == "content_block_delta":
+                            piece = (event.get("delta") or {}).get("text")
+                            if piece:
+                                yield piece
+                    return
+            if p.kind == "openai":
+                url = p.base_url.rstrip("/") + "/chat/completions"
+                async with client.stream("POST", url, headers={
+                    "authorization": f"Bearer {p.key()}", "content-type": "application/json",
+                }, json={"model": model, "messages": messages, "temperature": temperature,
+                         "max_tokens": cap, "stream": True}) as r:
+                    r.raise_for_status()
+                    async for line in r.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            return
+                        try:
+                            event = json.loads(payload)
+                        except ValueError:
+                            continue
+                        piece = ((event.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                        if piece:
+                            yield piece
+                    return
+    except Exception:
+        pass
+    reply = await chat(messages, temperature=temperature, max_tokens=cap, timeout=timeout)
+    if reply and reply.text:
+        yield reply.text
+
+
+def status() -> dict[str, Any]:
+    provs = chain()
+    return {
+        "configured": bool(provs),
+        "chain": [p.id for p in provs],
+        "primary": provs[0].id if provs else "",
+        "max_tokens": int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
+        **ledger(),
+    }

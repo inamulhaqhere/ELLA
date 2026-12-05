@@ -72,6 +72,20 @@ CREATE TABLE IF NOT EXISTS sources (
   domain TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS sources_report ON sources(report_id, n);
+
+CREATE TABLE IF NOT EXISTS traces (
+  id TEXT PRIMARY KEY,
+  ts REAL NOT NULL,
+  agent TEXT NOT NULL,
+  task TEXT NOT NULL,
+  status TEXT NOT NULL,
+  provider TEXT NOT NULL DEFAULT '',
+  steps INTEGER NOT NULL DEFAULT 0,
+  usd REAL NOT NULL DEFAULT 0,
+  ms INTEGER NOT NULL DEFAULT 0,
+  body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS traces_ts ON traces(ts DESC);
 """
 
 FTS_SCHEMA = """
@@ -131,6 +145,30 @@ class Store:
             )
             await self.db.commit()
             return False
+
+    async def append_trace(self, trace: dict[str, Any]) -> None:
+        """Persist one agent run: task, every step, the final answer, cost."""
+        assert self.db
+        async with self._lock:
+            await self.db.execute(
+                "INSERT OR REPLACE INTO traces(id, ts, agent, task, status, provider, steps, usd, ms, body) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (
+                    trace["id"], trace["ts"], trace["agent"], trace["task"][:500],
+                    trace["status"], trace.get("provider", ""), int(trace.get("steps", 0)),
+                    float(trace.get("usd", 0.0)), int(trace.get("ms", 0)),
+                    json.dumps(trace, ensure_ascii=False),
+                ),
+            )
+            await self.db.commit()
+
+    async def list_traces(self, limit: int = 20) -> list[dict[str, Any]]:
+        assert self.db
+        cur = await self.db.execute(
+            "SELECT body FROM traces ORDER BY ts DESC LIMIT ?", (max(1, min(limit, 100)),)
+        )
+        rows = await cur.fetchall()
+        return [json.loads(r["body"]) for r in rows]
 
     async def append_event(self, session_id: str, kind: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Allocate the next seq and persist the frame. Returns the envelope."""

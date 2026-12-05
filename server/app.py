@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Response,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import llm, persona, tools, tts
+from . import agents, connectors, llm, persona, providers, tools, tts
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -467,6 +468,112 @@ async def tts_speak(req: TTSRequest):
         media_type="audio/mpeg",
         headers={"X-Ella-Provider": provider, "Cache-Control": "no-store"},
     )
+
+
+@app.get("/api/providers")
+async def provider_catalog():
+    return {"providers": providers.catalog(), **providers.status()}
+
+
+class ProviderTest(BaseModel):
+    id: str
+
+
+@app.post("/api/providers/test")
+async def provider_test(req: ProviderTest):
+    answer = await providers.chat(
+        [{"role": "user", "content": "Reply with the single word: ready"}],
+        only=req.id, max_tokens=16, timeout=25.0,
+    )
+    if answer is None:
+        raise HTTPException(400, f"{req.id} is not configured")
+    return {"id": req.id, "ok": bool(answer.text), **answer.as_dict()}
+
+
+@app.get("/api/providers/ledger")
+async def provider_ledger():
+    return providers.ledger()
+
+
+@app.get("/api/connectors")
+async def connector_catalog():
+    return {"connectors": connectors.catalog()}
+
+
+@app.post("/api/connectors/{connector_id}/test")
+async def connector_test(connector_id: str):
+    return await connectors.test(connector_id)
+
+
+class ConnectorCall(BaseModel):
+    action: str
+    args: dict[str, Any] = {}
+
+
+@app.post("/api/connectors/{connector_id}/call")
+async def connector_call(connector_id: str, req: ConnectorCall):
+    return await connectors.call(connector_id, req.action, req.args)
+
+
+@app.get("/api/agents")
+async def agent_catalog():
+    return {"agents": agents.catalog(), "spend": agents.spend()}
+
+
+class AgentRun(BaseModel):
+    agent: str
+    task: str
+    approve: bool = False
+    context: str = ""
+
+
+@app.post("/api/agents/run")
+async def agent_run(req: AgentRun):
+    out = await agents.run(req.agent, req.task, store, approve=req.approve, context=req.context)
+    if out.get("status") == "error":
+        raise HTTPException(400, out.get("error", "agent error"))
+    return out
+
+
+class FanOut(BaseModel):
+    agents: list[str]
+    task: str
+    approve: bool = False
+
+
+@app.post("/api/agents/fan-out")
+async def agent_fan_out(req: FanOut):
+    return await agents.fan_out(req.agents, req.task, store, approve=req.approve)
+
+
+@app.get("/api/agents/traces")
+async def agent_traces(limit: int = 20):
+    return {"traces": await store.list_traces(limit)}
+
+
+class StreamRequest(BaseModel):
+    messages: list[dict[str, str]]
+    temperature: float = 0.6
+
+
+@app.post("/api/chat/stream")
+async def chat_stream(req: StreamRequest):
+    """Server-sent events, one token per `data:` line. Keys stay on the server."""
+    if not providers.configured():
+        raise HTTPException(503, "no brain provider configured")
+    msgs = [{"role": str(m.get("role", "user")), "content": str(m.get("content", ""))[:8000]}
+            for m in req.messages[-20:]]
+
+    async def events():
+        try:
+            async for piece in providers.stream(msgs, temperature=req.temperature):
+                yield "data: " + json.dumps({"delta": piece}) + "\n\n"
+        except Exception as exc:
+            yield "data: " + json.dumps({"error": str(exc)[:200]}) + "\n\n"
+        yield "data: [DONE]\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
 @app.get("/web")

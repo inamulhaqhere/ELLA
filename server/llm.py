@@ -2,53 +2,43 @@
 endpoint in the browser app; the server reuses the same shape so either can
 drive the HUD. Without a configured endpoint every module degrades to real,
 deterministic behaviour instead of inventing a reply.
+
+The provider chain itself (Claude, ChatGPT, Gemini, OpenRouter, Groq, Mistral,
+DeepSeek, Azure, local Ollama, custom) lives in `providers.py`; this module is
+the thin surface the research pipeline and the chat handler already call.
 """
 from __future__ import annotations
 
 import json
-import os
 from typing import Any
 
-import httpx
+from . import providers
 
-URL = os.environ.get("ELLA_LLM_URL", "").rstrip("/")
-KEY = os.environ.get("ELLA_LLM_KEY", "")
-MODEL = os.environ.get("ELLA_LLM_MODEL", "llama3.1")
+# Kept for callers that used to read these directly.
+URL = providers.BY_ID["custom"].base_url
+MODEL = providers.BY_ID["custom"].default_model
 
 
 def configured() -> bool:
-    return bool(URL)
+    return providers.configured()
+
+
+async def reply(messages: list[dict[str, str]], *, temperature: float = 0.6,
+                timeout: float = 45.0, json_mode: bool = False) -> providers.Reply | None:
+    """Full reply: text, provider, tokens, cost and every attempt made."""
+    return await providers.chat(messages, temperature=temperature, timeout=timeout,
+                                json_mode=json_mode)
 
 
 async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
-               timeout: float = 30.0, json_mode: bool = False) -> str | None:
-    if not URL:
-        return None
-    headers = {"content-type": "application/json"}
-    if KEY:
-        headers["authorization"] = f"Bearer {KEY}"
-    if "/api/chat" in URL:  # native Ollama shape
-        payload: dict[str, Any] = {"model": MODEL, "messages": messages, "stream": False,
-                                   "options": {"temperature": temperature}}
-        if json_mode:
-            payload["format"] = "json"
-        target = URL
-    else:
-        payload = {"model": MODEL, "messages": messages, "temperature": temperature,
-                   "stream": False}
-        if json_mode:
-            payload["response_format"] = {"type": "json_object"}
-        target = URL if URL.endswith("/chat/completions") else URL + "/v1/chat/completions"
-    try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            r = await client.post(target, headers=headers, json=payload)
-            r.raise_for_status()
-            data = r.json()
-        if "message" in data:
-            return str(data["message"].get("content", "")).strip() or None
-        return str(data["choices"][0]["message"]["content"]).strip() or None
-    except Exception:
-        return None
+               timeout: float = 45.0, json_mode: bool = False) -> str | None:
+    r = await reply(messages, temperature=temperature, timeout=timeout, json_mode=json_mode)
+    return (r.text or None) if r else None
+
+
+async def stream_text(messages: list[dict[str, str]], *, temperature: float = 0.6):
+    async for piece in providers.stream(messages, temperature=temperature):
+        yield piece
 
 
 def parse_json(text: str | None) -> dict[str, Any] | None:

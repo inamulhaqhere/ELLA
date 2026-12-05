@@ -14,6 +14,7 @@ type Props = {
   onScreens: () => void;
   onCameraSourcePick: (s: string) => void;
   onScreenPick: (s: string) => void;
+  onSystems: () => void;
   history: HistoryItem[];
 };
 
@@ -61,6 +62,9 @@ export function TopBar(p: Props) {
       <nav className="topbar-right">
         <button className={b} data-testid="btn-history" onClick={p.onHistory}>
           HISTORY{p.history.length ? ` · ${p.history.length}` : ""}
+        </button>
+        <button className={b} data-testid="btn-systems" onClick={p.onSystems}>
+          SYSTEMS
         </button>
         <button className={b} data-testid="btn-test" onClick={p.onTest}>TEST</button>
         <button className={b} data-testid="btn-clear" onClick={p.onClear}>CLEAR VIEW</button>

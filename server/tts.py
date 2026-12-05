@@ -13,8 +13,10 @@ Env:
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import os
+import struct
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -58,17 +60,75 @@ def preset(name: str) -> Preset:
 
 
 def providers() -> list[tuple[str, bool]]:
-    return [
-        ("elevenlabs", bool(os.environ.get("ELLA_ELEVEN_KEY"))),
-        ("minimax", bool(os.environ.get("ELLA_MINIMAX_KEY"))),
-    ]
+    """Every voice backend and whether its key is present, in chain order."""
+    return [(name, _has(name)) for name in _chain_names()]
+
+
+def _has(name: str) -> bool:
+    if name == "elevenlabs":
+        return bool(os.environ.get("ELLA_ELEVEN_KEY"))
+    if name == "minimax":
+        return bool(os.environ.get("ELLA_MINIMAX_KEY")) and bool(os.environ.get("ELLA_MINIMAX_GROUP"))
+    if name == "openai":
+        return bool(os.environ.get("OPENAI_API_KEY"))
+    if name == "gemini":
+        return bool(os.environ.get("GEMINI_API_KEY"))
+    if name == "cartesia":
+        return bool(os.environ.get("CARTESIA_API_KEY"))
+    if name == "deepgram":
+        return bool(os.environ.get("DEEPGRAM_API_KEY"))
+    if name == "playht":
+        return bool(os.environ.get("PLAYHT_API_KEY")) and bool(os.environ.get("PLAYHT_USER_ID"))
+    if name == "azure":
+        return bool(os.environ.get("AZURE_SPEECH_KEY")) and bool(os.environ.get("AZURE_SPEECH_REGION"))
+    if name == "custom":
+        return bool(os.environ.get("ELLA_TTS_URL"))
+    return False
+
+
+# Voice providers in the order they are tried. ELLA_TTS_CHAIN overrides it,
+# so a user can put a cheap provider first or pin one voice for a session.
+_DEFAULT_TTS_CHAIN = ("elevenlabs", "minimax", "openai", "gemini", "cartesia",
+                      "deepgram", "playht", "azure", "custom")
+
+
+def _chain_names() -> list[str]:
+    raw = os.environ.get("ELLA_TTS_CHAIN", "")
+    names = [n.strip().lower() for n in raw.split(",") if n.strip()]
+    return [n for n in (names or _DEFAULT_TTS_CHAIN) if n in _DEFAULT_TTS_CHAIN]
+
+
+# Human catalogue for the HUD: which voices each backend offers, what to set.
+VOICES: dict[str, dict[str, Any]] = {
+    "elevenlabs": {"label": "ElevenLabs", "voices": ["21m00Tcm4TlvDq8ikWAM", "EXAVITQu4vr4xnSDxMaL"],
+                   "env": "ELLA_ELEVEN_KEY", "note": "Most expressive; best emotion range."},
+    "minimax": {"label": "MiniMax", "voices": ["English_Graceful_Lady", "English_Soft_Sister"],
+                "env": "ELLA_MINIMAX_KEY", "note": "Warm, breathy; cheap for long answers."},
+    "openai": {"label": "OpenAI", "voices": ["nova", "shimmer", "sage", "coral"],
+               "env": "OPENAI_API_KEY", "note": "Steerable with a plain-English instruction."},
+    "gemini": {"label": "Gemini", "voices": ["Kore", "Aoede", "Leda"],
+               "env": "GEMINI_API_KEY", "note": "Natural prosody, multi-speaker capable."},
+    "cartesia": {"label": "Cartesia", "voices": [], "env": "CARTESIA_API_KEY",
+                 "note": "Lowest latency (Sonic); good for live back-and-forth."},
+    "deepgram": {"label": "Deepgram Aura", "voices": ["aura-asteria-en", "aura-luna-en"],
+                 "env": "DEEPGRAM_API_KEY", "note": "Fast and steady, conversation-tuned."},
+    "playht": {"label": "PlayHT", "voices": [], "env": "PLAYHT_API_KEY",
+               "note": "Cloned voices; needs PLAYHT_USER_ID too."},
+    "azure": {"label": "Azure Speech", "voices": ["en-US-AvaMultilingualNeural", "en-GB-SoniaNeural"],
+              "env": "AZURE_SPEECH_KEY", "note": "SSML: per-word emphasis and rate."},
+    "custom": {"label": "Custom", "voices": [], "env": "ELLA_TTS_URL",
+               "note": "Any OpenAI-compatible /audio/speech endpoint."},
+}
 
 
 def status() -> dict[str, Any]:
     return {
-        "providers": [{"name": n, "configured": ok} for n, ok in providers()],
+        "providers": [{"name": n, "configured": ok,
+                       **{k: v for k, v in VOICES.get(n, {}).items() if k != "env"}}
+                      for n, ok in providers()],
         "presets": list(PRESETS),
         "default": DEFAULT_PRESET,
+        "chain": _chain_names(),
     }
 
 
@@ -154,7 +214,161 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     return bytes.fromhex(hexed)
 
 
-CHAIN = (("elevenlabs", _elevenlabs), ("minimax", _minimax))
+def _pcm_to_wav(pcm: bytes, rate: int = 24000, channels: int = 1) -> bytes:
+    """Gemini returns raw PCM; wrap it so a browser can play it."""
+    header = b"RIFF" + struct.pack("<I", 36 + len(pcm)) + b"WAVEfmt "
+    header += struct.pack("<IHHIIHH", 16, 1, channels, rate, rate * channels * 2, channels * 2, 16)
+    return header + b"data" + struct.pack("<I", len(pcm)) + pcm
+
+
+async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    body: dict[str, Any] = {
+        "model": os.environ.get("ELLA_OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
+        "voice": os.environ.get("ELLA_OPENAI_VOICE", "nova"),
+        "input": text,
+        "speed": p.speed,
+        "response_format": "mp3",
+    }
+    # The steerable model accepts a plain-English direction; cheap models reject it.
+    if body["model"].startswith("gpt-4o"):
+        body["instructions"] = (
+            "Speak as a close, warm female assistant. Low and unhurried, soft breath "
+            f"between phrases, expressive but never theatrical. Delivery: {'breathy, intimate' if p.style > 0.55 else 'calm, clear'}."
+        )
+    r = await client.post("https://api.openai.com/v1/audio/speech",
+                          headers={"authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
+                          json=body, timeout=30.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    model = os.environ.get("ELLA_GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
+    voice = os.environ.get("ELLA_GEMINI_VOICE", "Kore")
+    body = {
+        "contents": [{"parts": [{"text": text}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
+        },
+    }
+    r = await client.post(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"], "content-type": "application/json"},
+        json=body, timeout=30.0)
+    r.raise_for_status()
+    data = r.json()
+    parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
+    for part in parts:
+        inline = part.get("inlineData") or {}
+        if inline.get("data"):
+            pcm = base64.b64decode(inline["data"])
+            rate = 24000
+            mime = str(inline.get("mimeType", ""))
+            if "rate=" in mime:
+                try:
+                    rate = int(mime.split("rate=")[1].split(";")[0])
+                except ValueError:
+                    rate = 24000
+            return _pcm_to_wav(pcm, rate)
+    raise RuntimeError("no audio in response")
+
+
+async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    body = {
+        "model_id": os.environ.get("ELLA_CARTESIA_MODEL", "sonic-2"),
+        "transcript": text,
+        "voice": {"mode": "id", "id": os.environ.get("ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238")},
+        "output_format": {"container": "mp3", "bit_rate": 128000, "sample_rate": 44100},
+        "generation_config": {"speed": p.speed, "volume": p.volume},
+    }
+    r = await client.post("https://api.cartesia.ai/tts/bytes",
+                          headers={"X-API-Key": os.environ["CARTESIA_API_KEY"],
+                                   "Cartesia-Version": "2024-06-10",
+                                   "content-type": "application/json"},
+                          json=body, timeout=25.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+async def _deepgram(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    model = os.environ.get("ELLA_DEEPGRAM_VOICE", "aura-asteria-en")
+    r = await client.post(f"https://api.deepgram.com/v1/speak?model={model}&encoding=mp3",
+                          headers={"authorization": f"Token {os.environ['DEEPGRAM_API_KEY']}",
+                                   "content-type": "application/json"},
+                          json={"text": text}, timeout=25.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+async def _playht(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    voice = os.environ.get("ELLA_PLAYHT_VOICE", "")
+    if not voice:
+        raise RuntimeError("ELLA_PLAYHT_VOICE not set")
+    body = {"text": text, "voice": voice, "voice_engine": os.environ.get("ELLA_PLAYHT_ENGINE", "PlayHT2.0-turbo"),
+            "output_format": "mp3", "speed": p.speed, "temperature": p.style}
+    r = await client.post("https://api.play.ht/api/v2/tts/stream",
+                          headers={"authorization": f"Bearer {os.environ['PLAYHT_API_KEY']}",
+                                   "X-USER-ID": os.environ["PLAYHT_USER_ID"],
+                                   "content-type": "application/json",
+                                   "accept": "audio/mpeg"},
+                          json=body, timeout=30.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+async def _azure(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    voice = os.environ.get("ELLA_AZURE_VOICE", "en-US-AvaMultilingualNeural")
+    region = os.environ["AZURE_SPEECH_REGION"]
+    escaped = (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+    ssml = (
+        f'<speak version="1.0" xml:lang="en-US"><voice name="{voice}">'
+        f'<prosody rate="{p.speed:+.0%}" pitch="{p.pitch:+d}st">{escaped}</prosody>'
+        f'</voice></speak>'
+    )
+    r = await client.post(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
+                          headers={"Ocp-Apim-Subscription-Key": os.environ["AZURE_SPEECH_KEY"],
+                                   "X-Microsoft-OutputFormat": "audio-24khz-96kbitrate-mono-mp3",
+                                   "content-type": "application/ssml+xml"},
+                          content=ssml.encode("utf-8"), timeout=30.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+async def _custom(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    url = os.environ["ELLA_TTS_URL"].rstrip("/")
+    if not url.endswith("/audio/speech"):
+        url += "/audio/speech"
+    headers = {"content-type": "application/json"}
+    if os.environ.get("ELLA_TTS_KEY"):
+        headers["authorization"] = f"Bearer {os.environ['ELLA_TTS_KEY']}"
+    r = await client.post(url, headers=headers, json={
+        "model": os.environ.get("ELLA_TTS_MODEL", "tts-1"),
+        "voice": os.environ.get("ELLA_TTS_VOICE", "alloy"),
+        "input": text, "speed": p.speed, "response_format": "mp3",
+    }, timeout=30.0)
+    r.raise_for_status()
+    if not r.content:
+        raise RuntimeError("empty audio")
+    return r.content
+
+
+CHAIN = (
+    ("elevenlabs", _elevenlabs), ("minimax", _minimax), ("openai", _openai),
+    ("gemini", _gemini), ("cartesia", _cartesia), ("deepgram", _deepgram),
+    ("playht", _playht), ("azure", _azure), ("custom", _custom),
+)
+_BY_NAME = dict(CHAIN)
 
 
 async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str]:
@@ -165,9 +379,10 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET) -> tuple[bytes, str
     p = preset(style)
     tried: list[str] = []
     configured = False
+    order = [(n, _BY_NAME[n]) for n in _chain_names() if n in _BY_NAME]
     async with httpx.AsyncClient() as client:
-        for name, fn in CHAIN:
-            if not any(n == name and ok for n, ok in providers()):
+        for name, fn in order:
+            if not _has(name):
                 continue
             configured = True
             key = _cache_key(name, text, style)

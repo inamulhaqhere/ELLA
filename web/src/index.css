@@ -261,3 +261,63 @@ body { color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: anti
   .orb-wrap { transition: none; }
   .caret { animation: none; }
 }
+
+/* ── SYSTEMS panel: brain providers, connectors, helpers ───────────── */
+.systems { max-width: 1100px; width: min(96vw, 1100px); gap: 10px; display: flex; flex-direction: column; }
+.sys-tabs { display: flex; gap: 6px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); padding-bottom: 8px; }
+.systems .drawer-head .mono, .systems .drawer-head .top-btn { color: rgba(255, 255, 255, 0.86); }
+.sys-tab {
+  background: none; border: 1px solid transparent; color: rgba(255, 255, 255, 0.68);
+  font: inherit; font-size: 10px; letter-spacing: 0.22em; padding: 5px 9px; cursor: pointer;
+}
+.sys-tab:hover { color: #fff; border-color: rgba(142, 246, 255, 0.25); }
+.sys-tab.on { color: var(--cyan); border-color: rgba(142, 246, 255, 0.45); background: rgba(142, 246, 255, 0.07); }
+.sys-grid {
+  display: grid; gap: 8px; overflow-y: auto; padding-right: 2px;
+  grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
+  max-height: calc(100vh - 230px);
+}
+.sys-card {
+  border: 1px solid rgba(255, 255, 255, 0.09); background: rgba(255, 255, 255, 0.025);
+  padding: 9px 10px; display: flex; flex-direction: column; gap: 5px; min-width: 0;
+}
+.sys-card header { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.sys-card header strong { font-size: 12px; color: #fff; white-space: nowrap; }
+.sys-card header .mono { font-size: 9px; margin-left: auto; }
+.sys-line { font-size: 9.5px; color: rgba(255, 255, 255, 0.6); overflow-wrap: anywhere; margin: 0; }
+.sys-note { font-size: 10px; color: rgba(255, 255, 255, 0.42); margin: 0; line-height: 1.4; }
+.sys-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sys-result { font-size: 9.5px; color: rgba(255, 255, 255, 0.55); overflow-wrap: anywhere; }
+.sys-link { font-size: 9.5px; color: var(--cyan); text-decoration: none; }
+.sys-link:hover { text-decoration: underline; }
+.sys-meet { display: flex; flex-direction: column; gap: 5px; }
+.sys-helpers { display: grid; gap: 10px; grid-template-columns: minmax(160px, 240px) 1fr; max-height: calc(100vh - 230px); min-height: 0; }
+.sys-helper-list { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.sys-helper {
+  display: flex; flex-direction: column; gap: 2px; text-align: left; cursor: pointer;
+  background: none; border: 1px solid rgba(255, 255, 255, 0.07); padding: 7px 9px; color: #fff;
+}
+.sys-helper:hover { border-color: rgba(142, 246, 255, 0.3); }
+.sys-helper.on { border-color: rgba(142, 246, 255, 0.55); background: rgba(142, 246, 255, 0.06); }
+.sys-helper strong { font-size: 11px; }
+.sys-helper .mono { font-size: 8.5px; }
+.sys-helper-run { display: flex; flex-direction: column; gap: 7px; min-height: 0; min-width: 0; overflow-y: auto; }
+.sys-task { min-height: 58px; resize: vertical; font-size: 11px; }
+.sys-trace { display: flex; flex-direction: column; gap: 5px; border-top: 1px solid rgba(255, 255, 255, 0.08); padding-top: 7px; }
+.sys-step { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; color: rgba(255, 255, 255, 0.72); }
+.sys-out {
+  margin: 0; font-size: 9px; line-height: 1.45; color: rgba(255, 255, 255, 0.5);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 120px; overflow: auto;
+  background: rgba(0, 0, 0, 0.3); padding: 5px 6px;
+}
+.sys-approve { border: 1px solid rgba(255, 196, 100, 0.45); background: rgba(255, 196, 100, 0.08); padding: 7px 8px; font-size: 10.5px; }
+.sys-final { font-size: 11.5px; color: #fff; white-space: pre-wrap; line-height: 1.5; margin: 0; }
+.ok-text { color: #8ef6ff; }
+.bad-text { color: #ff8b8b; }
+
+@media (max-width: 700px) {
+  .systems { width: 96vw; }
+  .sys-helpers { grid-template-columns: 1fr; }
+  .sys-grid { grid-template-columns: 1fr; }
+  .sys-tab { font-size: 9px; letter-spacing: 0.16em; }
+}

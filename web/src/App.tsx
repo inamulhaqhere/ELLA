@@ -9,10 +9,12 @@ import { Bento } from "./components/Bento";
 import { ResearchWidget } from "./components/ResearchWidget";
 import { HistoryDrawer } from "./components/HistoryDrawer";
 import { CameraPanel } from "./components/CameraPanel";
+import { Systems } from "./components/Systems";
 
 export default function App() {
   const { state, conn, api, note } = useElla();
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [systemsOpen, setSystemsOpen] = useState(false);
   const [speech, setSpeech] = useState("");
   const level = useRef(-60);
   const mutedRef = useRef(false);
@@ -42,16 +44,18 @@ export default function App() {
       const tag = (e.target as HTMLElement)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "Escape") {
-        if (historyOpen) setHistoryOpen(false);
+        if (systemsOpen) setSystemsOpen(false);
+        else if (historyOpen) setHistoryOpen(false);
         else api.clearView();
       }
       if (e.key.toLowerCase() === "h") { setHistoryOpen((v) => !v); api.history(""); }
+      if (e.key.toLowerCase() === "s") setSystemsOpen((v) => !v);
       if (e.key.toLowerCase() === "m") aud.toggleMute();
       if (e.key === " " && !e.repeat) { e.preventDefault(); void aud.start(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [api, aud, historyOpen]);
+  }, [api, aud, historyOpen, systemsOpen]);
 
   const layout = state.view.mode === "workspace" ? "workspace" : "idle";
 
@@ -78,6 +82,7 @@ export default function App() {
         onCameraSource={() => api.setView({ camera_source: state.view.camera_source === "default" ? "front" : "default" })}
         onCameraSourcePick={(camera_source) => api.setView({ camera_source })}
         onScreenPick={(screen) => api.setView({ screen })}
+        onSystems={() => setSystemsOpen((v) => !v)}
         onScreens={() => api.setView({ screen: state.view.screen === "primary" ? "all" : "primary" })}
       />
 
@@ -137,12 +142,17 @@ export default function App() {
         onResume={() => { /* the live view is already on screen behind the drawer */ }}
       />
 
+      <Systems open={systemsOpen} onClose={() => setSystemsOpen(false)} />
+
       <div className="notices">
         {state.notices.slice(-2).map((n) => (
           <div key={n.id} className={`notice ${n.level}`}>{n.text}</div>
         ))}
         {state.llm === false && layout === "idle" && (
-          <div className="notice info">brain endpoint not set (ELLA_LLM_URL) — research and tools run live</div>
+          <div className="notice info">
+            no brain key set — add ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY
+            (or point ELLA_CUSTOM_LLM_URL at your own) · research and tools run live
+          </div>
         )}
       </div>
       <span className="sr-only" aria-live="polite">{speech}</span>
