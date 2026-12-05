@@ -620,3 +620,20 @@ def test_two_feelings_are_two_provider_calls(monkeypatch):
 
     assert a[0] != b[0]
     assert a[0] == c[0] and len(calls) == 2
+
+
+def test_persona_only_names_tags_the_chain_understands():
+    """The prompt teaches her bracketed delivery; every tag it names has to be one
+    the providers accept, or the persona would hand out words a model reads out."""
+    from server import persona
+
+    named = {t.strip().lower() for t in tts._TAG.findall(persona.BASE)}
+    assert named, "the persona should name some voice tags"
+    assert named <= tts.SUPPORTED_TAGS, sorted(named - tts.SUPPORTED_TAGS)
+
+
+def test_persona_tells_her_to_use_tags_rarely():
+    from server import persona
+
+    text = persona.BASE.lower()
+    assert "at most" in text and "one per reply" in text

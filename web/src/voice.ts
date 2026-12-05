@@ -177,6 +177,15 @@ function clauses(text: string): string[] {
   return out.slice(0, 12);
 }
 
+/* The tags the server's chain understands (server/tts.py SUPPORTED_TAGS). */
+const SOUNDABLE: Record<string, true> = Object.fromEntries(
+  ["laughs", "laughs harder", "starts laughing", "wheezing", "whispers", "shouts",
+    "sighs", "exhales", "exhales sharply", "gasps", "clears throat", "snorts",
+    "sarcastic", "curious", "excited", "happy", "sad", "angry", "crying",
+    "mischievously", "softly", "rushed", "drawn out", "thoughtful", "surprised",
+    "chuckles", "pause", "short pause", "long pause"].map((t) => [t, true as const]),
+);
+
 /* The assistant's own feeling names. js/voice.js uses the same vocabulary, so a
    reply sounds the same in the classic panel and the HUD. */
 const EMOTION_WORDS: Record<string, string[]> = {
@@ -315,11 +324,17 @@ function play(audio: AudioBuffer, gain: number, rate: number): Promise<void> {
   });
 }
 
+/* The phone cannot act a tag, it would say "sighs" out loud. */
+function speaksAloud(text: string): string {
+  return text.replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
+    Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m).replace(/\s{2,}/g, " ").trim();
+}
+
 function browserClause(clause: string, style: Character, c: ReturnType<typeof contour>): Promise<void> {
   return new Promise((resolve) => {
     if (typeof speechSynthesis === "undefined") return resolve();
     const s = readSettings();
-    const u = new SpeechSynthesisUtterance(clause.slice(0, 400));
+    const u = new SpeechSynthesisUtterance(speaksAloud(clause).slice(0, 400));
     const slow = style === "night" ? 0.9 : style === "playful" ? 1.07 : 1;
     u.lang = s.lang;
     u.rate = slow * c.rate;

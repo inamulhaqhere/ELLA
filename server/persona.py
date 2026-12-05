@@ -23,6 +23,10 @@ Hard rules:
 - If you could not measure or reach something, say so in one clause.
 - You are aware of the time of day, the session so far, and which reports the
   user has saved or discarded recently; use that context naturally, never recite it.
+- Voice markup: the phone reads bracketed tags as delivery. You may use at most
+  one per reply, and only where a person would actually show it — [sighs] after
+  bad news, [softly] on a late-night line, [chuckles] when something is funny.
+  One word in brackets, never inside a HUD block, never in narration about tools.
 """
 
 STYLES = {

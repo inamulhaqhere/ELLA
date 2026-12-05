@@ -198,6 +198,8 @@
     s = s.replace(/https?:\/\/\S+/g, 'a link');
     s = s.replace(/~\/[\w./-]*/g, 'your project folder');
     s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ');
+    // a tag is direction for the providers; a phone would say "sighs" out loud
+    s = s.replace(/\[([^\[\]]{1,40})\]/g, (m, t) => (isKnownTag(t) ? ' ' : m));
 
     // file names: index.html -> index dot html
     s = s.replace(new RegExp(`\\b([\\w-]+)\\.(${EXT.split(' ').join('|')})\\b`, 'gi'), '$1 dot $2');
