@@ -840,11 +840,21 @@ class TTSRequest(BaseModel):
     intensity: float | None = None
     breath: float = 0.0
     voice: str = ""
+    # The clauses on either side of this one. ElevenLabs conditions a take on
+    # the text around it; without them every clause starts from silence and the
+    # reply sounds stitched together from separate takes.
+    previous: str = ""
+    next: str = ""
 
 
 def _delivery(req: TTSRequest) -> tts.Delivery:
     return tts.Delivery(pace=req.pace, pitch=req.pitch,
                         intensity=req.intensity, breath=req.breath, voice=req.voice)
+
+
+def _context(req: TTSRequest) -> tts.Context | None:
+    previous, following = req.previous.strip()[:600], req.next.strip()[:600]
+    return tts.Context(previous=previous, next=following) if (previous or following) else None
 
 
 @app.get("/api/tts/status")
@@ -908,7 +918,7 @@ async def tts_speak(req: TTSRequest):
                              "reason": gate["reason"], "budget": gate["state"]}, status_code=503,
                             headers={"X-Ella-Free": "1"})
     try:
-        audio, provider = await tts.synthesize(req.text, req.style, _delivery(req))
+        audio, provider = await tts.synthesize(req.text, req.style, _delivery(req), _context(req))
     except LookupError:
         raise HTTPException(503, "no voice provider configured")
     except ValueError:

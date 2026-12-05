@@ -474,3 +474,70 @@ def test_crash_rate_limit_and_shape_check():
     assert crash.looks_like_crash({}) is False
     assert all(crash.rate_ok("10.0.0.5", 3) for _ in range(3))
     assert crash.rate_ok("10.0.0.5", 3) is False
+
+
+def test_tts_endpoint_stitches_neighbour_clauses(monkeypatch):
+    """The live HUD posts one clause at a time; without the neighbours each
+    clause is synthesised from silence and the reply sounds assembled from
+    pieces. The endpoint has to hand them to the provider as Context."""
+    import httpx
+    from server import app as appmod
+
+    seen = []
+
+    async def fake_synth(text, style, delivery=None, context=None):
+        seen.append((text, context))
+        return b"ID3audio", "elevenlabs"
+
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def go(client):
+        return await client.post("/api/tts", json={
+            "text": "Doosra jumla.", "style": "night",
+            "previous": "Pehla jumla.", "next": "Teesra jumla.",
+            "pace": 0.94, "pitch": -0.8, "intensity": 0.6, "breath": 0.5,
+        })
+
+    async def main():
+        transport = httpx.ASGITransport(app=appmod.app)
+        async with appmod.app.router.lifespan_context(appmod.app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                return await go(c)
+
+    r = run(main())
+    assert r.status_code == 200, r.text
+    text, ctx = seen[-1]
+    assert text == "Doosra jumla."
+    assert ctx.previous == "Pehla jumla." and ctx.next == "Teesra jumla."
+
+
+def test_tts_endpoint_without_neighbours_sends_no_context(monkeypatch):
+    import httpx
+    from server import app as appmod
+
+    seen = []
+
+    async def fake_synth(text, style, delivery=None, context=None):
+        seen.append(context)
+        return b"ID3audio", "elevenlabs"
+
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def main():
+        transport = httpx.ASGITransport(app=appmod.app)
+        async with appmod.app.router.lifespan_context(appmod.app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                return await c.post("/api/tts", json={"text": "Akela jumla.", "style": "warm"})
+
+    r = run(main())
+    assert r.status_code == 200, r.text
+    assert seen[-1] is None
+
+
+def test_tts_context_is_bounded():
+    from server.app import TTSRequest, _context
+
+    req = TTSRequest(text="a", previous="p" * 5000, next="")
+    ctx = _context(req)
+    assert len(ctx.previous) == 600 and ctx.next == ""
+    assert _context(TTSRequest(text="a")) is None

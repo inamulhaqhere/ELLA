@@ -729,6 +729,8 @@
         intensity: shaped.intensity,
         breath: shaped.breath,
         voice: (cfg.voices && cfg.voices.server) || '',
+        previous: shaped.previous || '',
+        next: shaped.next || '',
       });
       return toBuffer(await out.blob.arrayBuffer());
     }
@@ -1090,6 +1092,10 @@
       }
       const s = shape(c, emo, cfg, i, i === clauses.length - 1, clauses.length);
       s.emotion = emo;
+      // the clauses on either side, so the server can condition a take on them
+      // instead of starting every clause from silence
+      s.previous = clauses[i - 1] || '';
+      s.next = clauses[i + 1] || '';
       return s;
     });
 

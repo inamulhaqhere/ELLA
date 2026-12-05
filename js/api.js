@@ -214,6 +214,8 @@
         intensity: Number.isFinite(p.intensity) ? p.intensity : null,
         breath: Number.isFinite(p.breath) ? p.breath : 0,
         voice: p.voice || '',
+        previous: String(p.previous || '').slice(0, 600),
+        next: String(p.next || '').slice(0, 600),
       }),
     });
     if (!res.ok) throw new Error('tts ' + res.status);

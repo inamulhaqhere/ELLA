@@ -59,6 +59,12 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 3 | Audio tags kept only for v3/v4, stripped everywhere else, on both the server and the browser path | `speak()` signature, `ella.voice.v1` shape | revert `eef91c9` |
 | 4 | MiniMax interjections: bracketed tags become `(sighs)`/`(chuckle)` on speech-2.8, dropped elsewhere; `text_normalization_mode` basic by default, `ELLA_MINIMAX_NORMALIZE=quality` opt-in | `/api/tts` bytes contract, emotion enum rule from step 2 | revert `4a26804` |
 | 5 | Browser path sends and translates the same tags for its direct MiniMax call on 2.8 | browser speech floor when a key is absent | revert `4a26804` |
+| 6 | `/api/tts` takes `previous`/`next` (600 chars each) and hands them to the provider as `Context`, so the one-clause POST path conditions on its neighbours like the stream path | request shape without them: absent fields mean no context, exactly as before | revert this commit |
+| 7 | `js/api.js` + `js/voice.js` send the neighbouring clauses with every clause | per-clause prosody, provider order | revert this commit |
+| 8 | HUD `web/src/voice.ts`: per-clause delivery (pace/pitch/intensity/breath from the character and the clause's arc), neighbours sent, and a punctuation-derived pause between clauses instead of clips butted together | browser speech floor, mute/stop, prefetch | revert this commit |
+
+Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
+every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.
 
 Cutover: none — a restart of `server/app.py` picks up the new request bodies; the browser
 gets them with the next file swap. Cache keys include the neighbouring clauses, so old

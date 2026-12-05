@@ -178,12 +178,40 @@ function clauses(text: string): string[] {
 }
 
 /* Per-clause delivery. Deterministic: the same line is read the same way twice. */
-function contour(index: number, total: number, clause: string) {
+type Delivery = { pace: number; pitch: number; intensity: number; breath: number };
+
+/* How close the microphone feels in each character: night is breathy and quiet,
+   studio is a straight read. Multiplied by the clause's own arc below. */
+const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number }> = {
+  night: { intensity: 0.55, breath: 0.55 },
+  warm: { intensity: 0.8, breath: 0.42 },
+  studio: { intensity: 1, breath: 0.22 },
+  playful: { intensity: 1.02, breath: 0.35 },
+};
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+function contour(index: number, total: number, clause: string, character: Character) {
   const question = /\?$/.test(clause);
   const last = index === total - 1;
+  const trailing = /…$/.test(clause);
+  const short = clause.length < 26;
+  const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const gain = question ? 1.06 : last ? 0.86 : index === 0 ? 1 : 0.94;
   const rate = question ? 1.03 : last ? 0.9 : 1;
-  return { gain, rate, question, last };
+  /* A question lifts, a closing line settles and slows, a short line is said
+     softer — the same moves a person makes across one reply. */
+  const arc = index === 0 ? 1 : last ? 0.92 : 0.97;
+  const delivery: Delivery = {
+    pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
+    pitch: clamp((question ? 1.2 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    intensity: clamp(mood.intensity * arc, 0, 1),
+    breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
+  };
+  /* The silence a person leaves after a sentence: longer after a full stop or a
+     trailing thought, short after a comma. Clips butted together read as machine. */
+  const pause = /[?]$/.test(clause) ? 300 : /[.!]$/.test(clause) ? 290 : /…$/.test(clause) ? 360 : 130;
+  return { gain, rate, question, last, delivery, pause };
 }
 
 type Graph = { ctx: AudioContext; master: GainNode; warm: BiquadFilterNode; bus: DynamicsCompressorNode };
@@ -218,16 +246,22 @@ function ensureGraph(): Graph | null {
   return graph;
 }
 
-async function fetchClause(clause: string, style: Character): Promise<AudioBuffer | null> {
+async function fetchClause(clause: string, style: Character, delivery: Delivery,
+                           previous: string, next: string): Promise<AudioBuffer | null> {
   const g = ensureGraph();
   if (!g) return null;
-  const key = `${style}|${clause}`;
+  const key = `${style}|${JSON.stringify(delivery)}|${previous}|${clause}|${next}`;
   const cached = blobs.get(key);
   if (cached) return g.ctx.decodeAudioData(await (await fetch(cached)).arrayBuffer());
   const res = await fetch("/api/tts", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: clause, style }),
+    body: JSON.stringify({
+      text: clause, style,
+      pace: delivery.pace, pitch: delivery.pitch,
+      intensity: delivery.intensity, breath: delivery.breath,
+      previous: previous.slice(0, 600), next: next.slice(0, 600),
+    }),
   });
   if (!res.ok) throw new Error(`tts ${res.status}`);
   const buf = await res.arrayBuffer();
@@ -287,16 +321,26 @@ export async function speak(text: string, style: string) {
   if (!parts.length) return;
   if (graph?.ctx.state === "suspended") { try { await graph.ctx.resume(); } catch { /* needs a tap */ } }
 
+  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
   let prefetch: Promise<AudioBuffer | null> | null = null;
   for (let i = 0; i < parts.length; i++) {
     if (mine !== stopFlag) return;
-    const c = contour(i, parts.length, parts[i]);
+    const c = contour(i, parts.length, parts[i], character);
+    const previous = parts[i - 1] ?? "";
+    const next = parts[i + 1] ?? "";
     if (serverVoice) {
       try {
-        const audio = await (prefetch ?? fetchClause(parts[i], character));
-        prefetch = i + 1 < parts.length ? fetchClause(parts[i + 1], character) : null;
+        const audio = await (prefetch ?? fetchClause(parts[i], character, c.delivery, previous, next));
+        if (i + 1 < parts.length) {
+          const n = contour(i + 1, parts.length, parts[i + 1], character);
+          prefetch = fetchClause(parts[i + 1], character, n.delivery, parts[i], parts[i + 2] ?? "");
+        } else {
+          prefetch = null;
+        }
         if (audio) {
           await play(audio, c.gain, c.rate);
+          if (i + 1 < parts.length && mine === stopFlag) await wait(c.pause);
           continue;
         }
       } catch {
@@ -306,6 +350,7 @@ export async function speak(text: string, style: string) {
     }
     if (mine !== stopFlag) return;
     await browserClause(parts[i], character, c);
+    if (i + 1 < parts.length && mine === stopFlag) await wait(c.pause);
   }
   if (prefetch) prefetch.catch(() => { /* nothing left to play */ });
 }
