@@ -38,6 +38,10 @@ G = (
     0x4FE342E2FE1A7F9B8EE7EB4A7C0F9E162BCE33576B315ECECBB6406837BF51F5,
 )
 
+COORD_BYTES = 32                      # P-256 coordinate width
+SIG_BYTES = COORD_BYTES * 2           # ES256 is r||s
+PUB_BYTES = 1 + COORD_BYTES * 2       # uncompressed point: 0x04 || X || Y
+
 Point = tuple[int, int] | None
 
 
@@ -103,16 +107,17 @@ def sign(private: int, message: bytes) -> bytes:
     s = _inv_n(k) * (z + r * private) % N
     if s > N // 2:
         s = N - s
-    return r.to_bytes(32, "big") + s.to_bytes(32, "big")
+    return r.to_bytes(COORD_BYTES, "big") + s.to_bytes(COORD_BYTES, "big")
 
 
 def verify(public: bytes, message: bytes, sig: bytes) -> bool:
-    if len(sig) != 64 or len(public) != 65 or public[0] != 4:
+    """Structural check first: a wrong-shaped key or signature can never verify."""
+    if len(sig) != SIG_BYTES or len(public) != PUB_BYTES or public[0] != 4:
         return False
-    x = int.from_bytes(public[1:33], "big")
-    y = int.from_bytes(public[33:], "big")
-    r = int.from_bytes(sig[:32], "big")
-    s = int.from_bytes(sig[32:], "big")
+    x = int.from_bytes(public[1:1 + COORD_BYTES], "big")
+    y = int.from_bytes(public[1 + COORD_BYTES:], "big")
+    r = int.from_bytes(sig[:COORD_BYTES], "big")
+    s = int.from_bytes(sig[COORD_BYTES:], "big")
     if not (1 <= r < N and 1 <= s < N):
         return False
     z = int.from_bytes(hashlib.sha256(message).digest(), "big")

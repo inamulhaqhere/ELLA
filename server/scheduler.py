@@ -88,7 +88,7 @@ def _field(text: str, lo: int, hi: int) -> set[int]:
 def parse_cron(spec: str) -> dict[str, set[int]]:
     """Parse `m h dom mon dow`. Raises ValueError on anything else."""
     parts = str(spec).split()
-    if len(parts) != 5:
+    if len(parts) != len(CRON_FIELDS):
         raise ValueError("cron needs five fields: minute hour day month weekday")
     return {name: _field(parts[i], lo, hi) for i, (name, lo, hi) in enumerate(CRON_FIELDS)}
 

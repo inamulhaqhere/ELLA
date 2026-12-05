@@ -106,10 +106,13 @@ async def _bridge(action: str, args: dict[str, Any] | None = None) -> str:
         payload["token"] = token
     async with httpx.AsyncClient(timeout=45.0) as c:
         r = await c.post(base.rstrip("/") + "/action", json=payload)
-        if r.status_code == 401:
-            return "bridge: not paired — pair the HUD with the bridge first."
         if r.status_code >= 400:
-            return f"bridge {r.status_code}: {r.text[:300]}"
+            # Any auth-shaped refusal means the same thing to the model: pair first.
+            body = r.text[:300]
+            low = body.lower()
+            if "pair" in low or "token" in low or r.status_code in (401, 403):
+                return f"bridge: not paired — pair the HUD with the bridge first. {body[:200]}"
+            return f"bridge {r.status_code}: {body}"
         return json.dumps(r.json())[:MAX_OBSERVATION]
 
 
