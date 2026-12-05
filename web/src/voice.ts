@@ -336,6 +336,46 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
   });
 }
 
+/* An inhale before a new thought. Generated rather than sampled: the classic
+   panel plays one (js/voice.js playBreath) and the HUD never did, which is part
+   of why its clauses ran together like a list read out loud. */
+function breath(g: Graph, amount: number): Promise<void> {
+  const ctx = g.ctx;
+  const len = Math.max(1, Math.floor(ctx.sampleRate * 0.2));
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) {
+    /* a soft swell in and out, so neither edge clicks */
+    const env = Math.sin((Math.PI * i) / len) ** 2;
+    data[i] = (Math.random() * 2 - 1) * env;
+  }
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const band = ctx.createBiquadFilter();
+  band.type = "bandpass";
+  band.frequency.value = 1100;
+  band.Q.value = 0.9;
+  const level = ctx.createGain();
+  level.gain.value = clamp(amount, 0, 1) * 0.05;
+  src.connect(band);
+  band.connect(level);
+  level.connect(g.master);
+  return new Promise((resolve) => { src.onended = () => resolve(); src.start(); });
+}
+
+/* The silence after a clause. At a sentence end she takes a breath into it;
+   after a comma she does not. */
+async function gap(c: ReturnType<typeof contour>): Promise<void> {
+  const g = ensureGraph();
+  if (g && c.pause >= 290 && c.delivery.breath >= 0.35) {
+    const b = breath(g, c.delivery.breath);
+    await new Promise<void>((r) => setTimeout(r, Math.max(0, c.pause - 130)));
+    await b;
+    return;
+  }
+  await new Promise<void>((r) => setTimeout(r, c.pause));
+}
+
 let serverVoice = true;
 
 export async function speak(text: string, style: string) {
@@ -347,8 +387,6 @@ export async function speak(text: string, style: string) {
   const parts = clauses(text);
   if (!parts.length) return;
   if (graph?.ctx.state === "suspended") { try { await graph.ctx.resume(); } catch { /* needs a tap */ } }
-
-  const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
   let prefetch: Promise<AudioBuffer | null> | null = null;
   for (let i = 0; i < parts.length; i++) {
@@ -367,7 +405,7 @@ export async function speak(text: string, style: string) {
         }
         if (audio) {
           await play(audio, c.gain, c.rate);
-          if (i + 1 < parts.length && mine === stopFlag) await wait(c.pause);
+          if (i + 1 < parts.length && mine === stopFlag) await gap(c);
           continue;
         }
       } catch {
@@ -377,7 +415,7 @@ export async function speak(text: string, style: string) {
     }
     if (mine !== stopFlag) return;
     await browserClause(parts[i], character, c);
-    if (i + 1 < parts.length && mine === stopFlag) await wait(c.pause);
+    if (i + 1 < parts.length && mine === stopFlag) await gap(c);
   }
   if (prefetch) prefetch.catch(() => { /* nothing left to play */ });
 }

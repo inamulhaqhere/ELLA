@@ -63,6 +63,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 7 | `js/api.js` + `js/voice.js` send the neighbouring clauses with every clause | per-clause prosody, provider order | revert this commit |
 | 8 | HUD `web/src/voice.ts`: per-clause delivery (pace/pitch/intensity/breath from the character and the clause's arc), neighbours sent, and a punctuation-derived pause between clauses instead of clips butted together | browser speech floor, mute/stop, prefetch | revert this commit |
 | 9 | Per-clause emotion reaches the providers: the app's own names (`seductive`, `caring`, `apologetic`…) are translated by `EMOTION_MAP` into a MiniMax emotion plus a stability/style nudge, and the clause's feeling leads the preset's list | preset mood for an unmarked clause, provider order, cache key (emotion is part of `Delivery`) | revert this commit |
+| 10 | HUD plays a generated inhale into the pause at a sentence end, scaled by the clause's `breath`, instead of a bare silence | comma pauses stay silent; the classic panel's own breath is untouched | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.
