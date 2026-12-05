@@ -225,6 +225,9 @@
         if (!this.check(el)) { e.preventDefault(); e.stopPropagation(); }
       }, true);
       document.addEventListener('paste', (e) => {
+        const el = e.target;
+        /* A password field (the brain's own CLOUD KEY) is the one place a key belongs. */
+        if (el && (el.type === 'password' || (el.closest && el.closest('[data-secret-ok]')))) return;
         const text = (e.clipboardData && e.clipboardData.getData('text')) || '';
         if (scanSecrets(text).length) {
           toast('SECRET IN CLIPBOARD', 'Paste roka gaya. Vault me save karo, warna chat me chala jayega.', 'bad');
