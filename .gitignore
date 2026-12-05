@@ -5,3 +5,9 @@ var/
 __pycache__/
 *.pyc
 .mlai/browser/
+
+# desktop build output
+desktop/src-tauri/target/
+desktop/src-tauri/binaries/
+build/
+dist/
