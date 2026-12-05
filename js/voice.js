@@ -252,6 +252,44 @@
     return (h >>> 0).toString(36);
   }
 
+  /* Deterministic micro-variation, -0.5..0.5 from a string. A replayed line
+     must breathe the same way twice: random jitter would make the cache lie,
+     because the audio you hear the second time is the first take. */
+  function wobble(text, salt) {
+    const h = hash(`${salt || ''}|${text || ''}`);
+    let n = 0;
+    for (let i = 0; i < h.length; i++) n = (n * 36 + parseInt(h[i], 36)) % 10007;
+    return n / 10007 - 0.5;
+  }
+
+  /* Emotional energy is not flat across a reply. She opens slightly gathered,
+     leans in through the first beat, then settles as the thought closes. A
+     constant level is the single biggest "this is read, not said" tell. */
+  function intensityArc(index, total) {
+    const n = Math.max(1, total | 0);
+    if (n === 1) return 0.98;
+    const x = clamp(index / (n - 1), 0, 1);
+    const peak = 0.3;
+    if (x <= peak) return 0.94 + 0.12 * (x / peak);
+    return 1.06 - 0.2 * ((x - peak) / (1 - peak));
+  }
+
+  /* How long a human leaves before the next clause: a full stop ends a
+     thought, a comma is a breath, a trailing ellipsis is her still deciding. */
+  const OPENER = /^(so|now|anyway|alright|okay|well|but|then|and then|listen|look|first|honestly)\b/i;
+  function pauseAfter(clause, next) {
+    const s = String(clause || '').trim().replace(/[)\]"'\u2019\u201d]+$/, '');
+    let ms;
+    if (/…$/.test(s)) ms = 230;
+    else if (/[.!]$/.test(s)) ms = 175;
+    else if (/\?$/.test(s)) ms = 150;
+    else if (/[:—–-]$/.test(s)) ms = 120;
+    else if (/[,;]$/.test(s)) ms = 65;
+    else ms = 55;
+    if (OPENER.test(String(next || '').trim())) ms += 40;
+    return clamp(ms, 40, 300);
+  }
+
   /* Turn one clause into provider-ready prosody. */
   /* Pitch is not one number per mood. A person's pitch drifts clause to clause,
      lifts at a question and settles at the end of a thought. Deterministic on
@@ -266,19 +304,21 @@
     return (h / 997 - 0.5) * 0.06 + (index % 2 ? 0.012 : -0.012);
   }
 
-  function shape(clause, emo, cfg, index, isLast) {
+  function shape(clause, emo, cfg, index, isLast, total) {
     const profile = EMOTIONS[emo] || EMOTIONS.warm;
     const intensity = cfg.intensity;
     const human = cfg.humanise;
 
+    // emotional arc: lean in through the first beat, settle by the end
+    const arc = human ? intensityArc(index || 0, total || 1) : 1;
     // sentence-final decay: the last clause of a thought softens
     const decay = human && isLast ? 0.96 : 1;
-    const jitter = human ? 1 + (Math.random() - 0.5) * 0.03 : 1;
+    const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter, 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
     const contour = human ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) : 0;
-    const pitch = clamp(base + contour, -1, 1);
-    const breath = clamp((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6, 0, 1);
+    const pitch = clamp((base + contour) * arc, -1, 1);
+    const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc, 0, 1);
 
     let spoken = clause;
 
@@ -301,8 +341,8 @@
       (provider === 'minimax' && false);
     if (!wantTags || !cfg.humanise) return shaped.text;
 
-    const tag = tags[Math.floor(Math.random() * tags.length)] || '';
-    const mid = shaped.text.length > 60 ? (Math.random() < 0.4 ? ' [breath]' : '') : '';
+    const tag = tags[Math.floor((wobble(shaped.text, 'tag') + 0.5) * tags.length)] || '';
+    const mid = shaped.text.length > 60 && wobble(shaped.text, 'breath') < -0.1 ? ' [breath]' : '';
     return `${tag} ${shaped.text}${mid}`;
   }
 
@@ -613,6 +653,20 @@
   }
 
   async function fetchAudio(provider, text, shaped, cfg) {
+    const t0 = performance.now();
+    try {
+      const buf = await fetchAudioRaw(provider, text, shaped, cfg);
+      const T = window.ELLA && window.ELLA.telemetry;
+      if (T) T.record({ kind: 'tts', provider, ms: Math.round(performance.now() - t0), chars: String(shaped && shaped.text || text || '').length, ok: true });
+      return buf;
+    } catch (err) {
+      const T = window.ELLA && window.ELLA.telemetry;
+      if (T) T.record({ kind: 'tts', provider, ms: Math.round(performance.now() - t0), chars: String(shaped && shaped.text || text || '').length, ok: false, error: err });
+      throw err;
+    }
+  }
+
+  async function fetchAudioRaw(provider, text, shaped, cfg) {
     const key = (cfg.keys && cfg.keys[provider]) || '';
     const proxy = settings.proxy;
 
@@ -917,7 +971,7 @@
         const local = detectEmotion(c);
         if (local && local !== overall) emo = local;
       }
-      const s = shape(c, emo, cfg, i, i === clauses.length - 1);
+      const s = shape(c, emo, cfg, i, i === clauses.length - 1, clauses.length);
       s.emotion = emo;
       return s;
     });
@@ -942,7 +996,7 @@
     const preloaded = new Map();
     const fetchBuffer = async (prov, shapedClause) => {
       ensureAudio();
-      const cacheKey = `${prov}|${voiceId()}|${emotion}|${cfg.pace}|${cfg.pitch}|${shapedClause.text}`;
+      const cacheKey = `${prov}|${voiceId()}|${shapedClause.emotion || emotion}|${Number(shapedClause.pace).toFixed(3)}|${Number(shapedClause.pitch).toFixed(3)}|${shapedClause.text}`;
       let buf = cfg.cache ? audioCache.get(cacheKey) : null;
       if (buf) return buf;
       const ab = await fetchAudio(prov, shapedClause.text, shapedClause, cfg);
@@ -1018,8 +1072,9 @@
       if (token !== speakToken) break;
 
       if (cfg.humanise && i < shapedClauses.length - 1) {
-        const last = /[.!?…]$/.test(shaped.text);
-        await sleep((last ? 165 : 85) + Math.random() * 90);
+        // punctuation sets the breath, and the same line keeps the same rhythm
+        const base = pauseAfter(shaped.text, shapedClauses[i + 1].text);
+        await sleep(base + wobble(shaped.text, 'pause') * 40 + 20);
       }
     }
 
@@ -1143,6 +1198,42 @@
     return r;
   }
 
+  /* Chrome throttles timers to once a minute in a hidden tab, so the 400ms
+     restart above can stall and the mic stays dead until you come back.
+     An audio worklet keeps its own clock: it ticks on the audio thread even
+     when the page is hidden, and we restart recognition from that tick. */
+  const TICK = `
+class Tick extends AudioWorkletProcessor {
+  constructor(){ super(); this.n = 0; }
+  process(){ this.n++; if (this.n >= 375) { this.n = 0; this.port.postMessage(1); } return true; }
+}
+registerProcessor('ella-tick', Tick);`;
+  let alive = null, aliveNode = null;
+
+  async function keepAlive(on) {
+    if (!on) {
+      if (aliveNode) { try { aliveNode.port.onmessage = null; aliveNode.disconnect(); } catch (e) { /* ignore */ } aliveNode = null; }
+      if (alive) { try { alive.close(); } catch (e) { /* ignore */ } alive = null; }
+      return;
+    }
+    if (alive) return;
+    try {
+      alive = new AudioContext();
+      const url = URL.createObjectURL(new Blob([TICK], { type: 'application/javascript' }));
+      await alive.audioWorklet.addModule(url);
+      aliveNode = new AudioWorkletNode(alive, 'ella-tick');
+      const mute = alive.createGain();
+      mute.gain.value = 0;
+      aliveNode.connect(mute).connect(alive.destination);
+      aliveNode.port.onmessage = () => {
+        if (rec.want && !rec.on) listenOn();
+      };
+    } catch (e) {
+      // no worklet: fall back to the timer-only restart that already exists
+      alive = null;
+    }
+  }
+
   function listenOn(wakeOnly) {
     if (!rec.supported) {
       if (api.onMicState) api.onMicState(false, 'speech recognition needs Chrome or Edge');
@@ -1150,6 +1241,7 @@
     }
     if (wakeOnly !== undefined) rec.wakeOnly = wakeOnly;
     rec.want = true;
+    keepAlive(true);
     if (!rec.instance) rec.instance = buildRecognition();
     if (!rec.instance) return false;
     try {
@@ -1167,6 +1259,7 @@
 
   function listenOff() {
     rec.want = false;
+    keepAlive(false);
     if (rec.instance) { try { rec.instance.stop(); } catch (e) { /* ignore */ } }
     rec.on = false;
     if (api.onMicState) api.onMicState(false);
@@ -1210,6 +1303,9 @@
     CHARACTERS,
     clausePitchOffset,
     clauseGain,
+    pauseAfter,
+    intensityArc,
+    wobble,
     /* A half-word the moment you stop talking, so the wait never feels dead.
        Real reply interrupts it the same way any other speech does. */
     ack() {
