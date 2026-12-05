@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import ops, providers, push, security
+from . import ops, providers, push, security, websearch
 
 MAX_STEPS = int(os.environ.get("ELLA_TOOL_STEPS", "5") or 5)
 MAX_RESULT = 4000
@@ -79,6 +79,14 @@ TOOLS: tuple[dict[str, Any], ...] = (
         "name": "fetch_url",
         "description": "Read a public web page as plain text. Private and local addresses are refused.",
         "parameters": _obj({"url": {"type": "string", "description": "https URL"}}),
+        "side_effect": False, "scope": "read",
+    },
+    {
+        "name": "web_search",
+        "description": "Search the live internet (no key needed) and get titles, URLs and snippets. "
+                       "Use it for anything current, then fetch_url the best hit to read it.",
+        "parameters": _obj({"query": {"type": "string", "description": "what to search for"},
+                            "limit": {"type": "integer", "description": "1-8 results, default 5"}}),
         "side_effect": False, "scope": "read",
     },
     {
@@ -150,6 +158,13 @@ async def execute(db, name: str, args: dict[str, Any], *, session: str = "") -> 
                                          headers={"user-agent": "ELLA/1.0 (+local assistant)"}) as client:
                 r = await client.get(url)
             out = {"status": r.status_code, "url": str(r.url), "text": _tagfree(r.text)[:MAX_RESULT]}
+        elif name == "web_search":
+            try:
+                limit = int(args.get("limit") or 5)
+            except (TypeError, ValueError):
+                limit = 5
+            found = await websearch.search(str(args.get("query") or "")[:300], max(1, min(limit, 8)))
+            out = found if found.get("ok") else f"no results ({'; '.join(found.get('notes') or [])})"
         elif name == "notify":
             sent = await push.notify(db, str(args.get("title") or "ELLA")[:80], str(args.get("body") or "")[:300])
             out = {"sent": sent}

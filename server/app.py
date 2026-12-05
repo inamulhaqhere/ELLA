@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, budget, chat, connectors, llm, ops, persona, providers, security, state, tools, tts
+from . import agents, budget, chat, connectors, llm, ops, persona, providers, security, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -1082,6 +1082,17 @@ async def ops_health():
 @app.get("/api/ops/entities")
 async def ops_entities(limit: int = 20):
     return {"entities": await ops.entities_top(store.db, max(1, min(limit, 100)))}
+
+
+@app.get("/api/web/search")
+async def web_search_route(q: str, limit: int = 5):
+    """Key-less search for the classic app: same engine the tool and research use."""
+    return await websearch.search(q, max(1, min(limit, 8)))
+
+
+@app.get("/api/web/read")
+async def web_read_route(url: str):
+    return await websearch.read(url)
 
 
 @app.get("/api/ops/cache")

@@ -14,6 +14,7 @@ const SHELL = [
   'js/core.js',
   'js/core3d.js',
   'js/vision.js',
+  'js/web.js',
   'js/brain.js',
   'js/recall.js',
   'js/bridge.js',

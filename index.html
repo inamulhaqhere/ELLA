@@ -541,8 +541,16 @@
         <label class="slider"><span>ESCALATE ABOVE <b id="bTokensOut">40</b> words</span>
           <input type="range" id="bTokens" min="10" max="200" step="5" value="40">
         </label>
+        <label class="field"><span>INTERNET <em>live search, no key</em></span>
+          <select id="bWeb">
+            <option value="auto">AUTO — search when the question is about the real world</option>
+            <option value="always">ALWAYS — every turn searches first</option>
+            <option value="off">OFF — never search</option>
+          </select>
+        </label>
         <div class="core-actions">
           <button class="btn btn-sm" data-act="brain-test">TEST CONNECTION</button>
+          <button class="btn btn-sm" data-act="web-test">TEST WEB</button>
         </div>
         <p class="d-note" id="brainStatus">No model configured yet — she answers with intent rules only.</p>
       </section>
@@ -727,6 +735,7 @@
 <script src="js/core.js"></script>
 <script src="js/core3d.js"></script>
 <script src="js/vision.js"></script>
+<script src="js/web.js"></script>
 <script src="js/brain.js"></script>
 <script src="js/recall.js"></script>
 <script src="js/bridge.js"></script>

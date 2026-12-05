@@ -560,16 +560,38 @@
       if (h.onRoute) h.onRoute(chosen);
       setPresence('thinking');
 
-      const history = session.messages.slice(-8).map((m) => ({
+      // Latency: six turns is enough continuity, and very long messages are
+      // clipped — every extra token is paid for before the first word arrives.
+      const history = session.messages.slice(-6).filter((m) => m && m.text).map((m) => ({
         role: m.role === 'me' ? 'user' : 'assistant',
-        content: m.text,
+        content: String(m.text).slice(0, 1200),
       }));
 
       const facts = mem.search(text, 4).map((m) => `- ${m.text}`);
+
+      // live internet: only when the sentence asks for something fresh, or the
+      // WEB switch is on ALWAYS. A failed lookup never blocks the turn.
+      let webNote = '';
+      const W = window.ELLA && window.ELLA.web;
+      if (W && !guard.get().killed && W.shouldSearch(text)) {
+        try {
+          const deep = /(search|google|look\s*up|read\s*(the\s*)?(page|site|link))/i.test(String(text));
+          const pack = await W.brief(text, { deep });
+          if (pack.context) {
+            webNote = '\n\n' + pack.context;
+            audit.log('web.search', `${pack.results.length} sources · ${pack.ms}ms`);
+            if (h.onWeb) h.onWeb(pack);
+          } else {
+            audit.log('web.search', 'no result: ' + String(pack.reason || '').slice(0, 90), { deny: true });
+          }
+        } catch (e) { /* internet is a bonus; the turn runs without it */ }
+      }
+
       const messages = [
         {
           role: 'system',
-          content: systemPrompt() + (facts.length ? `\nRelevant memories for this turn:\n${facts.join('\n')}` : ''),
+          content: systemPrompt() +
+            (facts.length ? `\nRelevant memories for this turn:\n${facts.join('\n')}` : '') + webNote,
         },
         ...history,
         { role: 'user', content: text },

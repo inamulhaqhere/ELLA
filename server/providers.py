@@ -339,6 +339,54 @@ class Reply:
                 "usd": round(self.usd, 6), "ms": self.ms, "attempts": self.attempts}
 
 
+_SHARED: httpx.AsyncClient | None = None
+
+
+def _client() -> httpx.AsyncClient:
+    """One keep-alive client for the whole process.
+
+    A fresh client per turn pays a TCP + TLS handshake before the first token;
+    on a cold connection that is most of the wait for a short reply. Reusing the
+    pool removes it from every turn after the first.
+    """
+    global _SHARED
+    if _SHARED is None or _SHARED.is_closed:
+        _SHARED = httpx.AsyncClient(
+            timeout=httpx.Timeout(connect=6.0, read=90.0, write=30.0, pool=10.0),
+            limits=httpx.Limits(max_connections=24, max_keepalive_connections=12,
+                                keepalive_expiry=120.0),
+        )
+    return _SHARED
+
+
+async def aclose() -> None:
+    global _SHARED
+    if _SHARED is not None and not _SHARED.is_closed:
+        await _SHARED.aclose()
+    _SHARED = None
+
+
+def fastest_first(provs: list[Provider]) -> list[Provider]:
+    """Order by what this process has measured, keeping declared order for ties.
+
+    Nothing measured yet → the configured order stands; after a few turns the
+    quickest answering provider leads, so the owner waits on the fast one.
+    """
+    seen: dict[str, list[int]] = {}
+    for row in list(_TURNS)[-60:]:
+        if row.get("ms"):
+            seen.setdefault(row["provider"], []).append(int(row["ms"]))
+    if not seen:
+        return provs
+
+    def rank(item: tuple[int, Provider]) -> tuple[float, int]:
+        i, p = item
+        ms = seen.get(p.id)
+        return (sum(ms) / len(ms) if ms else 1e9, i)
+
+    return [p for _, p in sorted(enumerate(provs), key=rank)]
+
+
 async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
                max_tokens: int = 0, timeout: float = 45.0,
                json_mode: bool = False, only: str | None = None) -> Reply | None:
@@ -346,42 +394,47 @@ async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
     if only and only in BY_ID:
         provs = [BY_ID[only]] if BY_ID[only].configured() else []
     else:
-        provs = chain()
+        provs = fastest_first(chain())
     if not provs:
         return None
     cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
               MAX_TOKENS_CAP)
     attempts: list[str] = []
-    async with httpx.AsyncClient(timeout=timeout) as client:
-        for p in provs:
-            caller = _CALLERS.get(p.kind)
-            if not caller:
+    client = _client()
+    for p in provs:
+        caller = _CALLERS.get(p.kind)
+        if not caller:
+            continue
+        model = os.environ.get("ELLA_LLM_MODEL") or p.model()
+        for attempt in range(1, RETRIES + 1):
+            t0 = time.perf_counter()
+            try:
+                text, tin, tout = await asyncio.wait_for(
+                    caller(client, p, messages, model, temperature, cap, json_mode), timeout=timeout)
+            except asyncio.TimeoutError:
+                attempts.append(f"{p.id}#{attempt}: timeout {timeout:.0f}s")
+                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
                 continue
-            model = os.environ.get("ELLA_LLM_MODEL") or p.model()
-            for attempt in range(1, RETRIES + 1):
-                t0 = time.perf_counter()
-                try:
-                    text, tin, tout = await caller(client, p, messages, model, temperature, cap, json_mode)
-                except ProviderError as exc:
-                    attempts.append(f"{p.id}#{attempt}: {exc}")
-                    if not exc.retryable:
-                        break
-                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
-                    continue
-                except Exception as exc:  # network, DNS, timeout, bad JSON
-                    attempts.append(f"{p.id}#{attempt}: {type(exc).__name__}")
-                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
-                    continue
-                if not text:
-                    attempts.append(f"{p.id}#{attempt}: empty reply")
+            except ProviderError as exc:
+                attempts.append(f"{p.id}#{attempt}: {exc}")
+                if not exc.retryable:
                     break
-                ms = int((time.perf_counter() - t0) * 1000)
-                usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
-                _record({"ts": time.time(), "provider": p.id, "model": model,
-                         "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
-                return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
-                             tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
-            attempts.append(f"{p.id}: giving up")
+                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                continue
+            except Exception as exc:  # network, DNS, timeout, bad JSON
+                attempts.append(f"{p.id}#{attempt}: {type(exc).__name__}")
+                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                continue
+            if not text:
+                attempts.append(f"{p.id}#{attempt}: empty reply")
+                break
+            ms = int((time.perf_counter() - t0) * 1000)
+            usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
+            _record({"ts": time.time(), "provider": p.id, "model": model,
+                     "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
+            return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
+                         tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
+        attempts.append(f"{p.id}: giving up")
     return Reply(attempts=attempts)
 
 
@@ -393,7 +446,7 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
     one piece. Any streaming failure falls back to the non-streaming path, so the
     caller always receives text.
     """
-    provs = chain()
+    provs = fastest_first(chain())
     if not provs:
         return
     p = provs[0]
@@ -401,56 +454,56 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
     cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
               MAX_TOKENS_CAP)
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            if p.kind == "anthropic":
-                system, rest = _split(messages)
-                body: dict[str, Any] = {
-                    "model": model, "max_tokens": cap, "temperature": temperature, "stream": True,
-                    "messages": [{"role": m["role"], "content": m["content"]} for m in rest],
-                }
-                if system:
-                    body["system"] = system
-                async with client.stream("POST", p.base_url, headers={
-                    "x-api-key": p.key(), "anthropic-version": "2023-06-01",
-                    "content-type": "application/json",
-                }, json=body) as r:
-                    r.raise_for_status()
-                    async for line in r.aiter_lines():
-                        if not line.startswith("data:"):
-                            continue
-                        payload = line[5:].strip()
-                        if not payload or payload == "[DONE]":
-                            continue
-                        try:
-                            event = json.loads(payload)
-                        except ValueError:
-                            continue
-                        if event.get("type") == "content_block_delta":
-                            piece = (event.get("delta") or {}).get("text")
-                            if piece:
-                                yield piece
-                    return
-            if p.kind == "openai":
-                url = p.base_url.rstrip("/") + "/chat/completions"
-                async with client.stream("POST", url, headers={
-                    "authorization": f"Bearer {p.key()}", "content-type": "application/json",
-                }, json={"model": model, "messages": messages, "temperature": temperature,
-                         "max_tokens": cap, "stream": True}) as r:
-                    r.raise_for_status()
-                    async for line in r.aiter_lines():
-                        if not line.startswith("data:"):
-                            continue
-                        payload = line[5:].strip()
-                        if payload == "[DONE]":
-                            return
-                        try:
-                            event = json.loads(payload)
-                        except ValueError:
-                            continue
-                        piece = ((event.get("choices") or [{}])[0].get("delta") or {}).get("content")
+        client = _client()
+        if p.kind == "anthropic":
+            system, rest = _split(messages)
+            body: dict[str, Any] = {
+                "model": model, "max_tokens": cap, "temperature": temperature, "stream": True,
+                "messages": [{"role": m["role"], "content": m["content"]} for m in rest],
+            }
+            if system:
+                body["system"] = system
+            async with client.stream("POST", p.base_url, headers={
+                "x-api-key": p.key(), "anthropic-version": "2023-06-01",
+                "content-type": "application/json",
+            }, json=body, timeout=timeout) as r:
+                r.raise_for_status()
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if not payload or payload == "[DONE]":
+                        continue
+                    try:
+                        event = json.loads(payload)
+                    except ValueError:
+                        continue
+                    if event.get("type") == "content_block_delta":
+                        piece = (event.get("delta") or {}).get("text")
                         if piece:
                             yield piece
-                    return
+                return
+        if p.kind == "openai":
+            url = p.base_url.rstrip("/") + "/chat/completions"
+            async with client.stream("POST", url, headers={
+                "authorization": f"Bearer {p.key()}", "content-type": "application/json",
+            }, json={"model": model, "messages": messages, "temperature": temperature,
+                     "max_tokens": cap, "stream": True}, timeout=timeout) as r:
+                r.raise_for_status()
+                async for line in r.aiter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        return
+                    try:
+                        event = json.loads(payload)
+                    except ValueError:
+                        continue
+                    piece = ((event.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                    if piece:
+                        yield piece
+                return
     except Exception:
         pass
     reply = await chat(messages, temperature=temperature, max_tokens=cap, timeout=timeout)

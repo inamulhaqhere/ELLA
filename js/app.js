@@ -202,6 +202,12 @@
           body.closest('.msg').parentElement.scrollTop = body.closest('.msg').parentElement.scrollHeight;
         },
         onRoute: (r) => updateRouteChip(r),
+        onWeb: (pack) => {
+          log('web.search', `${pack.results.length} sources · ${pack.ms}ms`);
+          if (window.ELLA.desk && window.ELLA.desk.caption) {
+            window.ELLA.desk.caption('WEB · ' + pack.query.slice(0, 48));
+          }
+        },
         onError: (err) => {
           log('chat.err', String(err.message || err).slice(0, 120));
         },
@@ -785,6 +791,19 @@
     toast('BRAIN', `Local ${res.local} · cloud ${res.cloud}`, res.local === 'unreachable' && res.cloud !== 'reachable · key accepted' ? 'amber' : null);
   }
 
+  async function testWeb() {
+    const W = window.ELLA.web;
+    if (!W) { toast('WEB', 'js/web.js not loaded', 'amber'); return; }
+    if ($('brainStatus')) $('brainStatus').textContent = 'searching the web…';
+    const res = await W.brief('Ella AI assistant');
+    const line = res.ok
+      ? `${res.results.length} sources in ${res.ms}ms · ${res.results[0].source}`
+      : `unreachable — ${res.reason || 'no results'}`;
+    if ($('brainStatus')) $('brainStatus').textContent = 'web: ' + line;
+    toast('WEB', line, res.ok ? null : 'amber');
+    log('web.test', line);
+  }
+
   /* ── boot ────────────────────────────────────────────── */
   const BOOT_LINES = [
     ['core', 'kernel up · arm64'],
@@ -1159,6 +1178,7 @@
       if (v) v.speak('Hey. This is me. Tell me if you like it.');
     },
     'brain-test': () => testBrain(),
+    'web-test': () => testWeb(),
     kill: () => killSwitch(),
     undo: () => undoLast(),
 
@@ -1482,6 +1502,15 @@
     bindBrain('bCloudKey', 'cloudKey');
     bindBrain('bCloudModel', 'cloudModel');
     bindBrain('bTokens', 'threshold', 'num');
+
+    const webSel = $('bWeb');
+    if (webSel && window.ELLA.web) {
+      webSel.value = window.ELLA.web.settings().mode || 'auto';
+      webSel.addEventListener('change', () => {
+        window.ELLA.web.save({ mode: webSel.value });
+        log('web.cfg', 'internet → ' + webSel.value);
+      });
+    }
 
     // memory + guard bindings
     const memInput = $('memInput');

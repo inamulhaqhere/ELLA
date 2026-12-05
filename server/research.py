@@ -22,7 +22,7 @@ from urllib.parse import urljoin, urlparse
 
 import httpx
 
-from . import llm
+from . import llm, websearch
 from .models import (
     BarChart, BarDatum, BlocksPayload, MarkdownNote, MediaEmbed, MetricKpi,
     NotesRail, SourceRef, Block,
@@ -306,7 +306,13 @@ class ResearchManager:
             except Exception as exc:
                 notes.append(f"search provider unreachable ({type(exc).__name__})")
         else:
-            notes.append("no search provider configured (set ELLA_SEARX_URL) — reading direct URLs only")
+            # No SearX box configured: use the key-less fallback so research is
+            # never dead on arrival.
+            found = await websearch.search(query, MAX_SOURCES)
+            for item in found.get("results") or []:
+                results.append({"url": item["url"], "title": item.get("title", ""),
+                                "snippet": item.get("snippet", "")})
+            notes.extend(found.get("notes") or [])
         seen: set[str] = set()
         uniq = []
         for r in results:
