@@ -738,3 +738,13 @@ def test_one_reply_keeps_one_voice():
     assert "let voiceLock = ''" in src
     assert "[voiceLock, 'browser']" in src
     assert "if (!voiceLock) voiceLock = candidate" in src
+
+
+def test_hud_stops_speaking_when_you_talk():
+    """The classic panel has barge-in; the HUD talked over the user until a new
+    line arrived. Starting a phrase now cuts her off."""
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1] / "web" / "src" / "App.tsx").read_text()
+    assert "if (aud.transcript) stopSpeaking()" in src
+    assert "stopSpeaking" in src.split("} from \"./voice\"")[0]

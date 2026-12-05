@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useElla } from "./useElla";
-import { speak, useAudio } from "./voice";
+import { speak, stopSpeaking, useAudio } from "./voice";
 import { Orb } from "./components/Orb";
 import { TopBar } from "./components/TopBar";
 import { Telemetry } from "./components/Telemetry";
@@ -38,6 +38,12 @@ export default function App() {
       speak(state.speech, state.style);
     }
   }, [state.speech, state.style, speech]);
+
+  /* Barge-in: the moment a word of yours arrives, she stops mid-sentence. Talking
+     over someone is the one thing no person does. */
+  useEffect(() => {
+    if (aud.transcript) stopSpeaking();
+  }, [aud.transcript]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
