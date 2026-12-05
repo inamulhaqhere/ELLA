@@ -340,10 +340,12 @@
       toast('MIC', 'Speech recognition needs Chrome or Edge. Typing still works.', 'amber');
       return;
     }
-    const on = v.toggleListen({ wakeOnly: true });
+    /* The button is the person saying "I am talking to you", so it opens a real
+       conversation; the wake word keeps arming itself in the background. */
+    const on = v.toggleListen({ wakeOnly: false });
     if (on) {
       setPresenceUI('listening');
-      log('mic', 'wake word armed');
+      log('mic', 'listening');
     } else {
       setPresenceUI('idle');
       log('mic', 'off');
@@ -351,13 +353,18 @@
   }
 
   function onHeard(transcript) {
+    const v = V();
     const clean = String(transcript || '').trim();
     if (!clean) {
       setPresenceUI('attentive');
+      /* Heard the wake word with nothing after it: leave wake-only mode so the
+         next sentence reaches her instead of being filtered out. */
+      if (v && v.listenOn) v.listenOn(false);
       speak(app.muted ? '' : 'I\'m here.');
       log('mic', 'wake word');
       return;
     }
+    if (v && v.listenOn) v.listenOn(false);
     setPresenceUI('attentive');
     log('mic.heard', clean.slice(0, 70));
     setTab('talk');
@@ -1748,8 +1755,9 @@
     /* Wake word: needs one gesture for the mic, then it runs locally. */
     if (wake && v) {
       wake.onHit(() => {
-        if (v.isListening && v.isListening()) return;
-        toggleMic();
+        /* Wake word heard (the local keyword or the recogniser's): leave
+           wake-only mode so her next sentence is actually transcribed. */
+        if (v.listenOn) v.listenOn(false);
         log('wake', 'heard “ella”');
       });
       const arm = async () => {
