@@ -51,6 +51,7 @@ class Delivery:
     intensity: float | None = None  # 0..1, None keeps the preset's style
     breath: float = 0.0      # 0..1, lowers stability
     voice: str = ""          # explicit voice id; empty = provider env default
+    emotion: str = ""        # per-clause feeling; empty keeps the preset's
 
 
 @dataclass(frozen=True)
@@ -131,10 +132,18 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
     pace = clamp(float(d.pace or 1.0), 0.6, 1.4)
     breath = clamp(float(d.breath or 0.0), 0.0, 1.0)
     intensity = clamp(float(d.intensity), 0.0, 1.0) if d.intensity is not None else p.style
+    # A clause's own feeling leads the preset's list: a condolence inside a warm
+    # reply should come out sad, not warm, and the provider takes the first name
+    # it accepts (see minimax_emotion).
+    said = (d.emotion or "").strip().lower().replace("_", " ")
+    shift = EMOTION_MAP.get(said, {})
+    first = shift.get("minimax", said)
+    emotion = [first] + [e for e in p.emotion if e.lower() != first] if first else list(p.emotion)
     return replace(
         p,
-        stability=clamp(p.stability - breath * 0.12, 0.05, 0.95),
-        style=clamp(p.style * 0.6 + intensity * 0.4, 0.0, 1.0),
+        emotion=emotion[:6],
+        stability=clamp(p.stability - breath * 0.12 + float(shift.get("stability", 0.0)), 0.05, 0.95),
+        style=clamp(p.style * 0.6 + intensity * 0.4 + float(shift.get("style", 0.0)), 0.0, 1.0),
         speed=clamp(p.speed * pace, 0.5, 1.5),
         pitch=max(-12, min(12, p.pitch + round(float(d.pitch or 0.0)))),
         voice=(d.voice or "").strip() or p.voice,
@@ -345,6 +354,21 @@ MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
 WHISPER_MODELS = ("speech-2.6", "speech-2.8")
 INTERJECTION_MODELS = ("speech-2.8",)
 EMOTION_ALIASES = {"neutral": "calm", "warm": "happy", "sorrow": "sad", "serious": "calm"}
+
+# The assistant's own emotion names (js/voice.js calls them seductive, caring,
+# apologetic...) mean nothing to either vendor. Each one becomes a MiniMax emotion
+# plus a nudge to the take's stability (how much it varies) and style (how much it
+# pushes): closer to the microphone is lower stability, a warmer read is more style.
+EMOTION_MAP: dict[str, dict[str, Any]] = {
+    "seductive":  {"minimax": "whisper", "style": 0.15, "stability": -0.10},
+    "warm":       {"minimax": "happy",   "style": 0.05, "stability": 0.0},
+    "caring":     {"minimax": "calm",    "style": -0.05, "stability": 0.06},
+    "playful":    {"minimax": "happy",   "style": 0.12, "stability": -0.05},
+    "excited":    {"minimax": "happy",   "style": 0.15, "stability": -0.08},
+    "apologetic": {"minimax": "sad",     "style": -0.05, "stability": 0.05},
+    "urgent":     {"minimax": "calm",    "style": 0.08, "stability": -0.04},
+    "focused":    {"minimax": "calm",    "style": -0.10, "stability": 0.08},
+}
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.

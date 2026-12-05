@@ -177,8 +177,33 @@ function clauses(text: string): string[] {
   return out.slice(0, 12);
 }
 
+/* The assistant's own feeling names. js/voice.js uses the same vocabulary, so a
+   reply sounds the same in the classic panel and the HUD. */
+const EMOTION_WORDS: Record<string, string[]> = {
+  seductive: ["bed", "night", "miss", "close", "alone", "stay", "babe", "darling", "love", "hold"],
+  playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist"],
+  caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe"],
+  excited: ["great", "done", "shipped", "win", "yes", "finally", "amazing", "passed", "perfect"],
+  apologetic: ["apolog", "my fault", "mistake", "wrong", "failed"],
+  urgent: ["now", "urgent", "immediately", "broken", "down", "crash", "alert", "stop"],
+  focused: ["code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"],
+};
+
+/* Which clause is said with which feeling. Null means "leave the preset alone". */
+function detectEmotion(text: string): string | null {
+  const s = text.toLowerCase();
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
+    let score = 0;
+    for (const w of words) if (s.includes(w)) score += w.length > 5 ? 2 : 1;
+    if (score > bestScore) { bestScore = score; best = emo; }
+  }
+  return bestScore >= 2 ? best : null;
+}
+
 /* Per-clause delivery. Deterministic: the same line is read the same way twice. */
-type Delivery = { pace: number; pitch: number; intensity: number; breath: number };
+type Delivery = { pace: number; pitch: number; intensity: number; breath: number; emotion: string };
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
@@ -207,6 +232,7 @@ function contour(index: number, total: number, clause: string, character: Charac
     pitch: clamp((question ? 1.2 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
+    emotion: detectEmotion(clause) ?? "",
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a
      trailing thought, short after a comma. Clips butted together read as machine. */
@@ -260,6 +286,7 @@ async function fetchClause(clause: string, style: Character, delivery: Delivery,
       text: clause, style,
       pace: delivery.pace, pitch: delivery.pitch,
       intensity: delivery.intensity, breath: delivery.breath,
+      emotion: delivery.emotion,
       previous: previous.slice(0, 600), next: next.slice(0, 600),
     }),
   });

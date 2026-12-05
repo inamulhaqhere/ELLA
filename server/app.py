@@ -840,6 +840,7 @@ class TTSRequest(BaseModel):
     intensity: float | None = None
     breath: float = 0.0
     voice: str = ""
+    emotion: str = ""
     # The clauses on either side of this one. ElevenLabs conditions a take on
     # the text around it; without them every clause starts from silence and the
     # reply sounds stitched together from separate takes.
@@ -849,7 +850,8 @@ class TTSRequest(BaseModel):
 
 def _delivery(req: TTSRequest) -> tts.Delivery:
     return tts.Delivery(pace=req.pace, pitch=req.pitch,
-                        intensity=req.intensity, breath=req.breath, voice=req.voice)
+                        intensity=req.intensity, breath=req.breath, voice=req.voice,
+                        emotion=(req.emotion or "").strip().lower()[:24])
 
 
 def _context(req: TTSRequest) -> tts.Context | None:

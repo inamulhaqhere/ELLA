@@ -729,6 +729,7 @@
         intensity: shaped.intensity,
         breath: shaped.breath,
         voice: (cfg.voices && cfg.voices.server) || '',
+        emotion: shaped.emotion || '',
         previous: shaped.previous || '',
         next: shaped.next || '',
       });

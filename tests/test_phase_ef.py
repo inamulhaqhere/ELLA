@@ -541,3 +541,50 @@ def test_tts_context_is_bounded():
     ctx = _context(req)
     assert len(ctx.previous) == 600 and ctx.next == ""
     assert _context(TTSRequest(text="a")) is None
+
+
+def test_clause_emotion_becomes_the_provider_emotion():
+    """A clause that reads as seductive has to reach MiniMax as "whisper" and must
+    not change the preset for the rest of the reply."""
+    base = tts.preset("warm")
+    said = tts._apply(base, tts.Delivery(emotion="seductive"))
+    assert said.emotion[0] == "whisper"
+    assert said.style > base.style and said.stability < base.stability
+    assert tts.minimax_emotion(said, "speech-2.8-hd") == "whisper"
+
+
+def test_apologetic_clause_turns_sad_and_focused_stays_calm():
+    base = tts.preset("night")
+    assert tts.minimax_emotion(tts._apply(base, tts.Delivery(emotion="apologetic")), "speech-02-hd") == "sad"
+    assert tts.minimax_emotion(tts._apply(base, tts.Delivery(emotion="focused")), "speech-02-hd") == "calm"
+
+
+def test_clause_emotion_never_moves_a_preset_out_of_range():
+    base = tts.preset("warm")
+    for name in tts.EMOTION_MAP:
+        got = tts._apply(base, tts.Delivery(emotion=name, pace=9, pitch=99, intensity=9, breath=9))
+        assert 0.0 <= got.style <= 1.0 and 0.0 <= got.stability <= 1.0
+        assert 0.6 <= got.speed <= 1.4
+
+
+def test_tts_endpoint_forwards_emotion(monkeypatch):
+    import httpx
+    from server import app as appmod
+
+    seen = []
+
+    async def fake_synth(text, style, delivery=None, context=None):
+        seen.append(delivery)
+        return b"ID3audio", "elevenlabs"
+
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def main():
+        transport = httpx.ASGITransport(app=appmod.app)
+        async with appmod.app.router.lifespan_context(appmod.app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                return await c.post("/api/tts", json={"text": "a", "emotion": "Seductive"})
+
+    r = run(main())
+    assert r.status_code == 200, r.text
+    assert seen[-1].emotion == "seductive"
