@@ -305,14 +305,43 @@
     return clean;
   }
 
+  /* First token or nothing: a provider that has not started speaking in
+     FIRST_TOKEN_MS is treated as down, so the router moves on instead of
+     leaving the owner waiting on a silent connection. */
+  const FIRST_TOKEN_MS = 12000;
+
   async function streamOpenAI(url, key, model, messages, onToken, signal) {
-    const res = await fetch(`${cloudBase(url)}/chat/completions`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model, messages, stream: true, temperature: bset.get().temperature }),
-      signal,
-    });
+    const cfg = bset.get();
+    const ac = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    let firstAt = 0;
+    let watchdog = setTimeout(() => {
+      if (!firstAt && ac) { try { ac.abort(new Error('no first token')); } catch (e) { ac.abort(); } }
+    }, FIRST_TOKEN_MS);
+    if (signal && ac) {
+      if (signal.aborted) ac.abort();
+      else signal.addEventListener('abort', () => ac.abort(), { once: true });
+    }
+    let res;
+    try {
+      res = await fetch(`${cloudBase(url)}/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+        body: JSON.stringify({
+          model, messages, stream: true,
+          temperature: cfg.temperature,
+          // A spoken answer is short. Capping it ends the stream sooner, which is
+          // most of the wait on a cloud turn.
+          max_tokens: cfg.cloudMaxTokens || 700,
+        }),
+        signal: ac ? ac.signal : signal,
+      });
+    } catch (err) {
+      clearTimeout(watchdog);
+      if (!firstAt && /abort/i.test(String(err && err.name))) throw new Error('cloud silent for 12s (no first token)');
+      throw err;
+    }
     if (!res.ok) {
+      clearTimeout(watchdog);
       const detail = (await res.text()).slice(0, 180);
       throw new Error(`cloud ${res.status} ${detail}`);
     }
@@ -320,23 +349,31 @@
     const dec = new TextDecoder();
     let buf = '';
     let full = '';
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const line of lines) {
-        const s = line.trim();
-        if (!s.startsWith('data:')) continue;
-        const payload = s.slice(5).trim();
-        if (payload === '[DONE]') continue;
-        try {
-          const json = JSON.parse(payload);
-          const piece = json.choices?.[0]?.delta?.content || '';
-          if (piece) { full += piece; onToken(piece); }
-        } catch (e) { /* ignore */ }
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for (const line of lines) {
+          const s = line.trim();
+          if (!s.startsWith('data:')) continue;
+          const payload = s.slice(5).trim();
+          if (payload === '[DONE]') continue;
+          try {
+            const json = JSON.parse(payload);
+            const piece = json.choices?.[0]?.delta?.content || '';
+            if (piece) {
+              if (!firstAt) { firstAt = Date.now(); clearTimeout(watchdog); }
+              full += piece;
+              onToken(piece);
+            }
+          } catch (e) { /* ignore */ }
+        }
       }
+    } finally {
+      clearTimeout(watchdog);
     }
     return full;
   }
