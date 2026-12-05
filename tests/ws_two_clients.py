@@ -12,17 +12,55 @@ Proves, against the real server:
 
 Usage: python -m tests.ws_two_clients [--url ws://127.0.0.1:8000/ws]
 Exit code 0 on success.
+
+If nothing is listening on the default port the script starts the server itself
+(uvicorn, in a child process) and stops it again on the way out, so a plain
+`python -m pytest -q` is green on a fresh machine with no manual setup.
 """
 from __future__ import annotations
 
 import argparse
 import asyncio
 import json
+import os
+import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 import uuid
 
 import websockets
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BASE = "http://127.0.0.1:8000"
+
+
+def server_up(timeout: float = 1.0) -> bool:
+    try:
+        with urllib.request.urlopen(BASE + "/healthz", timeout=timeout) as r:
+            return r.status == 200
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def start_server() -> subprocess.Popen | None:
+    """Start the app only when nobody else is serving it. Returns the child to stop."""
+    if server_up():
+        return None
+    child = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", "8000"],
+        cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        if server_up():
+            return child
+        if child.poll() is not None:
+            raise RuntimeError("server exited before answering /healthz")
+        time.sleep(0.3)
+    child.terminate()
+    raise RuntimeError("server did not answer /healthz within 30s")
 
 
 class Client:
@@ -191,4 +229,13 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="ws://127.0.0.1:8000/ws")
     args = ap.parse_args()
-    sys.exit(asyncio.run(main(args.url)))
+    child = start_server()
+    try:
+        sys.exit(asyncio.run(main(args.url)))
+    finally:
+        if child is not None:
+            child.terminate()
+            try:
+                child.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                child.kill()
