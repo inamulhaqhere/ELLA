@@ -1,0 +1,488 @@
+"""ELLA HUD server: FastAPI + WebSocket state/telemetry, SQLite library.
+
+Run:  uvicorn server.app:app --host 0.0.0.0 --port 8000
+HUD:  http://127.0.0.1:8000/hud
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ValidationError
+
+from . import llm, persona, tools, tts
+from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
+from .models import BlocksPayload, ToolRequest
+from .protocol import (
+    C_CANCEL, C_HELLO, C_HISTORY_DELETE, C_HISTORY_LIST, C_HISTORY_OPEN, C_PING,
+    C_PONG, C_RESEARCH_CANCEL, C_RESEARCH_START, C_TELEMETRY, C_TOOL_EXECUTE,
+    C_TOOL_PREFLIGHT, C_USER_MESSAGE, C_VIEW, PROTOCOL_VERSION, S_BLOCKS, S_ERROR,
+    S_HISTORY, S_HISTORY_REPORT, S_NOTICE, S_READY, S_SPEECH, S_STATE,
+    S_TOOL_PREFLIGHT, S_TOOL_RESULT, ViewState,
+)
+from .research import ResearchManager
+from .store import Store
+
+ROOT = Path(__file__).resolve().parent.parent
+DB_PATH = os.environ.get("ELLA_DB", str(ROOT / "var" / "ella.db"))
+WEB_DIST = ROOT / "web" / "dist"
+
+store = Store(DB_PATH)
+research: ResearchManager | None = None
+VIEWS: dict[str, ViewState] = {}
+TELEMETRY: dict[str, dict[str, Any]] = {}
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global research
+    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    await store.open()
+
+    def publish(session: str, payload: dict[str, Any]) -> None:
+        pass
+
+    research = ResearchManager(store, publish)
+    yield
+    await store.close()
+
+
+app = FastAPI(title="ELLA HUD", version="1.0.0", lifespan=lifespan)
+
+
+# ── helpers ─────────────────────────────────────────────────
+async def emit_factory(conn: Conn):
+    session = conn.session
+
+    async def emit(event: dict[str, Any]) -> None:
+        kind = event.pop("type")
+        frame = await store.append_event(session, kind, event)
+        hub.publish(session, frame)
+
+    return emit
+
+
+def view_of(session: str) -> ViewState:
+    return VIEWS.setdefault(session, ViewState())
+
+
+async def publish_state(session: str) -> None:
+    v = view_of(session)
+    frame = await store.append_event(session, S_STATE, {"view": v.model_dump(), "telemetry": TELEMETRY.get(session, {})})
+    hub.publish(session, frame)
+
+
+async def handle_user_message(conn: Conn, text: str, emit) -> None:
+    session = conn.session
+    text = text.strip()[:2000]
+    if not text:
+        return
+    hits = await store.search_context(text, limit=3)
+    recent = await store.list_reports(session, limit=5)
+
+    recall = re.search(r"(pull up|recall|show me|open|what do you have|everything).*(on|about)\s+(.+)", text, re.I)
+    if recall:
+        topic = recall.group(3).strip(" ?.!")
+        await open_library(conn, topic)
+        await emit({"type": S_SPEECH, "text": f"Pulling up everything I have on {topic}, boss.", "style": persona.style_for()[0]})
+        return
+
+    system = persona.build_system_prompt({
+        "recent_reports": recent,
+        "library_hits": hits,
+        "user_name": os.environ.get("ELLA_USER_NAME", ""),
+        "locale": "the user's language",
+    })
+
+    if llm.configured():
+        raw = await llm.chat(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": text + "\n\nReply as JSON {\"spoken\": \"1-3 sentences\", "
+              "\"blocks\": [ ...HUD blocks, may be empty... ]}. Block types: markdown_note{title,body[]}, "
+              "metric_kpi{label,value,context}, bar_chart{title,bars[{label,value}]}, code_payload{title,code}, "
+              "notes_rail{notes[],sources[]}. Every block needs id and optional span."}],
+            temperature=0.65, json_mode=True,
+        )
+        parsed = llm.parse_json(raw)
+        spoken = persona.spoken_short(str(parsed.get("spoken", ""))) if parsed else persona.spoken_short(raw or "")
+        await emit({"type": S_SPEECH, "text": spoken, "style": persona.style_for()[0]})
+        if parsed and isinstance(parsed.get("blocks"), list) and parsed["blocks"]:
+            try:
+                payload = BlocksPayload(
+                    report_id="chat-" + uuid.uuid4().hex[:8], title=text[:60],
+                    blocks=parsed["blocks"], spoken=spoken,
+                )
+                await emit({"type": S_BLOCKS, **payload.model_dump()})
+            except ValidationError as exc:
+                await emit({"type": S_NOTICE, "level": "warn",
+                            "text": f"{len(parsed['blocks'])} model blocks failed validation and were dropped."})
+        return
+
+    # No model: answer honestly from what is actually stored.
+    if hits:
+        blocks = [
+            {
+                "id": f"hit-{i}", "type": "markdown_note", "span": 2, "tone": "cyan",
+                "title": h["topic"][:90],
+                "body": [(h.get("summary") or "saved earlier this session")[:240]],
+            }
+            for i, h in enumerate(hits)
+        ]
+        await emit({
+            "type": S_BLOCKS,
+            "report_id": hits[0]["id"],
+            "title": f"LIBRARY // {text[:40]}",
+            "spoken": "",
+            "blocks": BlocksPayload(report_id=hits[0]["id"], title=text[:60], blocks=blocks).model_dump()["blocks"],
+        })
+        await emit({"type": S_SPEECH, "style": persona.style_for()[0],
+                    "text": f"Found {len(hits)} saved report{'s' if len(hits) != 1 else ''}. On the board."})
+        return
+
+    await emit({
+        "type": S_NOTICE, "level": "warn",
+        "text": "No model endpoint is configured (ELLA_LLM_URL), so I cannot hold a conversation yet. "
+                "Ask me to research something or run an API call — those work.",
+    })
+    await emit({"type": S_SPEECH, "text": "My brain endpoint is not wired yet, boss. Research and tools still work.",
+                "style": persona.style_for()[0]})
+
+
+async def open_library(conn: Conn, query: str) -> None:
+    session = conn.session
+    hits = await store.list_reports(query=query, limit=20) if query else await store.list_reports(session, limit=20)
+    if not hits:
+        v = view_of(session)
+        v.mode = "idle"
+        frame = await store.append_event(session, S_NOTICE, {"level": "info", "text": f"Nothing saved on “{query}” yet."})
+        hub.publish(session, frame)
+        await publish_state(session)
+        return
+    latest = hits[0]
+    full = await store.load_report(latest["id"])
+    v = view_of(session)
+    v.mode = "workspace"
+    v.report_id = latest["id"]
+    v.notes_open = True
+    payload = BlocksPayload(
+        report_id=latest["id"], title=latest["topic"],
+        blocks=full["blocks"], spoken=full.get("spoken", ""),
+    ).model_dump()
+    frame = await store.append_event(session, S_BLOCKS, payload)
+    hub.publish(session, frame)
+    frame = await store.append_event(session, S_HISTORY, {"query": query, "items": [
+        {"id": h["id"], "topic": h["topic"], "updated_at": h["updated_at"], "status": h["status"]} for h in hits
+    ]})
+    hub.publish(session, frame)
+    await publish_state(session)
+
+
+async def handle_frame(conn: Conn, frame: dict[str, Any]) -> None:
+    session = conn.session
+    kind = frame.get("type")
+    payload = frame.get("payload") or {}
+    emit = await emit_factory(conn)
+
+    if kind == C_PING:
+        conn.push({"v": 1, "id": uuid.uuid4().hex, "seq": None, "ts": time.time(),
+                   "type": "pong", "session": session, "payload": {"t": time.time()}})
+        return
+    if kind == C_PONG:
+        conn.last_pong = time.time()
+        return
+    if kind == C_USER_MESSAGE:
+        await handle_user_message(conn, str(payload.get("text", "")), emit)
+        return
+    if kind == C_RESEARCH_START:
+        topic = str(payload.get("topic", "")).strip()[:300]
+        if not topic:
+            conn.push(await store.append_event(session, S_ERROR, {"code": "bad_topic", "message": "Empty topic"}))
+            return
+        assert research
+        if research.active.get(session):
+            research.cancel(session)
+        job = research.start(session, topic, emit, int(payload.get("version", 1)))
+        v = view_of(session)
+        v.mode = "workspace"
+        v.report_id = None
+        await publish_state(session)
+        frame = await store.append_event(session, "research.started", {"job": research.info(job)})
+        hub.publish(session, frame)
+        await emit({"type": S_SPEECH, "style": persona.style_for()[0],
+                    "text": f"On it — digging into {topic[:70]}."})
+        return
+    if kind == C_RESEARCH_CANCEL:
+        assert research
+        conn.push(await store.append_event(session, S_NOTICE,
+                                           {"level": "info", "text": "Research cancelled." if research.cancel(session) else "Nothing running."}))
+        return
+    if kind == C_TOOL_PREFLIGHT:
+        try:
+            req = ToolRequest(**payload)
+        except ValidationError as exc:
+            conn.push(await store.append_event(session, S_ERROR, {"code": "bad_request", "message": str(exc)[:300]}))
+            return
+        pre = await tools.preflight(req, store)
+        conn.push(await store.append_event(session, S_TOOL_PREFLIGHT, {
+            "request": {"method": req.method, "url": req.url}, "preflight": pre,
+            "curl": tools.curl_preview(req),
+        }))
+        return
+    if kind == C_TOOL_EXECUTE:
+        try:
+            req = ToolRequest(**payload)
+        except ValidationError as exc:
+            conn.push(await store.append_event(session, S_ERROR, {"code": "bad_request", "message": str(exc)[:300]}))
+            return
+        pre = await tools.preflight(req, store)
+        if pre["requires_confirmation"]:
+            conn.push(await store.append_event(session, S_TOOL_PREFLIGHT, {
+                "request": {"method": req.method, "url": req.url}, "preflight": pre,
+                "curl": tools.curl_preview(req), "needs_confirm": True,
+            }))
+            await emit({"type": S_SPEECH, "style": persona.style_for()[0],
+                        "text": "Hold on, boss — " + pre["warnings"][0]})
+            return
+        result = await tools.execute(req, store)
+        conn.push(await store.append_event(session, S_TOOL_RESULT, result.model_dump()))
+        block = {
+            "id": "tool-" + uuid.uuid4().hex[:6], "type": "code_payload", "span": 2,
+            "title": f"{req.method} {pre['host']} → {result.status or 'ERR'}",
+            "language": "json" if "json" in result.headers.get("content-type", "") else "text",
+            "code": result.body_preview or result.error,
+            "caption": f"{result.ms} ms · pre-flight: {'warnings' if pre['warnings'] else 'clean'}",
+        }
+        payload_blocks = BlocksPayload(
+            report_id="tool-" + uuid.uuid4().hex[:6], title=f"TOOL // {req.method}", spoken=result.spoken,
+            blocks=[block],
+        ).model_dump()
+        await emit({"type": S_BLOCKS, **payload_blocks})
+        await emit({"type": S_SPEECH, "style": persona.style_for()[0], "text": result.spoken})
+        return
+    if kind == C_VIEW:
+        v = view_of(session)
+        for k in ("mode", "notes_open", "camera", "camera_source", "screen", "muted"):
+            if k in payload:
+                setattr(v, k, payload[k])
+        await publish_state(session)
+        return
+    if kind == C_HISTORY_LIST:
+        items = await store.list_reports(query=str(payload.get("query", "")), limit=int(payload.get("limit", 50)))
+        conn.push(await store.append_event(session, S_HISTORY, {
+            "query": payload.get("query", ""),
+            "items": [{"id": h["id"], "topic": h["topic"], "updated_at": h["updated_at"],
+                       "status": h["status"], "kind": h["kind"]} for h in items],
+        }))
+        return
+    if kind == C_HISTORY_OPEN:
+        rep = await store.load_report(str(payload.get("id", "")))
+        if not rep:
+            conn.push(await store.append_event(session, S_ERROR, {"code": "not_found", "message": "No such report"}))
+            return
+        v = view_of(session)
+        v.mode = "workspace"
+        v.report_id = rep["id"]
+        v.notes_open = True
+        blocks = BlocksPayload(report_id=rep["id"], title=rep["topic"],
+                               blocks=rep["blocks"], spoken=rep.get("spoken", "")).model_dump()
+        conn.push(await store.append_event(session, S_BLOCKS, blocks))
+        await publish_state(session)
+        await emit({"type": S_SPEECH, "style": persona.style_for()[0], "text": f"{rep['topic']}, boss."})
+        return
+    if kind == C_HISTORY_DELETE:
+        ok = await store.delete_report(str(payload.get("id", "")))
+        conn.push(await store.append_event(session, S_NOTICE,
+                                           {"level": "info", "text": "Report discarded." if ok else "Already gone."}))
+        view = view_of(session)
+        if view.report_id == payload.get("id"):
+            view.mode = "idle"
+            view.report_id = None
+        await publish_state(session)
+        return
+    if kind == C_TELEMETRY:
+        TELEMETRY[session] = {"level_db": payload.get("level_db"), "peak_db": payload.get("peak_db"),
+                              "muted": payload.get("muted", False), "ts": time.time()}
+        return
+    if kind == C_CANCEL:
+        conn.push(await store.append_event(session, S_NOTICE, {"level": "info", "text": "Stopped."}))
+        return
+    conn.push(await store.append_event(session, S_ERROR, {"code": "unknown_type", "message": f"{kind}"}))
+
+
+@app.websocket("/ws")
+async def ws_endpoint(ws: WebSocket) -> None:
+    await ws.accept()
+    try:
+        first = await asyncio.wait_for(ws.receive_json(), timeout=10)
+    except (asyncio.TimeoutError, WebSocketDisconnect, json.JSONDecodeError, ValueError):
+        await ws.close(code=1008)
+        return
+    if first.get("v") != PROTOCOL_VERSION or first.get("type") != C_HELLO:
+        await ws.send_json({"v": 1, "type": "error", "session": "", "payload": {
+            "code": "bad_hello", "message": f"expected protocol v{PROTOCOL_VERSION} hello"}})
+        await ws.close(code=1008)
+        return
+    hp = first.get("payload") or {}
+    session = str(hp.get("session") or uuid.uuid4().hex)
+    last_seq = int(hp.get("last_seq") or 0)
+    conn = Conn(id=uuid.uuid4().hex[:8], ws=ws, session=session)
+    reason = await hub.register(conn)
+    if reason:
+        await ws.send_json({"v": 1, "type": S_ERROR, "session": session,
+                            "payload": {"code": "busy", "message": reason}})
+        await ws.close(code=1013)
+        return
+    await store.ensure_session(session)
+
+    async def sender() -> None:
+        while True:
+            frame = await conn.queue.get()
+            if conn.closed:
+                break
+            await ws.send_json(frame)
+            conn.sent += 1
+
+    async def heartbeat() -> None:
+        while not conn.closed:
+            await asyncio.sleep(HEARTBEAT_S)
+            if time.time() - conn.last_pong > CLIENT_TIMEOUT_S:
+                conn.closed = True
+                await ws.close(code=1001)
+                return
+            conn.push({"v": 1, "id": uuid.uuid4().hex, "seq": None, "ts": time.time(), "type": "ping",
+                       "session": session, "payload": {}})
+
+    send_task = asyncio.create_task(sender())
+    hb_task = asyncio.create_task(heartbeat())
+    try:
+        head = await store.head_seq(session)
+        missed = await store.events_after(session, last_seq, limit=1000) if last_seq else []
+        await ws.send_json({"v": 1, "id": uuid.uuid4().hex, "seq": None, "ts": time.time(),
+                            "type": S_READY, "session": session,
+                            "payload": {"head_seq": head, "replayed": len(missed),
+                                        "protocol": PROTOCOL_VERSION, "view": view_of(session).model_dump(),
+                                        "style": persona.style_for()[0], "name": persona.NAME,
+                                        "llm": llm.configured(),
+                                        "limits": {"queue": 256, "per_session": 4}}})
+        for f in missed:
+            conn.push(f)
+        await publish_state(session)
+
+        while True:
+            raw = await ws.receive_json()
+            try:
+                if raw.get("v") != PROTOCOL_VERSION:
+                    conn.push({"v": 1, "type": S_ERROR, "session": session,
+                               "payload": {"code": "version", "message": f"client v{raw.get('v')} != {PROTOCOL_VERSION}"}})
+                    continue
+                cid = str(raw.get("id") or "")
+                if cid and await store.seen_client_id(session, cid):
+                    continue  # duplicate delivery of the same client frame
+                await handle_frame(conn, raw)
+            except WebSocketDisconnect:
+                break
+            except Exception as exc:
+                conn.push(await store.append_event(session, S_ERROR,
+                                                   {"code": "handler", "message": f"{type(exc).__name__}: {exc}"[:300]}))
+            if conn.closed:
+                break
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        conn.closed = True
+        hub.unregister(conn)
+        send_task.cancel()
+        hb_task.cancel()
+        try:
+            await ws.close()
+        except Exception:
+            pass
+
+
+# ── REST ────────────────────────────────────────────────────
+@app.get("/healthz")
+async def healthz():
+    return {"ok": True, "protocol": PROTOCOL_VERSION, "llm": llm.configured(),
+            "search": bool(os.environ.get("ELLA_SEARX_URL")), **hub.stats()}
+
+
+@app.get("/api/stats")
+async def stats():
+    return hub.stats()
+
+
+@app.get("/api/reports")
+async def reports(q: str = "", limit: int = 50):
+    items = await store.list_reports(query=q, limit=limit)
+    return JSONResponse(items)
+
+
+@app.get("/api/reports/{report_id}")
+async def report(report_id: str):
+    rep = await store.load_report(report_id)
+    if not rep:
+        raise HTTPException(404, "no such report")
+    return JSONResponse(rep)
+
+
+@app.delete("/api/reports/{report_id}")
+async def delete_report(report_id: str):
+    return {"deleted": await store.delete_report(report_id)}
+
+
+class TTSRequest(BaseModel):
+    text: str
+    style: str = "night"
+
+
+@app.get("/api/tts/status")
+async def tts_status():
+    return tts.status() | tts.metrics()
+
+
+@app.post("/api/tts")
+async def tts_speak(req: TTSRequest):
+    try:
+        audio, provider = await tts.synthesize(req.text, req.style)
+    except LookupError:
+        raise HTTPException(503, "no voice provider configured")
+    except ValueError:
+        raise HTTPException(400, "nothing to say")
+    except Exception as exc:
+        raise HTTPException(502, f"voice providers failed: {exc}")
+    return Response(
+        content=audio,
+        media_type="audio/mpeg",
+        headers={"X-Ella-Provider": provider, "Cache-Control": "no-store"},
+    )
+
+
+@app.get("/web")
+async def web_alias():
+    """The HUD used to be reachable at /web; keep the old bookmark working."""
+    return RedirectResponse("/", status_code=307)
+
+
+if WEB_DIST.exists():
+    app.mount("/hud", StaticFiles(directory=str(WEB_DIST), html=True), name="hud")
+    if os.environ.get("ELLA_SERVE_DIST") == "1":
+        app.mount("/", StaticFiles(directory=str(WEB_DIST), html=True), name="spa")
+
+
+@app.get("/")
+async def root():
+    if WEB_DIST.exists():
+        return RedirectResponse("/hud/")
+    return JSONResponse({"ella": "hud", "build": "web/dist missing — run npm --prefix web run build"})

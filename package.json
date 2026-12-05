@@ -1,0 +1,11 @@
+{
+  "name": "ella",
+  "private": true,
+  "version": "2.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm --prefix web run build",
+    "start": "node scripts/dev.mjs --prod"
+  }
+}

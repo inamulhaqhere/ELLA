@@ -1,0 +1,7 @@
+node_modules/
+web/dist/
+.venv/
+var/
+__pycache__/
+*.pyc
+.mlai/browser/
