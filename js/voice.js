@@ -360,7 +360,7 @@
   /* source → level (per emotion) → master (fades) → compressor → analyser → out.
      The compressor is what stops a loud syllable from clipping and makes a
      laptop speaker sound produced instead of raw. */
-  let ctx = null, master = null, level = null, analyser = null, ampData = null;
+  let ctx = null, master = null, level = null, analyser = null, ampData = null, freqData = null;
   let ampRaf = 0;
   let sources = [];
   let speakToken = 0;
@@ -394,6 +394,7 @@
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.65;
       ampData = new Uint8Array(analyser.fftSize);
+      freqData = new Uint8Array(analyser.frequencyBinCount);
       level.connect(master);
       master.connect(comp);
       comp.connect(analyser);
@@ -460,6 +461,8 @@
     const tick = () => {
       if (!analyser) return;
       analyser.getByteTimeDomainData(ampData);
+      analyser.getByteFrequencyData(freqData);
+      api.bins = freqData;
       let sum = 0;
       for (let i = 0; i < ampData.length; i++) {
         const v = (ampData[i] - 128) / 128;
@@ -518,14 +521,27 @@
   }
 
   // simulated envelope for the browser voice, which exposes no analyser
+  // Browser TTS exposes no analyser, so the core would sit dead while she talks.
+  // A formant-shaped synthetic spectrum keeps the same visual contract.
+  let fakeBins = null;
+
   function fakeMeter(activeToken) {
     stopMeter();
     let t = 0;
+    if (!fakeBins) fakeBins = new Uint8Array(64);
     const tick = () => {
       if (activeToken !== speakToken) return;
       t += 0.16;
       const v = (Math.sin(t) * 0.5 + 0.5) * (0.35 + Math.random() * 0.45);
       api.amp = clamp(v, 0, 1);
+      for (let i = 0; i < fakeBins.length; i++) {
+        const f = i / fakeBins.length;
+        const env = Math.exp(-Math.pow((f - 0.16 - 0.07 * Math.sin(t * 0.7)) / 0.09, 2))
+          + 0.65 * Math.exp(-Math.pow((f - 0.42 - 0.10 * Math.sin(t * 0.43)) / 0.13, 2))
+          + 0.18 * Math.exp(-Math.pow((f - 0.72) / 0.20, 2));
+        fakeBins[i] = clamp(env * v * 210, 0, 255);
+      }
+      api.bins = fakeBins;
       if (ELLA.widgets) ELLA.widgets.setAmp(api.amp);
       drawVu();
       if (api.onAmp) api.onAmp(api.amp);

@@ -186,7 +186,7 @@
   function setPresence(next) {
     if (!PRESENCE.includes(next) || next === presence) return;
     presence = next;
-    if (window.ELLA.avatar) window.ELLA.avatar.setState(next);
+    if (window.ELLA.core) window.ELLA.core.setMode(next);
     if (api.onPresence) api.onPresence(next);
   }
 

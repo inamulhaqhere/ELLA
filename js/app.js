@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
   const V = () => window.ELLA.voice;
   const B = () => window.ELLA.brain;
-  const A = () => window.ELLA.avatar;
+  const A = () => window.ELLA.core;
   const W = () => window.ELLA.widgets;
   const BR = () => window.ELLA.bridge;
   const T = () => window.ELLA.tasks;
@@ -98,7 +98,7 @@
     if (text) text.textContent = PRESENCE_LABEL[state] || state.toUpperCase();
     if ($('coreState')) $('coreState').textContent = (state === 'listening' ? 'LISTENING' : state.toUpperCase());
     if ($('avatarState')) $('avatarState').textContent = (PRESENCE_LABEL[state] || state).toUpperCase();
-    if (A()) A().setState(state);
+    if (A()) A().setMode(state);
   }
 
   /* ── chat ────────────────────────────────────────────── */
@@ -928,10 +928,13 @@
       toast('EYES', 'Watching — she speaks only when the frame changes.', 'pink');
     },
     'face-mode': () => {
-      const p = window.ELLA.portrait;
-      if (!p || !p.ready()) { toast('FACE', 'The photo face is not loaded.', 'amber'); return; }
-      const on = p.toggle();
-      toast('FACE', on ? 'Photo face, lit and breathing.' : 'Vector face.', on ? 'pink' : null);
+      const p = window.ELLA.core;
+      if (!p) { toast('CORE', 'The core is not running.', 'amber'); return; }
+      const order = ['warm', 'focused', 'seductive', 'playful', 'urgent'];
+      const now = p.levels().emotion;
+      const next = order[(order.indexOf(now) + 1) % order.length] || 'warm';
+      p.setEmotion(next);
+      toast('CORE', `Palette: ${next}.`, 'pink');
     },
     'mem-deep': async () => {
       const r = await window.ELLA.recall.deepPass();
@@ -1252,21 +1255,6 @@
       });
     }
 
-    const photo = $('photoInput');
-    if (photo) {
-      photo.addEventListener('change', () => {
-        const file = photo.files && photo.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (window.ELLA.portrait) window.ELLA.portrait.enable(false);
-          A().setPhoto(reader.result);
-          toast('FACE', 'Your photo is on — breathing and lighting up when she talks.', 'pink');
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
     // voice lab bindings
     const bindField = (id, key, cast) => {
       const el = $(id);
@@ -1536,7 +1524,7 @@
   /* ── start ───────────────────────────────────────────── */
   function start() {
     if (W()) W().init();
-    if (A()) A().init(document.getElementById('avatar'));
+    if (A()) A().init(document.getElementById('ellaCore'));
     const initial = V() ? V().init() : null;
     if (B()) B().init();
     if (BR()) {
@@ -1564,9 +1552,7 @@
     wireVoice();
     wireBrain();
 
-    if (A() && A().restorePhoto) A().restorePhoto();
-    if (window.ELLA.portrait) window.ELLA.portrait.init();
-    if ($('avatarMeta')) $('avatarMeta').textContent = 'vector · 60fps';
+    if ($('avatarMeta')) $('avatarMeta').textContent = 'holo · voice-locked';
     if (window.ELLA.pair) window.ELLA.pair.init();
     renderSkills();
     renderMissions();

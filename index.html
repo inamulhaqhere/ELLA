@@ -96,11 +96,11 @@
 
         <article class="panel panel-avatar" id="avatarPanel">
           <header class="panel-h">
-            <span class="led"></span><h2>ELLA · FACE</h2>
-            <span class="meta" id="avatarMeta">vector · 60fps</span>
+            <span class="led"></span><h2>ELLA · CORE</h2>
+            <span class="meta" id="avatarMeta">holo · voice-locked</span>
           </header>
           <div class="avatar-body">
-            <canvas id="avatar" aria-label="Ella avatar"></canvas>
+            <canvas id="ellaCore" aria-label="Ella presence core, synced to her voice"></canvas>
             <div class="avatar-hud" aria-hidden="true">
               <span class="corner tl"></span><span class="corner tr"></span>
               <span class="corner bl"></span><span class="corner br"></span>
@@ -114,18 +114,13 @@
               <div class="avatar-acts">
                 <button class="btn btn-sm" data-act="mic" id="avatarMic">TALK</button>
                 <button class="btn btn-sm btn-ghost" data-act="drawer" data-tab="voice">VOICE LAB</button>
-                <button class="btn btn-sm btn-ghost" data-act="face-mode" title="Switch between the photo face and the vector face">PHOTO</button>
-                <label class="photo-drop" title="Use your own photo for the face">
-                  <input type="file" accept="image/*" id="photoInput" hidden>
-                  <span>UPLOAD</span>
-                </label>
               </div>
             </div>
           </div>
         </article>
 
         <article class="panel panel-core">
-          <header class="panel-h"><span class="led"></span><h2>ELLA CORE</h2><span class="meta" id="coreMeta">v4.2 · NOMINAL</span></header>
+          <header class="panel-h"><span class="led"></span><h2>ELLA · STATUS</h2><span class="meta" id="coreMeta">v4.2 · NOMINAL</span></header>
           <div class="core-body">
             <div class="core-ring">
               <canvas id="emblem"></canvas>
@@ -677,8 +672,7 @@
 <script src="js/telemetry.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/realtime.js"></script>
-<script src="js/avatar.js"></script>
-<script src="js/portrait.js"></script>
+<script src="js/core.js"></script>
 <script src="js/vision.js"></script>
 <script src="js/brain.js"></script>
 <script src="js/recall.js"></script>
