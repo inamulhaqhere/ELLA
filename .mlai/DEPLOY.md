@@ -1,54 +1,91 @@
 # ELLA — phases, cutover, rollback
 
-Single-page static app: `index.html` + `css/app.css` + `js/*.js`.
-No build step, no backend. Serve the folder with any static server (the preview serves it on :3000).
-`bridge/ella-bridge.js` is the only server: a zero-dependency Node agent you run yourself.
+Static app: `index.html` + `css/app.css` + `js/*.js`, no build step.
+`npm start` runs FastAPI, which serves that app at `/` and `/app` (plus `/js`, `/css`,
+`/icons`, `/assets`, `/sw.js`, `/manifest`), so app and `/api` share an origin. Under a
+plain static server `js/api.js` gets no `/healthz`, so the app runs offline (local brain +
+Node bridge). React HUD: `web/`, built by `npm run build`, served at `/hud/`.
 
-The HUD (React) lives in `web/` and is served by the FastAPI backend in `server/`.
-`npm run build` builds `web/dist`; `npm start` serves it with the WebSocket on :3000.
-The managed preview on :3000 is a plain static server and cannot host the WebSocket, so use `npm start`
-to exercise the HUD end to end.
+## Layers
 
-## Voice output (HUD)
+| Layer | Files | Owns |
+|---|---|---|
+| Static app | `index.html`, `js/*.js` | panel, desk, voice, hands |
+| API client | `js/api.js` | probe `/healthz`, chat + stream, `/api/state` KV, server TTS |
+| Chat loop | `server/chat.py` | one turn: persona, recall, facts, cache, spend, health |
+| State | `server/state.py` | `kv(ns,key,value,updated)`: desk layout, memory mirror, settings |
+| Ops | `server/ops.py` | recall, cache, ledger, health, rate limit, forecast, entities, decay, digest, secrets |
+| Scheduler | `server/scheduler.py` | cron, jobs + runs, triggers, reminders (`agents.run` only) |
+| Documents | `server/docs.py` | docx/xlsx/pptx, csv/html/md |
+| Push | `server/push.py` | P-256 VAPID, subscriptions, queue |
+| Client ops | `js/evolve.js` | TTS cache, barge-in, secret guard, offline queue, ops panel, PWA |
 
-- `server/tts.py` — provider chain ElevenLabs → MiniMax, keys only in env:
-  `ELLA_ELEVEN_KEY`, `ELLA_ELEVEN_VOICE`, `ELLA_MINIMAX_KEY`, `ELLA_MINIMAX_GROUP`, `ELLA_MINIMAX_VOICE`.
-- Presets `night / warm / studio / playful`; the persona's hour names (`dawn`, `day`, `evening`) alias onto them.
-- `POST /api/tts {text, style}` → mp3 bytes, `X-Ella-Provider` header; `503` when no key is set.
-  `GET /api/tts/status` lists configured providers.
-- `web/src/voice.ts` splits answers into clauses, gives each clause its own gain/rate (question rises,
-  last beat drops), runs a low shelf + 3:1 compressor, prefetches the next clause, and falls back to the
-  browser voice when `/api/tts` fails.
-- Character choice persists in `ella.voice.v1` (`{character, auto, lang, muted}`); `auto` follows the hour.
+## Routing (static app)
 
-## Phases (one in flight at a time; each ships only when it builds and its smoke run passes)
+- `js/brain.js`: `ELLA.api.probe()` → server up and `preferServer` (default) → `POST /api/chat/stream`;
+  the server builds persona and injects recall/facts. Any failure falls through to local → cloud.
+- `js/voice.js` has a `server` provider via `POST /api/tts`; chain stays
+  ElevenLabs → MiniMax → Cartesia → OpenAI → Local → browser.
+- `js/desk.js` mirrors layout to `desk/layout`, hydrates from it when localStorage is empty.
+  `js/brain.js` mirrors memory to `memory/brain` the same way.
+
+## Voice (HUD)
+
+- `server/tts.py` chain ElevenLabs → MiniMax; keys only in env `ELLA_ELEVEN_KEY`,
+  `ELLA_ELEVEN_VOICE`, `ELLA_MINIMAX_KEY`, `ELLA_MINIMAX_GROUP`, `ELLA_MINIMAX_VOICE`.
+- Presets `night / warm / studio / playful`; hour names `dawn / day / evening` alias onto them.
+- `POST /api/tts {text, style}` → mp3, `X-Ella-Provider`; `503` with no key. `GET /api/tts/status`.
+- `web/src/voice.ts`: clauses, per-clause gain/rate, compressor, prefetch, browser fallback.
+- `js/evolve.js` caches clauses in Cache API `ella-tts-v1`; barge-in via `ella.evolve.barge`.
+
+## API surface (`server/app.py`)
+
+- `/api/chat`, `/api/chat/stream` — `{text, history}` or HUD `{messages}`; persona + recall +
+  cache + ledger + health; SSE `{delta}` … `{provider, cached}`, `[DONE]`
+- `/api/persona`; `/api/state`, `/api/state/{ns}`, `/api/state/{ns}/{key}` GET/PUT/DELETE (200 KB cap)
+- `/api/ops/{digest,spend,health,entities,cache,recall,citations,secrets}`
+- `/api/docs/ingest`; `/api/jobs` (+ toggle, DELETE), `/api/remind`, `/api/triggers` (+ `/fire`)
+- `/api/push/{key,subscribe,pending,ack,notify}`; `/api/agents/chain`, `/api/agents/resume`
+
+## Bridge actions (`bridge/local.js`)
+
+`index`, `search_files`, `read_file`, `clip`, `windows`, `focus`, `keys`, `ocr`, `mcp`,
+`tokens`, `revoke`, `revoke_all`. `windows`/`focus`/`keys` are Windows-only; `ocr` needs `tesseract`.
+
+## Phases (one in flight; ships only when it builds and its smoke run passes)
 
 | Phase | Content | Done when |
 |---|---|---|
-| 0 Shell | HUD markup, CSS system, live canvases | tabs switch, no 404s, 390→1440 clean |
-| 1 Face + voice | avatar core, voice chain, emotions, streaming TTS | talk → answers out loud |
-| 2 Brain | local/cloud router, streaming, memory store | short ask answers locally, memory survives reload |
-| 3 Guardrails | capability scopes, audit, kill switch, undo | destructive action stops, audit shows both |
-| 4 Awareness | ambient loop, nudges, screen vision | real device values, nudge cap enforced |
-| 5 Everywhere | BroadcastChannel handoff, LAN pairing via the bridge | session continues in a second window / on the phone |
-| 6 Desk | floating glass cards, word captions, command pills, 25 systems | DESK tab renders 390→1280, no card overlap |
-| 7 HUD | FastAPI + WebSocket + SQLite library, React Bento HUD, spatial blocks | protocol test passes, HUD clean at 390/768/1440 |
+| 0 Shell | markup, CSS, canvases | tabs switch, no 404s, 390→1440 clean |
+| 1 Face + voice | avatar core, voice chain, emotions, streaming TTS | talk → answers aloud |
+| 2 Brain | local/cloud router, streaming, memory | short ask local, memory survives reload |
+| 3 Guardrails | scopes, audit, kill switch, undo | destructive action stops, audit shows both |
+| 4 Awareness | ambient loop, nudges, screen vision | real values, nudge cap enforced |
+| 5 Everywhere | BroadcastChannel handoff, LAN pairing | session continues on phone |
+| 6 Desk | glass cards, captions, pills, 25 systems | DESK clean 390→1280 |
+| 7 HUD | FastAPI + WS + SQLite, React Bento | protocol test passes, HUD clean 390/768/1440 |
+| 8 Ops | recall, cache, ledger, scheduler, push, docs | `/api/ops/*` answer, a job runs and reschedules |
+| 9 One app (A) | `/`, `/app`, `/api/chat`, `/api/state`, `js/api.js`, server voice, desk/memory mirror | served by server, `/healthz` 200, turn streams then replays `cached: true`, desk survives cache clear |
+
+Next: B security (token, CORS, scopes, pairing), C native tool calling + critic + budget,
+D real embeddings (sqlite-vec), E server STT + wake word + VAD, F signed installer + auto-update.
 
 ## Preserved behaviour
-Keyboard 1–4 / Space / S / Esc, localStorage keys (`ella.voice.v1`, `ella.memory.v1`, `ella.brain.v1`,
-`ella.audit.v1`, `ella.guard.v1`, `ella.session.v1`, `ella.bridge.v1`, `ella.desk.v1`, `ella.upgrades.v1`),
-and the fallback chain ElevenLabs → MiniMax → Cartesia → OpenAI → Local → browser in `js/voice.js`.
 
-## Cutover
-Every phase lands on `feat/ella-voice-and-hud` and is reviewed before merge; main stays servable.
-Settings changes are additive — unknown keys are ignored by `load()`.
+Keys 1–4 / Space / S / Esc; localStorage `ella.{voice,memory,brain,audit,guard,session,bridge,desk,upgrades}.v1`,
+`ella.evolve.*`, new `ella.api.v1` (`{base, token, preferServer}`). Settings are additive.
 
-## Rollback
-`git reset --hard 5bb4045` (HUD markup only) or revert the phase commit.
-Settings live in localStorage only, so a rollback never loses user data beyond that browser profile.
+## Cutover / rollback
+
+Lands on `feat/ella-voice-and-hud`, reviewed before merge; main stays servable.
+Rollback: revert the phase commit, or turn the server path off with
+`ELLA.api.config({preferServer:false})`. `kv` is `CREATE TABLE IF NOT EXISTS`, so an older
+server ignores it; localStorage remains the fallback copy.
 
 ## Verification used here
-`node --check` on every `js/*.js`, `bridge/*.js`, `sw.js`; `/tmp/ella45-check.js` (44 assertions).
-HUD: `web/node_modules/.bin/tsc --noEmit -p web/tsconfig.json`, `npm run build`,
-`python tests/ws_two_clients.py` (protocol, replay, session caps — prints ALL PASS), and a browser run of
-the built HUD on :3000 with `ELLA_SERVE_DIST=1` at 390/768/1440 (overflow, clipped text, overlaps, axe).
+
+`python -m pytest -q` (38 tests incl. phase A), `npm run build`, `node --check` on `js/*.js`
+and `sw.js`. `node --check bridge/*.js` fails on HEAD too (`"type": "module"` + CommonJS with a
+top-level `return`); copy to `.cjs` first. CI does this. Browser run on :3000 at 390/768/1440.
+Not verified: live provider/voice keys, push against a real service, Windows-only bridge actions.
+The chat loop was proved with a stubbed `providers.stream` (stream, then `cached: true` replay).
