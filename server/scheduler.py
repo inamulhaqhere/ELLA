@@ -299,10 +299,10 @@ def parse_when(text: str, now: float | None = None) -> float | None:
     hour = int(tm.group(1))
     minute = int(tm.group(2) or 0)
     ap = (tm.group(3) or "").lower() if tm.lastindex and tm.lastindex >= 3 else ""
-    if ap in ("pm",) and hour < 12:
+    if ap == "pm" and hour < 12:
         hour += 12
-    elif ap in ("am",) and hour == 12:
-        hour = 0
+    elif ap == "am":
+        hour %= 12          # 12am is 00:00; any other am hour is already 24-hour
     elif ap == "baje" and hour <= 7:
         hour += 12          # "4 baje" after noon is 16:00 in the Hinglish sense
     ts = today + day * 86400 + hour * 3600 + minute * 60

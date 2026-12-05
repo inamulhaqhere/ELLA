@@ -110,7 +110,7 @@ async def _bridge(action: str, args: dict[str, Any] | None = None) -> str:
             # Any auth-shaped refusal means the same thing to the model: pair first.
             body = r.text[:300]
             low = body.lower()
-            if "pair" in low or "token" in low or r.status_code in (401, 403):
+            if "pair" in low or "token" in low:
                 return f"bridge: not paired — pair the HUD with the bridge first. {body[:200]}"
             return f"bridge {r.status_code}: {body}"
         return json.dumps(r.json())[:MAX_OBSERVATION]
