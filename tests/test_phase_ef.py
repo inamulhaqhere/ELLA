@@ -130,7 +130,7 @@ def test_disk_cache_prunes_to_the_cap(tmp_path, monkeypatch):
 
 
 def test_stream_yields_one_line_per_clause(monkeypatch):
-    async def fake_synth(piece, style, delivery=None):
+    async def fake_synth(piece, style, delivery=None, context=None):
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
 
@@ -181,7 +181,7 @@ def test_cache_key_separates_two_deliveries_of_the_same_words():
 def test_stream_passes_delivery_to_each_clause(monkeypatch):
     seen = []
 
-    async def fake_synth(piece, style, delivery=None):
+    async def fake_synth(piece, style, delivery=None, context=None):
         seen.append(delivery)
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
@@ -193,6 +193,101 @@ def test_stream_passes_delivery_to_each_clause(monkeypatch):
             pass
     run(go())
     assert seen == [delivery, delivery]
+
+
+def test_stream_conditions_each_clause_on_its_neighbours(monkeypatch):
+    seen = []
+
+    async def fake_synth(piece, style, delivery=None, context=None):
+        seen.append(context)
+        return b"\xff\xfb" + piece.encode()[:8], "elevenlabs"
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def go():
+        async for _ in tts.synthesize_stream("Ek. Do. Teen.", "night"):
+            pass
+    run(go())
+    assert [c.previous for c in seen] == ["", "Ek.", "Do."]
+    assert [c.next for c in seen] == ["Do.", "Teen.", ""]
+
+
+class _Reply:
+    def __init__(self, body=b"ID3audio", data=None):
+        self.content = body
+        self._data = data or {}
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._data
+
+
+class _Client:
+    def __init__(self, body=b"ID3audio", data=None):
+        self.calls = []
+        self._reply = _Reply(body, data)
+
+    async def post(self, url, **kwargs):
+        self.calls.append((url, kwargs))
+        return self._reply
+
+
+def test_elevenlabs_stitches_clauses_and_never_sends_a_tag_to_v2(monkeypatch):
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", fake_key())
+    monkeypatch.delenv("ELLA_ELEVEN_MODEL", raising=False)
+    client = _Client()
+    ctx = tts.Context(previous="Pehla jumla.", next="Teesra jumla.")
+    run(tts._elevenlabs(client, "[softly] Dusra jumla.", tts.preset("night"), ctx))
+    body = client.calls[0][1]["json"]
+    assert body["text"] == "Dusra jumla."
+    assert body["previous_text"] == "Pehla jumla."
+    assert body["next_text"] == "Teesra jumla."
+
+
+def test_elevenlabs_v3_keeps_tags_and_skips_stitching(monkeypatch):
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", fake_key())
+    monkeypatch.setenv("ELLA_ELEVEN_MODEL", "eleven_v3")
+    client = _Client()
+    run(tts._elevenlabs(client, "[softly] hi", tts.preset("night"),
+                        tts.Context(previous="a", next="b")))
+    body = client.calls[0][1]["json"]
+    assert body["text"] == "[softly] hi"
+    assert "previous_text" not in body and "next_text" not in body
+
+
+def test_minimax_emotion_never_sends_neutral():
+    for name in tts.PRESETS:
+        got = tts.minimax_emotion(tts.preset(name), "speech-02-hd")
+        assert got in tts.MINIMAX_EMOTIONS
+        assert got != "neutral"
+
+
+def test_minimax_voice_modify_follows_the_breath(monkeypatch):
+    monkeypatch.setenv("ELLA_MINIMAX_KEY", fake_key())
+    monkeypatch.setenv("ELLA_MINIMAX_GROUP", "group")
+    monkeypatch.setenv("ELLA_MINIMAX_VOICE", "voice")
+    client = _Client(body=b"", data={"data": {"audio": "494433"}})
+    delivery = tts.Delivery(breath=1.0, intensity=0.2)
+    run(tts._minimax(client, "close to you", tts.preset("night", delivery)))
+    body = client.calls[0][1]["json"]
+    assert body["voice_modify"]["intensity"] > 0     # + is softer, closer
+    assert body["voice_modify"]["timbre"] < 0        # - is fuller
+    assert body["voice_setting"]["emotion"] in tts.MINIMAX_EMOTIONS
+
+
+def test_cache_key_separates_the_same_clause_in_two_places():
+    a = tts._cache_key("elevenlabs", "yes", "night", None, tts.Context(previous="one"))
+    b = tts._cache_key("elevenlabs", "yes", "night", None, tts.Context(previous="two"))
+    assert a != b
+    assert a == tts._cache_key("elevenlabs", "yes", "night", None, tts.Context(previous="one"))
+
+
+def test_a_tag_is_kept_only_for_the_models_that_read_it():
+    assert tts.for_model("[softly] hi", "eleven_multilingual_v2") == "hi"
+    assert tts.for_model("[softly] hi", "eleven_v4") == "[softly] hi"
+    assert tts.strip_tags("[warmly] hello [breathily] there") == "hello there"
+    assert tts.known_tags("[sighs] hi [warmly]") == ["sighs"]
 
 
 def test_api_request_becomes_a_delivery():

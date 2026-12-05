@@ -44,34 +44,45 @@
     playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06 },
   };
 
+  /* Bracketed tags are directions only for the models that read them (v3/v4).
+     An invented one — "[breathily]" — is read out loud as words, so the list
+     below is the documented set and everything else is filtered before send. */
+  const KNOWN_TAGS = new Set([
+    'laughs', 'whispers', 'sighs', 'exhales', 'gasps', 'clears throat', 'shouts',
+    'sarcastic', 'curious', 'excited', 'happy', 'sad', 'angry', 'crying',
+    'mischievously', 'softly', 'rushed', 'drawn out', 'thoughtful', 'surprised',
+    'chuckles', 'snorts',
+  ]);
+  const isKnownTag = (t) => KNOWN_TAGS.has(String(t || '').replace(/[\[\]]/g, '').trim().toLowerCase());
+
   /* Emotion vocabulary: one intent, four provider dialects. */
   const EMOTIONS = {
     warm: {
-      tags: ['[warmly]', '[softly]'],
+      tags: ['[softly]', '[chuckles]'],
       instructions: 'Warm, low and unhurried. Speak like someone who is glad you walked in — close, easy, a little smiling.',
       miniEmotion: 'happy', cartesia: ['positivity', 'calm'], eleven: { stability: 0.55, style: 0.18 },
       pace: 0.97, pitch: -0.03, breath: 0.4,
     },
     seductive: {
-      tags: ['[softly]', '[breathily]', '[intimately]'],
+      tags: ['[softly]', '[whispers]', '[sighs]'],
       instructions: 'Intimate and slow, close to the microphone. Breathy consonants, long vowels, small pauses that let the room breathe. Never theatrical — restrained is what makes it land.',
-      miniEmotion: 'happy', cartesia: ['positivity', 'calm', 'curiosity'], eleven: { stability: 0.34, style: 0.62 },
+      miniEmotion: 'whisper', cartesia: ['positivity', 'calm', 'curiosity'], eleven: { stability: 0.34, style: 0.62 },
       pace: 0.9, pitch: -0.08, breath: 0.72,
     },
     playful: {
-      tags: ['[playfully]', '[chuckles]'],
+      tags: ['[chuckles]', '[laughs]'],
       instructions: 'Light, quick, amused — a smile you can hear. Little upward lifts at the end of phrases.',
       miniEmotion: 'happy', cartesia: ['positivity', 'surprise'], eleven: { stability: 0.45, style: 0.5 },
       pace: 1.04, pitch: 0.06, breath: 0.3,
     },
     caring: {
-      tags: ['[softly]', '[gently]'],
+      tags: ['[softly]', '[sighs]'],
       instructions: 'Gentle and steady, the way you talk to someone tired. Slow the last two words of every sentence.',
       miniEmotion: 'happy', cartesia: ['positivity', 'calm'], eleven: { stability: 0.62, style: 0.2 },
       pace: 0.93, pitch: -0.04, breath: 0.55,
     },
     focused: {
-      tags: ['[clearly]'],
+      tags: [],
       instructions: 'Crisp, low, efficient. No filler, no lift at the end. Confident and level.',
       miniEmotion: 'neutral', cartesia: ['calm'], eleven: { stability: 0.7, style: 0.12 },
       pace: 1.02, pitch: -0.02, breath: 0.2,
@@ -89,7 +100,7 @@
       pace: 0.92, pitch: -0.07, breath: 0.5,
     },
     urgent: {
-      tags: ['[urgently]', '[clipped]'],
+      tags: ['[rushed]'],
       instructions: 'Fast, tight, front-loaded. Hit the important word first and keep the rest short.',
       miniEmotion: 'surprised', cartesia: ['surprise', 'anger'], eleven: { stability: 0.38, style: 0.5 },
       pace: 1.14, pitch: 0.04, breath: 0.15,
@@ -340,13 +351,12 @@
   }
 
   function providerText(shaped, provider, cfg) {
-    const tags = shaped.profile.tags || [];
-    const wantTags = (provider === 'elevenlabs' && /v3/i.test(model())) ||
-      (provider === 'minimax' && false);
-    if (!wantTags || !cfg.humanise) return shaped.text;
+    const tags = (shaped.profile.tags || []).filter(isKnownTag);
+    const wantTags = (provider === 'elevenlabs' && /v[34]/i.test(model()));
+    if (!wantTags || !cfg.humanise || !tags.length) return shaped.text;
 
     const tag = tags[Math.floor((wobble(shaped.text, 'tag') + 0.5) * tags.length)] || '';
-    const mid = shaped.text.length > 60 && wobble(shaped.text, 'breath') < -0.1 ? ' [breath]' : '';
+    const mid = shaped.text.length > 60 && wobble(shaped.text, 'breath') < -0.1 ? ' [exhales]' : '';
     return `${tag} ${shaped.text}${mid}`;
   }
 
@@ -729,8 +739,15 @@
     }
 
     if (provider === 'minimax') {
+      const miniModel = model() || 'speech-02-hd';
+      // Its enum has no "neutral" and only 2.6/2.8 can whisper: either one sent
+      // to an older model is ignored, and the line comes back flat.
+      const whisperOk = /^speech-2\.[68]/.test(miniModel);
+      const wanted = String(shaped.profile.miniEmotion || 'happy').toLowerCase();
+      const emotion = wanted === 'neutral' ? 'calm'
+        : (wanted === 'whisper' && !whisperOk ? 'calm' : wanted);
       const body = {
-        model: model() || 'speech-02-hd',
+        model: miniModel,
         text: providerText(shaped, provider, cfg),
         stream: false,
         voice_setting: {
@@ -738,10 +755,17 @@
           speed: clamp(shaped.pace, 0.5, 2),
           vol: 1,
           pitch: Math.round(shaped.pitch * 6),
-          emotion: shaped.profile.miniEmotion || 'happy',
+          emotion,
         },
         audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
       };
+      // voice_modify is the close-mic knob: +intensity softer, -timbre fuller.
+      const breath = Number(shaped.profile.breath || 0);
+      const intensity = shaped.profile.intensity == null ? 0.6 : Number(shaped.profile.intensity);
+      if (breath > 0.55 || emotion === 'whisper') {
+        const soft = clamp(0.55 * breath + 0.45 * (1 - intensity), 0, 1);
+        body.voice_modify = { intensity: Math.round(soft * 70), timbre: -Math.round(soft * 40) };
+      }
       const group = cfg.group || '';
       // MiniMax's current host is api.minimax.io; older keys still answer on
       // api.minimax.chat. A 401/403 is about the key, not the host, so only a

@@ -16,6 +16,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import struct
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -33,6 +34,7 @@ class Preset:
     volume: float
     emotion: list[str] = field(default_factory=list)
     voice: str = ""
+    softening: float = 0.0   # 0..1, how close and gentle this line is said
 
 
 @dataclass(frozen=True)
@@ -51,17 +53,61 @@ class Delivery:
     voice: str = ""          # explicit voice id; empty = provider env default
 
 
+@dataclass(frozen=True)
+class Context:
+    """The clauses on either side of this one.
+
+    ElevenLabs conditions a request on the text around it; without that every
+    clause starts from silence and a split answer sounds assembled from pieces.
+    """
+    previous: str = ""
+    next: str = ""
+
+
+# A bracketed tag is a direction for v3/v4 and four spoken syllables for every
+# older model, so it is kept only where it is understood.
+TAG_MODELS = ("eleven_v3", "eleven_v4")
+SUPPORTED_TAGS = frozenset({
+    "laughs", "laughs harder", "starts laughing", "wheezing", "whispers", "shouts",
+    "sighs", "exhales", "exhales sharply", "gasps", "clears throat", "snorts",
+    "sarcastic", "curious", "excited", "happy", "sad", "angry", "crying",
+    "mischievously", "softly", "rushed", "drawn out", "thoughtful", "surprised",
+    "chuckles", "pause", "short pause", "long pause",
+})
+_TAG = re.compile(r"\[([^\[\]]{1,40})\]")
+
+
+def strip_tags(text: str) -> str:
+    """Drop bracketed tags and the space they leave behind."""
+    out = _TAG.sub(" ", text or "")
+    return re.sub(r"\s{2,}", " ", out).strip()
+
+
+def known_tags(text: str) -> list[str]:
+    return [t.strip().lower() for t in _TAG.findall(text or "")
+            if t.strip().lower() in SUPPORTED_TAGS]
+
+
+def is_tag_model(model: str) -> bool:
+    return any((model or "").lower().startswith(m) for m in TAG_MODELS)
+
+
+def for_model(text: str, model: str) -> str:
+    """Keep audio tags only where the model reads them as direction."""
+    return text if is_tag_model(model) else strip_tags(text)
+
+
 # One character per preset. Numbers were chosen for a low, slow, close-mic feel:
 # lower stability lets the model breathe and vary, higher style pushes expression.
 PRESETS: dict[str, Preset] = {
     "night":   Preset(stability=0.32, similarity=0.82, style=0.62, speed=0.92, pitch=-2, volume=1.0,
-                      emotion=["happy", "neutral"]),
+                      emotion=["whisper", "calm"], softening=0.62),
     "warm":    Preset(stability=0.45, similarity=0.80, style=0.45, speed=0.97, pitch=0,   volume=1.0,
-                      emotion=["happy"]),
+                      emotion=["happy"], softening=0.35),
     "studio":  Preset(stability=0.60, similarity=0.85, style=0.25, speed=1.00, pitch=0,   volume=1.0,
-                      emotion=["neutral"]),
+                      emotion=["calm"], softening=0.10),
     "playful": Preset(stability=0.38, similarity=0.78, style=0.72, speed=1.06, pitch=2,   volume=1.0,
-                      emotion=["happy", "surprised"]),
+                      emotion=["happy", "surprised"], softening=0.22),
 }
 DEFAULT_PRESET = "night"
 
@@ -92,6 +138,7 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
         speed=clamp(p.speed * pace, 0.5, 1.5),
         pitch=max(-12, min(12, p.pitch + round(float(d.pitch or 0.0)))),
         voice=(d.voice or "").strip() or p.voice,
+        softening=clamp(p.softening * 0.5 + (breath * 0.7 + (1.0 - intensity) * 0.3) * 0.5, 0.0, 1.0),
     )
 
 
@@ -227,11 +274,16 @@ def disk_stats() -> dict[str, Any]:
             "mb": round(sum(f.stat().st_size for f in files) / 1e6, 2) if files else 0.0}
 
 
-def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None = None) -> str:
+def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None = None,
+               context: Context | None = None) -> str:
     """The same words said two ways are two recordings; a cache that ignored
     pace/pitch would replay a soft closing line at full intensity."""
     d = delivery or Delivery()
     shape = f"{d.pace:.3f}|{d.pitch:.3f}|{'x' if d.intensity is None else f'{d.intensity:.3f}'}|{d.breath:.3f}|{d.voice}"
+    # A stitched line carries the prosody of its neighbours, so it is a
+    # different recording from the same words said elsewhere.
+    if context and (context.previous or context.next):
+        shape += "|" + hashlib.sha256(f"{context.previous}\u0000{context.next}".encode()).hexdigest()[:12]
     return hashlib.sha256(f"{provider}|{style}|{shape}|{text}".encode()).hexdigest()
 
 
@@ -249,11 +301,13 @@ def _cache_put(key: str, value: tuple[bytes, str]) -> None:
 
 
 # ── providers ───────────────────────────────────────────────
-async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
+                     ctx: Context | None = None) -> bytes:
     voice = p.voice or os.environ.get("ELLA_ELEVEN_VOICE", "21m00Tcm4TlvDq8ikWAM")
+    model = os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2")
     body = {
-        "text": text,
-        "model_id": os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2"),
+        "text": for_model(text, model),
+        "model_id": model,
         "voice_settings": {
             "stability": p.stability,
             "similarity_boost": p.similarity,
@@ -261,7 +315,18 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
             "speed": clamp(p.speed, 0.7, 1.2),
             "use_speaker_boost": True,
         },
+        "apply_text_normalization": os.environ.get("ELLA_ELEVEN_NORMALIZE", "auto"),
     }
+    # Request stitching: the model keeps the pitch and pace of the line before it.
+    # v3/v4 reject the pair, so they are only sent to the older models.
+    if ctx and not is_tag_model(model):
+        if ctx.previous:
+            body["previous_text"] = for_model(ctx.previous, model)[-500:]
+        if ctx.next:
+            body["next_text"] = for_model(ctx.next, model)[:500]
+    language = os.environ.get("ELLA_ELEVEN_LANGUAGE", "")
+    if language:
+        body["language_code"] = language
     r = await client.post(
         f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
         params={"output_format": "mp3_44100_128"},
@@ -275,13 +340,39 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     return r.content
 
 
-async def _minimax(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
+                              "surprised", "calm", "fluent", "whisper"})
+WHISPER_MODELS = ("speech-2.6", "speech-2.8")
+EMOTION_ALIASES = {"neutral": "calm", "warm": "happy", "sorrow": "sad", "serious": "calm"}
+
+
+def minimax_emotion(p: Preset, model: str) -> str:
+    """Pick an emotion MiniMax actually accepts for this model.
+
+    Its enum has no "neutral": sending it is ignored at best and rejected at
+    worst, which is how a whole reply could come back flat.
+    """
+    whisper_ok = (model or "").startswith(WHISPER_MODELS)
+    for name in p.emotion or []:
+        key = EMOTION_ALIASES.get(name.strip().lower(), name.strip().lower())
+        if key == "whisper" and not whisper_ok:
+            continue
+        if key in MINIMAX_EMOTIONS:
+            return key
+    if whisper_ok and p.softening >= 0.7:
+        return "whisper"
+    return "calm"
+
+
+async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
+                   ctx: Context | None = None) -> bytes:
     group = os.environ.get("ELLA_MINIMAX_GROUP")
     if not group:
         raise RuntimeError("ELLA_MINIMAX_GROUP not set")
     voice = p.voice or os.environ.get("ELLA_MINIMAX_VOICE", "English_Graceful_Lady")
-    body = {
-        "model": os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd"),
+    model = os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd")
+    body: dict[str, Any] = {
+        "model": model,
         "text": text,
         "stream": False,
         "voice_setting": {
@@ -289,10 +380,18 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
             "speed": p.speed,
             "vol": p.volume,
             "pitch": p.pitch,
-            "emotion": p.emotion[0] if p.emotion else "neutral",
+            "emotion": minimax_emotion(p, model),
         },
         "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
     }
+    # voice_modify is the closest-mic knob: +intensity is softer, -timbre fuller.
+    # It is what turns a correct reading of a line into one said close to the ear.
+    if p.softening > 0.02:
+        soft = clamp(p.softening, 0.0, 1.0)
+        body["voice_modify"] = {
+            "intensity": int(round(soft * 70)),
+            "timbre": -int(round(soft * 40)),
+        }
     # MiniMax moved hosts: api.minimax.io is current, api.minimax.chat the older
     # one some keys still live on. Try the current host, fall back once.
     headers = {"Authorization": f"Bearer {os.environ['ELLA_MINIMAX_KEY']}", "Content-Type": "application/json"}
@@ -476,13 +575,17 @@ CHAIN = (
     ("playht", _playht), ("azure", _azure), ("custom", _custom),
 )
 _BY_NAME = dict(CHAIN)
+# The two backends with a channel for the neighbouring clause: stitching for
+# ElevenLabs, and MiniMax's own softness/breadth handling.
+_CTX_AWARE = ("elevenlabs", "minimax")
 
 
 async def synthesize(text: str, style: str = DEFAULT_PRESET,
-                     delivery: Delivery | None = None) -> tuple[bytes, str]:
+                     delivery: Delivery | None = None,
+                     context: Context | None = None) -> tuple[bytes, str]:
     """First provider that answers wins. Raises LookupError when none is configured."""
     text = (text or "").strip()[:1200]
-    if not text:
+    if not text or not strip_tags(text):
         raise ValueError("nothing to say")
     p = preset(style, delivery)
     tried: list[str] = []
@@ -493,7 +596,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
             if not _has(name):
                 continue
             configured = True
-            key = _cache_key(name, text, style, delivery)
+            key = _cache_key(name, text, style, delivery, context)
             hit = _cache_get(key)
             if hit:
                 return hit
@@ -502,7 +605,9 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
                 _cache_put(key, (on_disk[0], name))
                 return on_disk[0], name
             try:
-                audio = await fn(client, text, p)
+                spoken = text if name == "elevenlabs" else strip_tags(text)
+                audio = (await fn(client, spoken, p, context) if name in _CTX_AWARE
+                         else await fn(client, spoken, p))
             except Exception as exc:  # provider down, quota, bad key: next in chain
                 tried.append(f"{name}: {type(exc).__name__}")
                 continue
@@ -547,9 +652,14 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
     The first clause is spoken while the second is still synthesising, which is
     the difference between a voice that answers and a voice that waits.
     """
-    for piece in clauses(text)[:12]:
+    parts = clauses(text)[:12]
+    for index, piece in enumerate(parts):
+        # Each clause is conditioned on its neighbours so the answer keeps one
+        # breath from the first word to the last.
+        ctx = Context(previous=parts[index - 1] if index else "",
+                      next=parts[index + 1] if index + 1 < len(parts) else "")
         try:
-            audio, provider = await synthesize(piece, style, delivery)
+            audio, provider = await synthesize(piece, style, delivery, ctx)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
             return
