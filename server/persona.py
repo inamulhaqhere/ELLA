@@ -80,4 +80,8 @@ def spoken_short(text: str, limit: int = 320) -> str:
         i = cut.rfind(mark)
         if i > limit * 0.45:
             return cut[: i + 1].strip()
-    return cut.rstrip() + "…"
+    # No sentence end in reach: stop at a whole word, never on a syllable.
+    space = cut.rfind(" ")
+    if space > limit * 0.45:
+        cut = cut[:space]
+    return cut.rstrip(" ,;:") + "…"

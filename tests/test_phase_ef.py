@@ -759,3 +759,27 @@ def test_panel_elevenlabs_call_stitches_and_skips_v3():
     assert "body.previous_text = shaped.previous" in src
     assert "body.next_text = shaped.next" in src
     assert "/^eleven_(v3|v4)/" in src
+
+
+def test_spoken_text_never_stops_on_a_syllable():
+    """A voice that ends mid-word ("...and the repor…") sounds broken, not short."""
+    from server import persona
+
+    long = ("yeh ek lambi baat hai jo khatam hi nahi hoti aur chalte chale jati hai "
+            "bina kisi pause ke jab tak microphone band na ho jaye aur phir bhi") * 3
+    out = persona.spoken_short(long, limit=120)
+    assert out.endswith("…")
+    assert not out[:-1].endswith(" ")
+    head = out[:-1]
+    assert head == head.rstrip() and not head.endswith(",") and not head.endswith(";")
+    # the whole words before the ellipsis are intact words of the original
+    assert head.split()[-1] in long
+    assert len(out) <= 121
+
+
+def test_spoken_text_prefers_a_finished_sentence():
+    from server import persona
+
+    text = "Pehla jumla poora hai. Doosra jumla bhi poora hai lekin lamba hai zyada."
+    out = persona.spoken_short(text, limit=40)
+    assert out.endswith(".") and not out.endswith("…")
