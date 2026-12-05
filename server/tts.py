@@ -740,6 +740,28 @@ def clauses(text: str, limit: int = 220) -> list[str]:
     return out
 
 
+def clause_delivery(piece: str, index: int, total: int,
+                    base: Delivery | None = None) -> Delivery:
+    """How one clause of a reply is said, from its place in the reply.
+
+    The HUD shapes the same way client-side (contour() in web/src/voice.ts) so a
+    stream from this server and a stream from the browser sound alike: a question
+    lifts, the closing line settles and slows, a short line is said softer.
+    """
+    d = base or Delivery()
+    text = (piece or "").strip()
+    question = text.endswith("?")
+    last = index == max(0, total - 1)
+    trailing = text.endswith("…") or text.endswith("...")
+    short = len(text) < 26
+    pace = float(d.pace or 1.0) * (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
+    pitch = float(d.pitch or 0.0) + (1.2 if question else -0.8 if last else 0.0) + (0.4 if trailing else 0.0)
+    breath = float(d.breath or 0.0) * (1.12 if last else 1.0) + (0.15 if trailing else 0.0)
+    emotion = (d.emotion or "").strip() or infer_emotion(text)
+    return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),
+                   breath=clamp(breath, 0.0, 1.0), emotion=emotion)
+
+
 async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
                             delivery: Delivery | None = None):
     """Yield one mp3 per clause, as soon as it is ready.
@@ -754,7 +776,8 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         ctx = Context(previous=parts[index - 1] if index else "",
                       next=parts[index + 1] if index + 1 < len(parts) else "")
         try:
-            audio, provider = await synthesize(piece, style, delivery, ctx)
+            audio, provider = await synthesize(piece, style,
+                                               clause_delivery(piece, index, len(parts), delivery), ctx)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
             return

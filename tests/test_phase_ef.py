@@ -192,7 +192,10 @@ def test_stream_passes_delivery_to_each_clause(monkeypatch):
         async for _ in tts.synthesize_stream("Ek. Do.", "night", delivery):
             pass
     run(go())
-    assert seen == [delivery, delivery]
+    # the client's delivery reaches every clause, shaped by its place in the reply
+    assert [d.pace for d in seen] and all(isinstance(d, tts.Delivery) for d in seen)
+    assert seen[0].breath >= delivery.breath and seen[1].breath >= delivery.breath
+    assert seen[0].pace != seen[1].pace
 
 
 def test_stream_conditions_each_clause_on_its_neighbours(monkeypatch):
@@ -662,3 +665,46 @@ def test_preset_reads_a_clause_that_arrives_without_a_feeling():
     told = tts.preset("warm", tts.Delivery(emotion="apologetic"), "Yaar dil se, paas aao")
     assert told.emotion[0] == "sad"
     assert tts.preset("warm", tts.Delivery(emotion="apologetic"), "sad").emotion[0] == "sad"
+
+
+def test_stream_gives_each_clause_its_own_delivery(monkeypatch):
+    """The stream used to hand the same delivery to every clause, so a question
+    and the closing line were read in exactly the same metre."""
+    seen = []
+
+    async def fake_synth(text, style, delivery=None, context=None):
+        seen.append((text, delivery))
+        return b"ID3x", "elevenlabs"
+
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+    frames = run_collect(tts.synthesize_stream("Kya abhi turant aa rahe ho? Sorry yaar, meri ghalti thi.", "night"))
+    assert len(frames) == 2 and len(seen) == 2
+    (q_text, q), (a_text, a) = seen
+    assert q_text.endswith("?") and q.pitch > (a.pitch or 0)
+    assert a.pace < q.pace
+    assert q.emotion == "urgent" and a.emotion == "apologetic"
+
+
+def test_clause_delivery_matches_the_hud_rules():
+    base = tts.Delivery(pace=1, pitch=0, breath=0.4)
+    q = tts.clause_delivery("Kya tum sun rahi ho?", 0, 2, base)
+    last = tts.clause_delivery("Main theek hoon.", 1, 2, base)
+    mid = tts.clause_delivery("Aur tum kaise ho", 0, 3, base)
+    assert q.pitch > mid.pitch > last.pitch
+    assert last.pace < mid.pace and last.breath > mid.breath
+    assert 0.6 <= last.pace <= 1.4 and -6 <= q.pitch <= 6
+
+
+def test_clause_delivery_keeps_a_told_feeling():
+    told = tts.Delivery(emotion="playful")
+    got = tts.clause_delivery("Sorry yaar, meri ghalti thi", 0, 1, told)
+    assert got.emotion == "playful"
+    assert tts.clause_delivery("Sorry yaar, meri ghalti thi", 0, 1).emotion == "apologetic"
+
+
+def run_collect(agen):
+    """Collect every frame an async generator yields."""
+    async def go():
+        return [frame async for frame in agen]
+
+    return run(go())
