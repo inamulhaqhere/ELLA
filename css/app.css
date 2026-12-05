@@ -675,3 +675,51 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #041
 *{scrollbar-width:thin;scrollbar-color:rgba(120,180,215,.22) transparent}
 *::-webkit-scrollbar{width:7px;height:7px}
 *::-webkit-scrollbar-thumb{background:rgba(120,180,215,.22);border-radius:4px}
+
+/* ── hands + plans ─────────────────────────────────────── */
+.chip-bridge{cursor:pointer;letter-spacing:.12em;font-size:9px}
+.chip-bridge b{color:var(--dim)}
+.chip-bridge[data-state="linked"]{border-color:rgba(111,240,255,.55)}
+.chip-bridge[data-state="linked"] b{color:var(--cyan)}
+.chip-bridge[data-state="linking"]{border-color:rgba(255,196,107,.5)}
+.chip-bridge[data-state="linking"] b{color:var(--amber)}
+.chip-bridge[data-state="error"]{border-color:rgba(255,107,107,.5)}
+.chip-bridge[data-state="error"] b{color:#ff6b6b}
+
+.field-row{display:grid;grid-template-columns:1fr;gap:8px}
+.dview .field{margin-top:8px}
+.dview .field + .core-actions{margin-top:8px}
+.field code, .d-lead code{color:var(--cyan);font-size:10px}
+
+.bridge-out{
+  margin:10px 0 0;padding:9px 10px;border-radius:8px;max-height:220px;overflow:auto;
+  background:rgba(4,10,18,.72);border:1px solid rgba(111,240,255,.16);
+  color:rgba(207,233,255,.86);font:10px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;
+  white-space:pre-wrap;word-break:break-word;
+}
+.bridge-out.is-bad{border-color:rgba(255,107,107,.4);color:#ffb3b3}
+
+.plan-list{margin:10px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.plan-step{
+  display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border-radius:9px;
+  background:rgba(9,18,28,.6);border:1px solid rgba(120,180,215,.12);
+}
+.plan-step .plan-mark{
+  flex:0 0 18px;height:18px;display:grid;place-items:center;border-radius:50%;
+  font-size:9px;color:var(--dim);border:1px solid rgba(120,180,215,.28);
+}
+.plan-step .plan-body{display:flex;flex-direction:column;gap:3px;min-width:0}
+.plan-step .plan-body b{font:10.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--ink);word-break:break-word}
+.plan-step .plan-body em{font-style:normal;font-size:9.5px;color:var(--dim-2)}
+.plan-step .plan-res{font-size:9.5px;color:rgba(111,240,255,.7);word-break:break-word}
+.plan-step.is-running{border-color:rgba(255,196,107,.45)}
+.plan-step.is-done{border-color:rgba(111,240,255,.35)}
+.plan-step.is-done .plan-mark{border-color:rgba(111,240,255,.6);color:var(--cyan)}
+.plan-step.is-failed{border-color:rgba(255,107,107,.45)}
+.plan-step.is-failed .plan-mark{border-color:rgba(255,107,107,.6);color:#ff6b6b}
+.plan-step.is-skipped{opacity:.55}
+
+@media (max-width:720px){
+  .status .chip.chip-bridge{display:inline-flex}
+  .chip-bridge{font-size:8px;padding:4px 6px}
+}

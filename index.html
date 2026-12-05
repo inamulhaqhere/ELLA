@@ -8,6 +8,12 @@
 <meta name="theme-color" content="#05070c">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ELLA">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body class="is-booting">
@@ -41,6 +47,7 @@
     <button class="chip chip-live" data-act="mic" id="micChip" title="Talk to Ella (space)">
       <span class="pulse"></span><span id="micLabel">MIC</span>
     </button>
+    <button class="chip chip-bridge" id="bridgeChip" data-act="drawer" data-tab="hands" data-state="off" title="Laptop bridge — pair to give her hands">LINK <b>OFF</b></button>
     <span class="chip chip-clock" id="clock">00:00:00</span>
     <button class="chip chip-icon" data-act="drawer" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 13.7H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10.3 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -314,11 +321,14 @@
       <button class="dt" data-dtab="brain" role="tab">BRAIN</button>
       <button class="dt" data-dtab="memory" role="tab">MEMORY</button>
       <button class="dt" data-dtab="guard" role="tab">GUARDRAILS</button>
+      <button class="dt" data-dtab="hands" role="tab">HANDS</button>
+      <button class="dt" data-dtab="plan" role="tab">PLAN</button>
     </nav>
 
     <div class="drawer-body">
       <section class="dview is-active" data-dview="voice">
         <p class="d-lead">She speaks with a chain of providers. First one that answers wins; the browser voice is the floor so she is never mute.</p>
+        <p class="d-note" id="wakeEngineNote">wake engine: checking this browser…</p>
 
         <div class="prov-grid" id="provGrid">
           <button class="prov" data-provider="elevenlabs">
@@ -500,6 +510,54 @@
         <h3 class="d-sub">AUDIT · APPEND ONLY</h3>
         <ul class="audit" id="auditList"></ul>
       </section>
+
+      <section class="dview" data-dview="hands">
+        <p class="d-lead">The bridge is what lets her actually touch this machine: files, apps, shell, screenshots. Run it with <code>node bridge/ella-bridge.js --lan</code> on the laptop, then pair here with the 6-digit code it prints.</p>
+        <div class="field-row">
+          <label class="field"><span>BRIDGE ADDRESS</span>
+            <input type="url" id="bUrl" placeholder="http://127.0.0.1:7842" autocomplete="off">
+          </label>
+        </div>
+        <label class="field"><span>PAIRING CODE <em>6 digits, shown in the bridge terminal</em></span>
+          <input type="text" id="bCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+        </label>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="bridge-pair">PAIR</button>
+          <button class="btn btn-sm btn-ghost" data-act="bridge-ping">PING</button>
+          <button class="btn btn-sm btn-ghost" data-act="bridge-forget">FORGET</button>
+        </div>
+        <p class="d-note" id="bridgeStatus">not paired — she has no hands yet</p>
+
+        <h3 class="d-sub">TRY A HAND</h3>
+        <div class="mem-add">
+          <input type="text" id="bCmd" placeholder="ls ~/projects" aria-label="Command">
+          <button class="btn btn-sm" data-act="bridge-run">RUN</button>
+        </div>
+        <div class="mem-add">
+          <input type="text" id="bPath" placeholder="/home/you/notes.md" aria-label="Path">
+          <button class="btn btn-sm btn-ghost" data-act="bridge-read">READ</button>
+        </div>
+        <div class="core-actions">
+          <button class="btn btn-sm btn-ghost" data-act="bridge-shot">SCREENSHOT</button>
+          <button class="btn btn-sm btn-ghost" data-act="bridge-undo">UNDO LAST HANDS</button>
+        </div>
+        <pre class="bridge-out" id="bridgeOut" hidden></pre>
+        <p class="d-note">On a phone, use the laptop's LAN address (e.g. http://192.168.1.20:7842). An https page cannot call http://127.0.0.1 — open the HUD over http, or use a tunnel.</p>
+      </section>
+
+      <section class="dview" data-dview="plan">
+        <p class="d-lead">Give her an outcome, not a command. She writes the steps, you see each one, and every step still goes through the guardrails and the audit.</p>
+        <div class="mem-add">
+          <input type="text" id="planGoal" placeholder="tidy my downloads folder and tell me what moved" aria-label="Plan goal">
+          <button class="btn btn-sm" data-act="plan-make">MAKE PLAN</button>
+        </div>
+        <ol class="plan-list" id="planList"></ol>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="plan-run">RUN PLAN</button>
+          <button class="btn btn-sm btn-ghost" data-act="plan-clear">CLEAR</button>
+        </div>
+        <p class="d-note" id="planStatus">no plan yet</p>
+      </section>
     </div>
   </div>
 </aside>
@@ -518,6 +576,8 @@
 <script src="js/voice.js"></script>
 <script src="js/avatar.js"></script>
 <script src="js/brain.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/tasks.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

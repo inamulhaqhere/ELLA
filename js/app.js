@@ -7,6 +7,8 @@
   const B = () => window.ELLA.brain;
   const A = () => window.ELLA.avatar;
   const W = () => window.ELLA.widgets;
+  const BR = () => window.ELLA.bridge;
+  const T = () => window.ELLA.tasks;
 
   const app = {
     muted: false,
@@ -69,6 +71,8 @@
       renderMemory();
       renderAudit();
       renderBrainPanel();
+      renderBridge();
+      renderPlan();
     }
   }
 
@@ -837,6 +841,100 @@
     'brain-test': () => testBrain(),
     kill: () => killSwitch(),
     undo: () => undoLast(),
+
+    /* ── hands: the laptop bridge ─────────────────────── */
+    'bridge-pair': async () => {
+      const br = BR();
+      if (!br) return;
+      const url = $('bUrl') && $('bUrl').value.trim();
+      const code = $('bCode') && $('bCode').value.trim();
+      if (url) br.save({ url });
+      if (!/^\d{6}$/.test(code || '')) {
+        toast('HANDS', 'Six-digit pairing code chahiye — bridge terminal me print hota hai.', 'amber');
+        return;
+      }
+      setBridgeNote('pairing…');
+      const ok = await br.pair(code);
+      if (ok) {
+        const h = br.info() && br.info().host;
+        toast('HANDS', `Paired with ${h || 'the machine'}.`, 'pink');
+        speak('Hands on. I can see this machine now.');
+      } else {
+        toast('HANDS', br.error(), 'amber');
+      }
+      renderBridge();
+    },
+    'bridge-ping': async () => {
+      const br = BR();
+      if (!br) return;
+      await br.ping();
+      renderBridge();
+    },
+    'bridge-forget': () => {
+      const br = BR();
+      if (!br) return;
+      br.save({ token: '', hostname: '' });
+      renderBridge();
+      toast('HANDS', 'Token forgotten — her hands are off.', 'amber');
+    },
+    'bridge-run': async () => {
+      const cmd = $('bCmd') && $('bCmd').value.trim();
+      if (!cmd) return;
+      const res = await BR().act('shell', { command: cmd });
+      showBridgeOut(res.ok ? (res.result.out || res.result.err || '(no output)') : res.error, res.ok);
+      renderAudit();
+      renderBridge();
+    },
+    'bridge-read': async () => {
+      const p = $('bPath') && $('bPath').value.trim();
+      if (!p) return;
+      const res = await BR().act('read', { path: p });
+      showBridgeOut(res.ok ? (res.result.text || '(empty file)') : res.error, res.ok);
+      renderAudit();
+      renderBridge();
+    },
+    'bridge-shot': async () => {
+      const res = await BR().act('screenshot', {});
+      showBridgeOut(res.ok ? `saved ${res.result.path} (${Math.round(res.result.bytes / 1024)} KB)` : res.error, res.ok);
+      renderAudit();
+      renderBridge();
+    },
+    'bridge-undo': async () => {
+      const res = await BR().undo();
+      showBridgeOut(res.ok ? `restored ${res.result.path}` : res.error, res.ok);
+      renderAudit();
+      renderBridge();
+    },
+
+    /* ── plans ────────────────────────────────────────── */
+    'plan-make': async () => {
+      const goal = $('planGoal') && $('planGoal').value.trim();
+      if (!goal) { toast('PLAN', 'Likho pehle kya karna hai.', 'amber'); return; }
+      setPlanNote('thinking about the steps…');
+      const res = await T().make(goal);
+      if (!res.ok) { setPlanNote(res.error); toast('PLAN', res.error, 'amber'); return; }
+      renderPlan();
+      setPlanNote(`${res.plan.steps.length} steps · planned by ${res.plan.source === 'model' ? 'the model' : 'rules'} · nothing has run yet`);
+      speak(`I have ${res.plan.steps.length} steps. Say run when you want them done.`);
+    },
+    'plan-run': async () => {
+      if (!T() || !T().plan()) { toast('PLAN', 'No plan yet — make one first.', 'amber'); return; }
+      if (!BR() || !BR().linked()) { toast('HANDS', 'Pair the bridge first — a plan needs hands.', 'amber'); return; }
+      setPlanNote('running…');
+      setPresenceUI('thinking');
+      const res = await T().run({
+        confirm: (step) => window.confirm(`Run this step?\n\n${T().preview(step)}\n\n${step.why || ''}`),
+      });
+      setPresenceUI('idle');
+      renderPlan();
+      setPlanNote(res.ok ? res.report : `${res.report || ''}${res.error ? ` · ${res.error}` : ''}`);
+      renderAudit();
+    },
+    'plan-clear': () => {
+      if (T()) T().clear();
+      renderPlan();
+      setPlanNote('no plan yet');
+    },
     'mem-add': () => {
       const input = $('memInput');
       const text = input && input.value;
@@ -1109,6 +1207,23 @@
       log('voice.barge', 'she stopped mid-word');
     };
     v.onMicState = (on, note) => setMicUI(on, note);
+    v.onEngine = (engine, meta) => {
+      const chip = $('micChip');
+      if (chip) {
+        chip.dataset.engine = engine;
+        chip.title = engine === 'local'
+          ? `wake word runs on this device${meta && meta.downloadable ? ' (language pack downloads on first use)' : ''}`
+          : engine === 'cloud' ? 'wake word uses the browser speech cloud' : 'speech recognition unavailable — type instead';
+      }
+      if ($('wakeEngineNote')) {
+        $('wakeEngineNote').textContent = engine === 'local'
+          ? `wake engine: on-device${meta && meta.downloadable ? ' (pack downloads once)' : ''} — audio stays on this machine`
+          : engine === 'cloud'
+            ? 'wake engine: browser cloud — this browser has no on-device pack'
+            : 'wake engine: unavailable in this browser';
+      }
+      if (meta && meta.fellBack) toast('MIC', 'On-device pack missing — wake word moved to the browser cloud.', 'amber');
+    };
     v.onAmp = () => {};
   }
 
@@ -1147,17 +1262,94 @@
     if ($('pinnedNote')) $('pinnedNote').textContent = pinned ? `kept ${timeAgo(pinned.at)}` : 'say “remember this…”';
   }
 
+  /* ── hands + plans UI ────────────────────────────────── */
+  const BRIDGE_LABEL = { off: 'OFF', linking: 'LINKING', linked: 'ON', error: 'ERROR' };
+
+  function setBridgeNote(text) {
+    if ($('bridgeStatus')) $('bridgeStatus').textContent = text;
+  }
+
+  function showBridgeOut(text, ok) {
+    const out = $('bridgeOut');
+    if (!out) return;
+    out.hidden = false;
+    out.textContent = String(text || '').slice(0, 4000);
+    out.classList.toggle('is-bad', !ok);
+  }
+
+  function renderBridge() {
+    const br = BR();
+    const chip = $('bridgeChip');
+    if (!br) return;
+    const s = br.state();
+    const linked = s === 'linked';
+    if (chip) {
+      chip.dataset.state = s;
+      chip.innerHTML = `LINK <b>${BRIDGE_LABEL[s] || s.toUpperCase()}</b>`;
+      chip.title = linked ? `paired with ${(br.info() && br.info().host) || 'this machine'}` : (br.error() || 'pair the laptop bridge');
+    }
+    if ($('bUrl') && document.activeElement !== $('bUrl')) $('bUrl').value = br.settings().url || '';
+    if (linked) {
+      const info = br.info() || {};
+      const caps = info.capabilities || {};
+      const on = ['read', 'write', 'shell', 'open'].filter((k) => caps[k] !== false);
+      setBridgeNote(`${info.host || 'paired'} · ${on.join(' / ')} · root ${info.root || '—'}`);
+    } else if (s === 'linking') {
+      setBridgeNote('talking to the bridge…');
+    } else {
+      setBridgeNote(br.error() ? `not linked — ${br.error()}` : 'not paired — she has no hands yet');
+    }
+  }
+
+  function setPlanNote(text) {
+    if ($('planStatus')) $('planStatus').textContent = text;
+  }
+
+  function renderPlan() {
+    const list = $('planList');
+    const t = T();
+    if (!list || !t) return;
+    const plan = t.plan();
+    list.innerHTML = '';
+    if (!plan) return;
+    plan.steps.forEach((step) => {
+      const li = document.createElement('li');
+      li.className = `plan-step is-${step.status || 'pending'}`;
+      const why = step.why ? `<em>${esc(step.why)}</em>` : '';
+      const res = step.result ? `<span class="plan-res">${esc(step.result)}</span>` : '';
+      li.innerHTML = `<span class="plan-mark">${step.status === 'done' ? '✓' : step.status === 'failed' ? '×' : step.status === 'skipped' ? '–' : step.id}</span>
+        <span class="plan-body"><b>${esc(t.preview(step))}</b>${why}${res}</span>`;
+      list.appendChild(li);
+    });
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    const host = location.hostname;
+    if (location.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\]|.*\.local)$/.test(host)) return;
+    navigator.serviceWorker.register('sw.js').catch(() => { /* offline shell is optional */ });
+  }
+
   /* ── start ───────────────────────────────────────────── */
   function start() {
     if (W()) W().init();
     if (A()) A().init(document.getElementById('avatar'));
     const initial = V() ? V().init() : null;
     if (B()) B().init();
+    if (BR()) {
+      BR().onState = () => renderBridge();
+      BR().onSettings = (s) => { if ($('bUrl') && !s.token) $('bUrl').value = s.url || ''; };
+      BR().init();
+    }
+    if (T()) T().onUpdate = () => renderPlan();
+    registerServiceWorker();
 
     renderVoiceLab();
     renderMemory();
     renderAudit();
     renderGuard();
+    renderBridge();
+    renderPlan();
     renderBrainPanel();
     updateVoiceChips();
     updateEmotionChip();
