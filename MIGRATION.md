@@ -42,6 +42,8 @@ browser profile and a release is a file swap.
 | `a8d6db5` | Vowel-driven mouth width, `progress()` from the engine, barge-in needs 2+ words | `git reset --hard 84d7937` |
 | `4d857f3` | Clause pitch contour, synthesised inhale, bilabial timing fix | `git reset --hard a8d6db5` |
 | `9a32d19` | Per-clause loudness ramp (`clauseGain`, `setClauseLevel`) | `git reset --hard 478fd6b` |
+| `ee8c989` | Portrait face, speech-to-speech, pairing, vision, recall, skills, missions, telemetry, Tauri tray | `git reset --hard 2cc6af3` |
+| `5d20d37` | Hidden-tab wake clock, punctuation-driven pauses, `intensityArc` energy curve, hash-based `wobble` instead of `Math.random`, cache key per clause | `git reset --hard 2cc6af3` |
 
 Whole-app rollback: `git reset --hard 5bb4045`.
 
@@ -84,6 +86,7 @@ node /tmp/ella-gain-check.js                       # per-emotion level, all 8 em
 node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cases
 node /tmp/ella-pitch-check.js                      # clause pitch contour, 8 cases
 node /tmp/ella-clause-gain-check.js                # per-clause loudness curve, 7 cases
+node /tmp/ella-prosody-check.js                    # pauses, energy arc, deterministic wobble, cache key
 ```
 
 UI smoke: open `http://127.0.0.1:3000` at 390px and 1280px, switch tabs, open the voice
