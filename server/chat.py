@@ -1,0 +1,179 @@
+"""The server-side chat loop: persona, recall, facts, cache, spend, health.
+
+One turn goes through the same ops layer the rest of the server uses, so the
+static UI gets what the HUD gets: cached answers cost nothing, recalled context
+is injected, every reply is written to the spend ledger and the health board.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, AsyncIterator
+
+from . import ops, persona, providers
+
+MAX_HISTORY = 12
+MAX_TEXT = 8000
+
+
+class ChatError(Exception):
+    """A turn that cannot run. `status` is the HTTP code the route should send."""
+
+    def __init__(self, status: int, message: str, **extra: Any) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+        self.extra = extra
+
+
+def clean_history(history: list[dict[str, str]] | None) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for m in (history or [])[-MAX_HISTORY:]:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role"))
+        if role == "system":
+            continue
+        role = "assistant" if role in ("assistant", "ella", "model") else "user"
+        content = str(m.get("content") or m.get("text") or "").strip()[:MAX_TEXT]
+        if content:
+            out.append({"role": role, "content": content})
+    return out
+
+
+async def recall(db, text: str, limit: int = 5) -> dict[str, Any]:
+    """What ELLA should already know for this turn: library chunks and live facts."""
+    hits: list[dict[str, Any]] = []
+    try:
+        hits = await ops.hybrid(db, text, limit)
+    except Exception:
+        hits = []
+    facts: list[dict[str, Any]] = []
+    try:
+        facts = await ops.facts_top(db, 6)
+    except Exception:
+        facts = []
+    return {"hits": hits, "facts": facts}
+
+
+def build_messages(text: str, history: list[dict[str, str]], ctx: dict[str, Any]) -> list[dict[str, str]]:
+    hits = [{"topic": (h.get("text") or "")[:120]} for h in ctx.get("hits") or []]
+    system = persona.build_system_prompt({"library_hits": hits})
+    facts = [f["text"] for f in ctx.get("facts") or [] if f.get("text")]
+    if facts:
+        system += "\n\nWhat you remember about them, in your own words:\n" + "\n".join(
+            f"- {f[:300]}" for f in facts
+        )
+    msgs = [{"role": "system", "content": system}]
+    msgs.extend(history)
+    msgs.append({"role": "user", "content": text})
+    return msgs
+
+
+async def answer(
+    db,
+    text: str,
+    history: list[dict[str, str]] | None = None,
+    *,
+    provider: str | None = None,
+    temperature: float = 0.6,
+    use_cache: bool = True,
+    use_recall: bool = True,
+) -> dict[str, Any]:
+    text = (text or "").strip()
+    if not text:
+        raise ChatError(400, "nothing to say")
+    text = text[:MAX_TEXT]
+    if not ops.rate_ok(provider or "chat"):
+        raise ChatError(429, "slow down a moment", retry_after=ops.rate_wait(provider or "chat"))
+
+    key = ops.cache_key(text, provider or "", "")
+    if use_cache:
+        hit = await ops.cache_get(db, key)
+        if hit:
+            return {
+                "text": hit["answer"], "provider": hit.get("provider") or "cache",
+                "model": "", "cached": True, "usd": 0.0, "ms": 0, "recall": [],
+            }
+
+    ctx = await recall(db, text) if use_recall else {"hits": [], "facts": []}
+    msgs = build_messages(ops.redact_secrets(text), clean_history(history), ctx)
+    reply = await providers.chat(msgs, temperature=temperature, only=provider)
+    if reply is None:
+        raise ChatError(503, "no brain provider configured")
+    if not reply.text:
+        await ops.health_note(db, provider or "chain", False, 0, "; ".join(reply.attempts)[:300])
+        raise ChatError(502, "every provider failed", attempts=reply.attempts)
+
+    await ops.health_note(db, reply.provider, True, reply.ms)
+    await ops.spend_add(db, reply.provider, reply.model, reply.usd)
+    await ops.cache_put(db, key, text, reply.text, provider=reply.provider, usd=reply.usd)
+    try:
+        await ops.entities_scan(db, text)
+    except Exception:
+        pass
+
+    return {
+        **reply.as_dict(),
+        "cached": False,
+        "recall": [{"text": h.get("text", "")[:160], "score": h.get("score", 0)} for h in ctx["hits"]],
+        "facts": len(ctx["facts"]),
+    }
+
+
+async def stream_answer(
+    db,
+    text: str,
+    history: list[dict[str, str]] | None = None,
+    *,
+    temperature: float = 0.6,
+    use_cache: bool = True,
+    use_recall: bool = True,
+) -> AsyncIterator[dict[str, Any]]:
+    """Yield events: {delta}, then {done, cached, provider, usd}. Errors become {error}."""
+    text = (text or "").strip()
+    if not text:
+        yield {"error": "nothing to say"}
+        return
+    text = text[:MAX_TEXT]
+    if not ops.rate_ok("chat"):
+        yield {"error": "slow down a moment", "retry_after": ops.rate_wait("chat")}
+        return
+
+    key = ops.cache_key(text, "", "")
+    if use_cache:
+        hit = await ops.cache_get(db, key)
+        if hit:
+            yield {"delta": hit["answer"]}
+            yield {"done": True, "cached": True, "provider": hit.get("provider") or "cache", "usd": 0.0}
+            return
+
+    if not providers.configured():
+        yield {"error": "no brain provider configured"}
+        return
+
+    ctx = await recall(db, text) if use_recall else {"hits": [], "facts": []}
+    msgs = build_messages(ops.redact_secrets(text), clean_history(history), ctx)
+    t0 = time.time()
+    parts: list[str] = []
+    try:
+        async for piece in providers.stream(msgs, temperature=temperature):
+            parts.append(piece)
+            yield {"delta": piece}
+    except Exception as exc:
+        yield {"error": str(exc)[:200]}
+        return
+
+    full = "".join(parts).strip()
+    if not full:
+        yield {"error": "empty reply"}
+        return
+    provider = (providers.chain() or [None])[0]
+    name = provider.id if provider else "chain"
+    await ops.health_note(db, name, True, int((time.time() - t0) * 1000))
+    await ops.cache_put(db, key, text, full, provider=name)
+    try:
+        await ops.entities_scan(db, text)
+    except Exception:
+        pass
+    yield {"done": True, "cached": False, "provider": name, "recall": len(ctx["hits"])}

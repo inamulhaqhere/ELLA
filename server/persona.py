@@ -56,7 +56,9 @@ def build_system_prompt(context: dict[str, Any] | None = None) -> str:
     if context.get("library_hits") is not None:
         hits = context["library_hits"]
         if hits:
-            parts.append("Library matches for this turn: " + "; ".join(h["topic"] for h in hits[:5]))
+            parts.append("Library matches for this turn: " + "; ".join(
+                str(h.get("topic") or h.get("text") or "")[:120] for h in hits[:5]
+            ))
     if context.get("user_name"):
         parts.append(f"The user's name is {context['user_name']}.")
     if context.get("locale"):

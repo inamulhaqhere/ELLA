@@ -49,6 +49,28 @@
       return raw && Array.isArray(raw.order) ? raw : null;
     } catch (e) { return null; }
   }
+  let pushTimer = null;
+  function pushLayout(layout) {
+    const A = window.ELLA && ELLA.api;
+    if (!A || !A.online) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(() => { A.kvPut('desk', 'layout', layout).catch(() => {}); }, 800);
+  }
+
+  /* A phone with a cleared cache should still open the desk you arranged on the PC. */
+  async function hydrateLayout() {
+    if (loadLayout()) return;
+    const A = window.ELLA && ELLA.api;
+    if (!A) return;
+    try {
+      if (!(await A.probe())) return;
+      const remote = await A.kvAll('desk');
+      if (remote && remote.layout && Array.isArray(remote.layout.order)) {
+        localStorage.setItem(KEY, JSON.stringify(remote.layout));
+      }
+    } catch (e) { /* first run, no desk on the server yet */ }
+  }
+
   function saveLayout() {
     const layout = { order: [], pos: {} };
     document.querySelectorAll('#deskStage .dcard').forEach((el) => {
@@ -62,6 +84,7 @@
       };
     });
     try { localStorage.setItem(KEY, JSON.stringify(layout)); } catch (e) { /* private mode */ }
+    pushLayout(layout);
   }
 
   function hhmm(d) {
@@ -709,7 +732,9 @@
     window.__ellaBoot = performance.now();
     const up = window.ELLA && ELLA.upgrades;
     if (up && up.isOn) pillOn('silent', up.isOn('dnd'));
-    if (document.querySelector('.deskview.is-active')) buildDesk();
+    hydrateLayout().finally(() => {
+      if (document.querySelector('.deskview.is-active')) buildDesk();
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);

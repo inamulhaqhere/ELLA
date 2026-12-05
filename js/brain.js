@@ -46,15 +46,35 @@
       };
       list.unshift(entry);
       store.set(K.mem, list.slice(0, 400));
+      mem.mirror();
       if (api.onMemory) api.onMemory();
       return entry;
     },
     remove(id) {
       const list = mem.all().filter((m) => m.id !== id);
       store.set(K.mem, list);
+      mem.mirror();
       if (api.onMemory) api.onMemory();
     },
-    clear() { store.set(K.mem, []); if (api.onMemory) api.onMemory(); },
+    clear() { store.set(K.mem, []); mem.mirror(); if (api.onMemory) api.onMemory(); },
+    /* The facts you teach her live on the server too, so the phone and the PC
+       remember the same person after a cache clear. */
+    mirror() {
+      const A = window.ELLA && window.ELLA.api;
+      if (A && A.online) A.kvPut('memory', 'brain', mem.all()).catch(() => {});
+    },
+    async hydrate() {
+      const A = window.ELLA && window.ELLA.api;
+      if (!A) return;
+      try {
+        if (!(await A.probe())) return;
+        const remote = await A.kvAll('memory');
+        if (Array.isArray(remote && remote.brain) && remote.brain.length && !mem.all().length) {
+          store.set(K.mem, remote.brain.slice(0, 400));
+          if (api.onMemory) api.onMemory();
+        }
+      } catch (e) { /* fresh install */ }
+    },
     pinned() { return mem.all().find((m) => m.pinned) || mem.all()[0] || null; },
     search(query, limit) {
       const q = tokenise(query);
@@ -170,6 +190,7 @@
     cloudModel: '',
     threshold: 40,
     temperature: 0.7,
+    preferServer: true,
   };
   const bset = {
     get() { return { ...brainDefaults, ...store.get(K.brain, {}) }; },
@@ -500,6 +521,7 @@
 
     init() {
       initChannel();
+      mem.hydrate();
       startAmbient();
       if (!guard.get().killed) setPresence('idle');
       return api;
@@ -539,6 +561,51 @@
           if (h.onDone) h.onDone({ text: reply, route: 'local', provider: 'intent' });
           return { text: reply, route: 'local', provider: 'intent' };
         }
+      }
+
+      // the Python brain first when its server is up: persona, recall, cache,
+      // spend and provider fallback all live there
+      const A = window.ELLA && window.ELLA.api;
+      if (A && cfg.preferServer !== false && (await A.probe())) {
+        const controller = new AbortController();
+        abortCurrent = controller;
+        const s0 = performance.now();
+        try {
+          let chars = 0;
+          const out = await A.streamChat(text, {
+            history,
+            signal: controller.signal,
+            onDelta: (piece, all) => {
+              chars = (all || '').length;
+              if (h.onToken) h.onToken(piece, all);
+            },
+          });
+          if (out && out.text) {
+            setPresence('idle');
+            audit.log('chat', `server:${out.provider || 'chain'} · ${String(text).slice(0, 60)}`);
+            const T = window.ELLA && window.ELLA.telemetry;
+            if (T) {
+              T.record({
+                kind: 'llm',
+                provider: 'server:' + (out.provider || 'chain'),
+                model: out.model || '',
+                ms: Math.round(performance.now() - s0),
+                tokensIn: T.estimateTokens(text),
+                tokensOut: T.estimateTokens(out.text),
+                ok: true,
+              });
+            }
+            if (h.onDone) h.onDone({ text: out.text, route: 'server', provider: out.provider || 'chain' });
+            if (abortCurrent === controller) abortCurrent = null;
+            return { text: out.text, route: 'server', provider: out.provider || 'chain', chars };
+          }
+        } catch (err) {
+          // server said no (no key, network) — the local router below still answers
+          if (window.ELLA && window.ELLA.telemetry) {
+            window.ELLA.telemetry.record({ kind: 'llm', provider: 'server', ok: false, error: String(err.message || err).slice(0, 120) });
+          }
+        }
+        if (abortCurrent === controller) abortCurrent = null;
       }
 
       const tryLocal = chosen === 'local' && cfg.localUrl && cfg.localModel;

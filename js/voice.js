@@ -106,6 +106,7 @@
   };
 
   const DEFAULTS_BY_PROVIDER = {
+    server: { voiceId: '', model: '' },
     elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_flash_v2_5' },
     minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
     cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
@@ -115,7 +116,7 @@
   };
 
   const LABELS = {
-    elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
+    server: 'Server voice', elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
     openai: 'OpenAI TTS', local: 'Local TTS', browser: 'Browser speech',
   };
 
@@ -687,6 +688,13 @@
   async function fetchAudioRaw(provider, text, shaped, cfg) {
     const key = (cfg.keys && cfg.keys[provider]) || '';
     const proxy = settings.proxy;
+
+    if (provider === 'server') {
+      const A = window.ELLA && window.ELLA.api;
+      if (!A) throw new Error('server voice: api client missing');
+      const out = await A.tts(shaped.text, cfg.emotion || 'night');
+      return toBuffer(await out.blob.arrayBuffer());
+    }
 
     if (provider === 'elevenlabs') {
       const settingsBody = {
@@ -1403,6 +1411,7 @@ registerProcessor('ella-tick', Tick);`;
     providerReady(p) {
       const prov = p || settings.provider;
       if (prov === 'browser') return true;
+      if (prov === 'server') return !!(window.ELLA && window.ELLA.api && window.ELLA.api.online);
       if (prov === 'local') return !!settings.localTts;
       if (settings.proxy) return true;
       if (prov === 'minimax') return !!(settings.keys.minimax && settings.group);

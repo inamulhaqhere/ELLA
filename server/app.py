@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, connectors, llm, persona, providers, tools, tts
+from . import agents, chat, connectors, llm, persona, providers, state, tools, tts
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -54,10 +54,11 @@ async def lifespan(app: FastAPI):
         pass
 
     research = ResearchManager(store, publish)
-    from . import ops, push, scheduler
+    from . import ops, push, scheduler, state
     await ops.init(store.db)
     await scheduler.init(store.db)
     await push.init(store.db)
+    await state.init(store.db)
 
     async def _job_runner(spec: dict[str, Any]):
         """A due job goes through the same helper runner the HUD uses."""
@@ -578,23 +579,49 @@ async def agent_traces(limit: int = 20):
     return {"traces": await store.list_traces(limit)}
 
 
-class StreamRequest(BaseModel):
-    messages: list[dict[str, str]]
+class ChatRequest(BaseModel):
+    text: str = ""
+    messages: list[dict[str, Any]] = []
+    history: list[dict[str, Any]] = []
+    provider: str | None = None
     temperature: float = 0.6
+    use_cache: bool = True
+    use_recall: bool = True
+
+
+def _split_request(req: ChatRequest) -> tuple[str, list[dict[str, Any]]]:
+    """Accept both shapes: one prompt, or the HUD's full message list."""
+    if req.text.strip():
+        return req.text, req.history
+    history = [m for m in req.messages if isinstance(m, dict)]
+    speakable = [m for m in history if str(m.get("role")) != "system"]
+    if not speakable:
+        raise HTTPException(400, "no message")
+    last = speakable[-1]
+    return str(last.get("content") or last.get("text") or ""), speakable[:-1]
 
 
 @app.post("/api/chat/stream")
-async def chat_stream(req: StreamRequest):
-    """Server-sent events, one token per `data:` line. Keys stay on the server."""
+async def chat_stream(req: ChatRequest):
+    """Server-sent events, one token per `data:` line. Keys stay on the server.
+
+    Goes through the same loop as /api/chat: persona, recall, cache, spend.
+    """
     if not providers.configured():
         raise HTTPException(503, "no brain provider configured")
-    msgs = [{"role": str(m.get("role", "user")), "content": str(m.get("content", ""))[:8000]}
-            for m in req.messages[-20:]]
+    text, history = _split_request(req)
 
     async def events():
         try:
-            async for piece in providers.stream(msgs, temperature=req.temperature):
-                yield "data: " + json.dumps({"delta": piece}) + "\n\n"
+            async for event in chat.stream_answer(
+                store.db, text, history,
+                temperature=req.temperature,
+                use_cache=req.use_cache, use_recall=req.use_recall,
+            ):
+                if "done" in event:
+                    yield "data: " + json.dumps({k: v for k, v in event.items() if k != "done"}) + "\n\n"
+                else:
+                    yield "data: " + json.dumps(event) + "\n\n"
         except Exception as exc:
             yield "data: " + json.dumps({"error": str(exc)[:200]}) + "\n\n"
         yield "data: [DONE]\n\n"
@@ -865,6 +892,109 @@ async def web_alias():
     return RedirectResponse("/", status_code=307)
 
 
+# ── the chat loop (persona, recall, cache, spend, health) ─────────────────
+
+@app.post("/api/chat")
+async def chat_turn(req: ChatRequest):
+    text, history = _split_request(req)
+    try:
+        return await chat.answer(
+            store.db, text, history,
+            provider=req.provider, temperature=req.temperature,
+            use_cache=req.use_cache, use_recall=req.use_recall,
+        )
+    except chat.ChatError as exc:
+        headers = {}
+        if exc.extra.get("retry_after"):
+            headers["Retry-After"] = str(exc.extra["retry_after"])
+        raise HTTPException(exc.status, {"error": exc.message, **exc.extra}, headers=headers)
+
+
+@app.get("/api/persona")
+async def persona_card():
+    prompt = persona.build_system_prompt({})
+    return {"name": persona.NAME if hasattr(persona, "NAME") else "ELLA",
+            "prompt": prompt, "style": persona.style_for()[0], "styles": list(persona.STYLES)}
+
+
+# ── server-side state: desk layout, settings, memory mirror ───────────────
+
+class StatePut(BaseModel):
+    value: Any
+
+
+@app.get("/api/state")
+async def state_namespaces():
+    return {"namespaces": await state.namespaces(store.db)}
+
+
+@app.get("/api/state/{ns}")
+async def state_all(ns: str):
+    try:
+        return {"ns": ns, "keys": await state.all(store.db, ns)}
+    except state.StateError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/state/{ns}/{key}")
+async def state_get(ns: str, key: str):
+    try:
+        value = await state.get(store.db, ns, key)
+    except state.StateError as exc:
+        raise HTTPException(400, str(exc))
+    if value is None:
+        raise HTTPException(404, "no such key")
+    return {"ns": ns, "key": key, "value": value}
+
+
+@app.put("/api/state/{ns}/{key}")
+async def state_put(ns: str, key: str, req: StatePut):
+    try:
+        return await state.put(store.db, ns, key, req.value)
+    except state.StateError as exc:
+        raise HTTPException(413 if "too large" in str(exc) else 400, str(exc))
+
+
+@app.delete("/api/state/{ns}/{key}")
+async def state_drop(ns: str, key: str):
+    try:
+        return {"deleted": await state.drop(store.db, ns, key)}
+    except state.StateError as exc:
+        raise HTTPException(400, str(exc))
+
+
+# ── the static app, served by this server so /api is same-origin ──────────
+
+APP_FILES = {"app": "index.html"}
+
+
+@app.get("/app")
+async def static_app():
+    page = ROOT / "index.html"
+    if not page.exists():
+        raise HTTPException(404, "index.html missing")
+    return FileResponse(page)
+
+
+@app.get("/sw.js")
+async def service_worker():
+    worker = ROOT / "sw.js"
+    if not worker.exists():
+        raise HTTPException(404, "sw.js missing")
+    return FileResponse(worker, media_type="application/javascript")
+
+
+@app.get("/manifest.webmanifest")
+async def manifest():
+    return FileResponse(ROOT / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+for _sub in ("js", "css", "icons", "assets"):
+    _dir = ROOT / _sub
+    if _dir.exists():
+        app.mount(f"/{_sub}", StaticFiles(directory=str(_dir)), name=_sub)
+
+
 if WEB_DIST.exists():
     app.mount("/hud", StaticFiles(directory=str(WEB_DIST), html=True), name="hud")
     if os.environ.get("ELLA_SERVE_DIST") == "1":
@@ -873,6 +1003,9 @@ if WEB_DIST.exists():
 
 @app.get("/")
 async def root():
+    page = ROOT / "index.html"
+    if page.exists():
+        return FileResponse(page)
     if WEB_DIST.exists():
         return RedirectResponse("/hud/")
     return JSONResponse({"ella": "hud", "build": "web/dist missing — run npm --prefix web run build"})
