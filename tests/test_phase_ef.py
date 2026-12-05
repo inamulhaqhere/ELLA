@@ -748,3 +748,14 @@ def test_hud_stops_speaking_when_you_talk():
     src = (pathlib.Path(__file__).resolve().parents[1] / "web" / "src" / "App.tsx").read_text()
     assert "if (aud.transcript) stopSpeaking()" in src
     assert "stopSpeaking" in src.split("} from \"./voice\"")[0]
+
+
+def test_panel_elevenlabs_call_stitches_and_skips_v3():
+    """The panel's own-key path now sends the neighbours, and still skips them for
+    eleven_v3/v4, which reject previous_text (server/tts.py does the same)."""
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "body.previous_text = shaped.previous" in src
+    assert "body.next_text = shaped.next" in src
+    assert "/^eleven_(v3|v4)/" in src

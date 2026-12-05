@@ -750,6 +750,13 @@
         model_id: model(),
         voice_settings: settingsBody,
       };
+      // One breath across the reply: the server path has done this since phase 6,
+      // the panel's own-key path did not, so a reply with your key sounded
+      // assembled from pieces. v3/v4 reject neighbours (same rule as server/tts.py).
+      if (!/^eleven_(v3|v4)/.test(model())) {
+        if (shaped.previous) body.previous_text = shaped.previous;
+        if (shaped.next) body.next_text = shaped.next;
+      }
       const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream?optimize_streaming_latency=3&output_format=mp3_44100_128`;
       const res = proxy
         ? await proxyRequest({ provider, url, body })
