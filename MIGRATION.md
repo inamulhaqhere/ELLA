@@ -69,6 +69,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 13 | A clause that arrives without a feeling gets one read from its words (`infer_emotion`): Hinglish and English cues, two-point floor; a client-sent emotion still wins | explicit emotion from a client, neutral text stays on the preset | revert this commit |
 | 14 | `synthesize_stream` shapes each clause (`clause_delivery`): question lifts, closing line settles and slows, last clause breathes more, feeling inferred per clause; same rules as the HUD's `contour()` | client-sent pace/pitch/breath as the base value, neighbour context, stream frame format | revert this commit |
 | 15 | `js/api.js` converts the panel's pitch ratio (−1..1) into the semitones `Delivery.pitch` means, clamped to ±6 — before this every lift was a fraction of a semitone | HUD path (already semitones), direct ElevenLabs/MiniMax calls from the panel | revert this commit |
+| 16 | The classic panel locks the provider that spoke the first clause: a later failure drops to the phone's own voice instead of handing the rest of the reply to another vendor mid-answer | provider order for a new reply, prefetch, HUD (speaks clause by clause through the server) | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.

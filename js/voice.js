@@ -1120,6 +1120,8 @@
     /* The gap between sentences is what makes her feel slow. Synthesise the
        next clause while the current one is still playing. */
     const preloaded = new Map();
+    // the provider that spoke the first clause of this reply; see `order` below
+    let voiceLock = '';
     const fetchBuffer = async (prov, shapedClause) => {
       ensureAudio();
       // breath and intensity change how a line lands too — a cache keyed only on
@@ -1159,7 +1161,11 @@
       };
       if (api.onClause) { try { api.onClause(api.clause); } catch (e) { /* caption layer must not stop speech */ } }
 
-      for (const candidate of chain) {
+      // One reply, one voice. Once a provider has spoken the first clause, a
+      // failure on clause four drops to the phone's own voice instead of handing
+      // the rest of the answer to a different vendor mid-thought.
+      const order = voiceLock ? [voiceLock, 'browser'].filter((c, n, a) => a.indexOf(c) === n) : chain;
+      for (const candidate of order) {
         if (token !== speakToken) break;
         // never fire a request at a provider that has no key: go straight down the chain
         if (candidate !== 'browser' && !api.providerReady(candidate)) {
@@ -1173,6 +1179,7 @@
             if (!announced) { provider = 'browser'; announced = true; }
             await browserSpeak(shaped.text, shaped, cfg, token);
             played = true;
+            if (!voiceLock) voiceLock = 'browser';
             break;
           }
           ensureAudio();
@@ -1197,6 +1204,7 @@
           startMeter();
           await playBuffer(buffer, token);
           played = true;
+          if (!voiceLock) voiceLock = candidate;
           break;
         } catch (err) {
           if (api.onError) api.onError(candidate, err);

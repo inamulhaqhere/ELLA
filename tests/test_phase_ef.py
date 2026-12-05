@@ -727,3 +727,14 @@ def test_pitch_ratio_to_semitones_matches_the_panel_js():
     2.4 semitones, not 0.4 — the bug this guards against."""
     src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "api.js").read_text()
     assert "p.pitch * 6" in src
+
+
+def test_one_reply_keeps_one_voice():
+    """A provider that fails on clause four used to hand the rest of the answer to
+    the next vendor; the panel now locks the first voice and drops to the phone."""
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "let voiceLock = ''" in src
+    assert "[voiceLock, 'browser']" in src
+    assert "if (!voiceLock) voiceLock = candidate" in src
