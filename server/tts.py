@@ -343,7 +343,36 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
 MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
                               "surprised", "calm", "fluent", "whisper"})
 WHISPER_MODELS = ("speech-2.6", "speech-2.8")
+INTERJECTION_MODELS = ("speech-2.8",)
 EMOTION_ALIASES = {"neutral": "calm", "warm": "happy", "sorrow": "sad", "serious": "calm"}
+
+# A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
+# these are the only breaths and laughs its model actually performs.
+MINIMAX_INTERJECTIONS = {
+    "laughs": "laughs", "laughs harder": "laughs", "chuckles": "chuckle",
+    "sighs": "sighs", "exhales": "exhale", "exhales sharply": "exhale",
+    "gasps": "gasps", "snorts": "snorts", "clears throat": "clear-throat",
+}
+
+
+def minimax_text(text: str, model: str) -> str:
+    """Turn our bracketed tags into MiniMax interjections, or drop them.
+
+    Interjections are 2.8-only; on every other model a parenthesis is read as
+    pronunciation, so the tag has to go rather than be guessed at.
+    """
+    spoken = strip_tags(text)
+    if not (model or "").startswith(INTERJECTION_MODELS):
+        return spoken
+    heard = [MINIMAX_INTERJECTIONS[t] for t in known_tags(text) if t in MINIMAX_INTERJECTIONS]
+    if not heard:
+        return spoken
+    # MiniMax support one interjection per clause comfortably; more reads as noise.
+    seen: list[str] = []
+    for name in heard:
+        if name not in seen:
+            seen.append(name)
+    return " ".join(f"({name})" for name in seen[:2]) + " " + spoken
 
 
 def minimax_emotion(p: Preset, model: str) -> str:
@@ -373,7 +402,7 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
     model = os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd")
     body: dict[str, Any] = {
         "model": model,
-        "text": text,
+        "text": minimax_text(text, model),
         "stream": False,
         "voice_setting": {
             "voice_id": voice,
@@ -384,6 +413,14 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
         },
         "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
     }
+    # "12:02" read out as characters is the difference between a person and a
+    # screen reader. basic is rule-based and cheap; quality adds an LLM pass on
+    # 2.6/2.8 and is opt-in because it costs latency before the first sound.
+    norm = (os.environ.get("ELLA_MINIMAX_NORMALIZE", "basic") or "").strip().lower()
+    if norm in ("basic", "quality"):
+        if norm == "quality" and not (model or "").startswith(("speech-2.6", "speech-2.8")):
+            norm = "basic"
+        body["text_normalization_mode"] = norm
     # voice_modify is the closest-mic knob: +intensity is softer, -timbre fuller.
     # It is what turns a correct reading of a line into one said close to the ear.
     if p.softening > 0.02:
@@ -605,7 +642,9 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
                 _cache_put(key, (on_disk[0], name))
                 return on_disk[0], name
             try:
-                spoken = text if name == "elevenlabs" else strip_tags(text)
+                # Both tag-aware backends do their own translation: ElevenLabs
+                # keeps the bracket, MiniMax turns it into an interjection.
+                spoken = text if name in _CTX_AWARE else strip_tags(text)
                 audio = (await fn(client, spoken, p, context) if name in _CTX_AWARE
                          else await fn(client, spoken, p))
             except Exception as exc:  # provider down, quota, bad key: next in chain

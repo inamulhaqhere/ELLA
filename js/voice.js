@@ -55,6 +55,23 @@
   ]);
   const isKnownTag = (t) => KNOWN_TAGS.has(String(t || '').replace(/[\[\]]/g, '').trim().toLowerCase());
 
+  /* MiniMax writes a direction in parentheses and only performs them on 2.8;
+     on any other model the parenthesis is read as pronunciation. */
+  const MINI_INTERJECTIONS = {
+    laughs: 'laughs', 'laughs harder': 'laughs', chuckles: 'chuckle', sighs: 'sighs',
+    exhales: 'exhale', 'exhales sharply': 'exhale', gasps: 'gasps', snorts: 'snorts',
+    'clears throat': 'clear-throat',
+  };
+  const miniText = (text, miniModel) => {
+    const plain = String(text || '').replace(/\[([^\[\]]{1,40})\]/g, ' ').replace(/\s{2,}/g, ' ').trim();
+    if (!/^speech-2\.8/i.test(miniModel || '')) return plain;
+    const found = [...String(text || '').matchAll(/\[([^\[\]]{1,40})\]/g)]
+      .map((m) => MINI_INTERJECTIONS[m[1].trim().toLowerCase()])
+      .filter(Boolean);
+    const uniq = [...new Set(found)].slice(0, 2);
+    return uniq.length ? `${uniq.map((t) => `(${t})`).join(' ')} ${plain}` : plain;
+  };
+
   /* Emotion vocabulary: one intent, four provider dialects. */
   const EMOTIONS = {
     warm: {
@@ -352,7 +369,8 @@
 
   function providerText(shaped, provider, cfg) {
     const tags = (shaped.profile.tags || []).filter(isKnownTag);
-    const wantTags = (provider === 'elevenlabs' && /v[34]/i.test(model()));
+    const wantTags = (provider === 'elevenlabs' && /v[34]/i.test(model())) ||
+      (provider === 'minimax' && /^speech-2\.8/i.test(model() || ''));
     if (!wantTags || !cfg.humanise || !tags.length) return shaped.text;
 
     const tag = tags[Math.floor((wobble(shaped.text, 'tag') + 0.5) * tags.length)] || '';
@@ -748,7 +766,7 @@
         : (wanted === 'whisper' && !whisperOk ? 'calm' : wanted);
       const body = {
         model: miniModel,
-        text: providerText(shaped, provider, cfg),
+        text: miniText(providerText(shaped, provider, cfg), miniModel),
         stream: false,
         voice_setting: {
           voice_id: voiceId() || 'English_Graceful_Lady',
@@ -757,6 +775,7 @@
           pitch: Math.round(shaped.pitch * 6),
           emotion,
         },
+        text_normalization_mode: 'basic',
         audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
       };
       // voice_modify is the close-mic knob: +intensity softer, -timbre fuller.

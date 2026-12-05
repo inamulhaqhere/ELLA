@@ -290,6 +290,41 @@ def test_a_tag_is_kept_only_for_the_models_that_read_it():
     assert tts.known_tags("[sighs] hi [warmly]") == ["sighs"]
 
 
+def test_minimax_gets_an_interjection_only_on_the_model_that_performs_it():
+    assert tts.minimax_text("[sighs] close to you", "speech-2.8-hd") == "(sighs) close to you"
+    # 02 and 2.6 read a parenthesis as pronunciation, so the tag is dropped.
+    assert tts.minimax_text("[sighs] close to you", "speech-02-hd") == "close to you"
+    assert tts.minimax_text("[softly] hi", "speech-2.8-hd") == "hi"   # no such interjection
+
+
+def test_minimax_text_says_each_interjection_once():
+    got = tts.minimax_text("[sighs] a whole line [sighs] and more [chuckles]", "speech-2.8-turbo")
+    assert got == "(sighs) (chuckle) a whole line and more"
+
+
+def test_minimax_body_normalises_numbers_and_requests_interjections(monkeypatch):
+    monkeypatch.setenv("ELLA_MINIMAX_KEY", fake_key())
+    monkeypatch.setenv("ELLA_MINIMAX_GROUP", "group")
+    monkeypatch.setenv("ELLA_MINIMAX_VOICE", "voice")
+    monkeypatch.setenv("ELLA_MINIMAX_MODEL", "speech-2.8-hd")
+    client = _Client(body=b"", data={"data": {"audio": "494433"}})
+    run(tts._minimax(client, "[sighs] it is 12:02", tts.preset("night")))
+    body = client.calls[0][1]["json"]
+    assert body["text"] == "(sighs) it is 12:02"
+    assert body["text_normalization_mode"] == "basic"
+
+
+def test_quality_normalisation_falls_back_where_the_model_cannot_do_it(monkeypatch):
+    monkeypatch.setenv("ELLA_MINIMAX_KEY", fake_key())
+    monkeypatch.setenv("ELLA_MINIMAX_GROUP", "group")
+    monkeypatch.setenv("ELLA_MINIMAX_VOICE", "voice")
+    monkeypatch.setenv("ELLA_MINIMAX_MODEL", "speech-02-hd")
+    monkeypatch.setenv("ELLA_MINIMAX_NORMALIZE", "quality")
+    client = _Client(body=b"", data={"data": {"audio": "494433"}})
+    run(tts._minimax(client, "it is 12:02", tts.preset("studio")))
+    assert client.calls[0][1]["json"]["text_normalization_mode"] == "basic"
+
+
 def test_api_request_becomes_a_delivery():
     from server.app import TTSRequest, _delivery
     req = TTSRequest(text="hi", pace=1.2, pitch=2, intensity=0.8, breath=0.5, voice="v1")
