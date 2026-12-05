@@ -637,3 +637,28 @@ def test_persona_tells_her_to_use_tags_rarely():
 
     text = persona.BASE.lower()
     assert "at most" in text and "one per reply" in text
+
+
+def test_feeling_is_read_from_hinglish_and_english():
+    assert tts.infer_emotion("Yaar dil se keh rahi hoon, raat ko paas aao") == "seductive"
+    assert tts.infer_emotion("Aap thak gaye hain, aram karein aur pani pi lein") == "caring"
+    assert tts.infer_emotion("Sorry yaar, meri ghalti thi") == "apologetic"
+    assert tts.infer_emotion("Deploy ke baad error log dekho, build fail") == "focused"
+
+
+def test_one_word_does_not_decide_the_feeling():
+    """A single cue is a coincidence; two are a feeling."""
+    assert tts.infer_emotion("Two pineapples and a love of lists") == ""
+    assert tts.infer_emotion("") == ""
+    assert tts.infer_emotion("The report is on the table.") == ""
+
+
+def test_preset_reads_a_clause_that_arrives_without_a_feeling():
+    base = tts.preset("warm")
+    said = tts.preset("warm", tts.Delivery(), "Yaar dil se, raat ko paas aao")
+    assert said.emotion[0] == "whisper"
+    assert base.emotion[0] != "whisper"
+    # an explicit feeling from the client still wins over the words
+    told = tts.preset("warm", tts.Delivery(emotion="apologetic"), "Yaar dil se, paas aao")
+    assert told.emotion[0] == "sad"
+    assert tts.preset("warm", tts.Delivery(emotion="apologetic"), "sad").emotion[0] == "sad"

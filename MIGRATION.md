@@ -66,6 +66,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 10 | HUD plays a generated inhale into the pause at a sentence end, scaled by the clause's `breath`, instead of a bare silence | comma pauses stay silent; the classic panel's own breath is untouched | revert this commit |
 | 11 | The audio cache key carries the clause emotion, so the same words said two ways are two takes instead of one replay | cache hits for identical deliveries, disk cache format | revert this commit |
 | 12 | `server/persona.py` teaches the voice markup the chain already implements (one tag per reply, only where a person would show it); the browser voices no longer read a tag out loud (`spokenText` in `js/voice.js`, `speaksAloud` in `web/src/voice.ts`) | prompts for models that ignore tags (they just get a short rule), server-side stripping, classic panel prosody | revert this commit |
+| 13 | A clause that arrives without a feeling gets one read from its words (`infer_emotion`): Hinglish and English cues, two-point floor; a client-sent emotion still wins | explicit emotion from a client, neutral text stays on the preset | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.

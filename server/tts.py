@@ -151,9 +151,13 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
     )
 
 
-def preset(name: str, delivery: Delivery | None = None) -> Preset:
+def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Preset:
     key = (name or "").lower()
     key = ALIASES.get(key, key)
+    if delivery is not None and not (delivery.emotion or "").strip() and text:
+        said = infer_emotion(text)
+        if said:
+            delivery = replace(delivery, emotion=said)
     return _apply(PRESETS.get(key, PRESETS[DEFAULT_PRESET]), delivery)
 
 
@@ -353,6 +357,34 @@ MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
                               "surprised", "calm", "fluent", "whisper"})
 WHISPER_MODELS = ("speech-2.6", "speech-2.8")
 INTERJECTION_MODELS = ("speech-2.8",)
+# Words that carry a feeling. The assistant speaks Hinglish, so the cues are too:
+# "dil se" and "paas aao" matter as much as "close" and "love".
+EMOTION_CUES: dict[str, tuple[str, ...]] = {
+    "seductive": ("dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "babe", "darling", "love", "close to me"),
+    "caring": ("aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired", "rest well", "breathe"),
+    "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
+    "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
+    "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
+    "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now"),
+    "focused": ("code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"),
+}
+
+
+def infer_emotion(text: str) -> str:
+    """The feeling a line is said with, from its words.
+
+    Only used when the client did not say; a score of two is the floor, so one
+    lucky word ("love" in a shopping list) does not turn the whole clause soft.
+    """
+    s = (text or "").lower()
+    best, best_score = "", 0
+    for name, cues in EMOTION_CUES.items():
+        score = sum(2 if len(c) > 5 else 1 for c in cues if c in s)
+        if score > best_score:
+            best, best_score = name, score
+    return best if best_score >= 2 else ""
+
+
 EMOTION_ALIASES = {"neutral": "calm", "warm": "happy", "sorrow": "sad", "serious": "calm"}
 
 # The assistant's own emotion names (js/voice.js calls them seductive, caring,
@@ -648,7 +680,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
     text = (text or "").strip()[:1200]
     if not text or not strip_tags(text):
         raise ValueError("nothing to say")
-    p = preset(style, delivery)
+    p = preset(style, delivery, text)
     tried: list[str] = []
     configured = False
     order = [(n, _BY_NAME[n]) for n in _chain_names() if n in _BY_NAME]
