@@ -11,3 +11,5 @@ desktop/src-tauri/target/
 desktop/src-tauri/binaries/
 build/
 dist/
+.vercel
+/dist
