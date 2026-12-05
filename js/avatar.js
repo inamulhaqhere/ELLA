@@ -788,8 +788,10 @@
       if (isVowel(str[i + d])) vi = i + d;
       else if (isVowel(str[i - d])) vi = i - d;
     }
-    if (vi < 0) return 0.22;
-    if (/[mbp]/i.test(str[vi + 1] || '')) return 0.16;
+    if (vi < 0) return /[mbp]/i.test(str) ? 0.16 : 0.22;
+    // lips only meet once the cursor reaches the bilabial, not as soon as it
+    // exists further along the word
+    if (i > vi && /[mbp]/i.test(str[vi + 1] || '')) return 0.16;
     const v = str[vi].toLowerCase();
     if (v === 'a') return 1;
     if (v === 'o' || v === 'u') return 0.78;

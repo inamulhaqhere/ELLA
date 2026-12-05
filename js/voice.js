@@ -252,7 +252,20 @@
   }
 
   /* Turn one clause into provider-ready prosody. */
-  function shape(clause, emo, cfg, isLast) {
+  /* Pitch is not one number per mood. A person's pitch drifts clause to clause,
+     lifts at a question and settles at the end of a thought. Deterministic on
+     purpose: the same line must sound the same twice, or a replayed sentence
+     wobbles. */
+  function clausePitchOffset(text, index, isLast) {
+    const s = String(text || '');
+    if (/\?["'”’)]*$/.test(s)) return 0.06;
+    if (/\.["'"”’)]*$/.test(s) && isLast) return -0.05;
+    let h = 0;
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+    return (h / 997 - 0.5) * 0.06 + (index % 2 ? 0.012 : -0.012);
+  }
+
+  function shape(clause, emo, cfg, index, isLast) {
     const profile = EMOTIONS[emo] || EMOTIONS.warm;
     const intensity = cfg.intensity;
     const human = cfg.humanise;
@@ -261,7 +274,9 @@
     const decay = human && isLast ? 0.96 : 1;
     const jitter = human ? 1 + (Math.random() - 0.5) * 0.03 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter, 0.6, 1.4);
-    const pitch = clamp((cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity, -1, 1);
+    const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
+    const contour = human ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) : 0;
+    const pitch = clamp(base + contour, -1, 1);
     const breath = clamp((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6, 0, 1);
 
     let spoken = clause;
@@ -477,6 +492,33 @@
       const h = 3 + amp * 23 * shape;
       bar.style.height = `${h.toFixed(1)}px`;
     });
+  }
+
+  /* An inhale, synthesised once: dark filtered noise with a soft attack and
+     release. Cheap, offline, and the single biggest "this is a person" cue
+     after the mouth. */
+  let breathBuffer = null;
+  function playBreath(amount, token) {
+    if (!ctx || !level || token !== speakToken) return;
+    if (!breathBuffer) {
+      const len = Math.max(1, Math.floor(ctx.sampleRate * 0.24));
+      breathBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = breathBuffer.getChannelData(0);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const n = Math.random() * 2 - 1;
+        lp = 0.94 * lp + 0.06 * n;
+        const t = i / len;
+        d[i] = lp * Math.sin(Math.PI * Math.min(1, t * 1.1)) ** 2 * 3.4;
+      }
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = breathBuffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.04 + clamp(amount, 0, 1) * 0.06;
+    src.connect(g);
+    g.connect(level);
+    try { src.start(); } catch (e) { /* ignore */ }
   }
 
   async function playBuffer(buffer, token) {
@@ -761,7 +803,7 @@
         const local = detectEmotion(c);
         if (local && local !== overall) emo = local;
       }
-      return shape(c, emo, cfg, i === clauses.length - 1);
+      return shape(c, emo, cfg, i, i === clauses.length - 1);
     });
 
     const chain = [cfg.provider];
@@ -792,6 +834,10 @@
       if (token !== speakToken) break;
       const shaped = shapedClauses[i];
       let played = false;
+
+      // a real inhale before a new thought; masking it with a pause is what
+      // makes joined sentences sound like one person breathing, not clips
+      if (i > 0 && cfg.humanise && shaped.breath > 0.3) playBreath(shaped.breath, token);
 
       for (const candidate of chain) {
         if (token !== speakToken) break;
@@ -1002,6 +1048,7 @@
     save,
     applyCharacter,
     CHARACTERS,
+    clausePitchOffset,
     /* A half-word the moment you stop talking, so the wait never feels dead.
        Real reply interrupts it the same way any other speech does. */
     ack() {
