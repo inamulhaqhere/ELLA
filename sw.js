@@ -2,7 +2,7 @@
    go to the network; nothing private is ever cached. */
 'use strict';
 
-const CACHE = 'ella-shell-v4';
+const CACHE = 'ella-shell-v5';
 const SHELL = [
   './',
   'index.html',
@@ -26,6 +26,7 @@ const SHELL = [
   'js/app.js',
   'js/desk.js',
   'js/upgrades.js',
+  'js/evolve.js',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
@@ -43,11 +44,61 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+/* Push: the server sends an empty tickle (no payload encryption needed), so the
+   worker fetches what to show and raises a real notification from it. */
+self.addEventListener('push', (event) => {
+  event.waitUntil((async () => {
+    let items = [];
+    try {
+      const r = await fetch('/api/push/pending', { cache: 'no-store' });
+      items = (await r.json()).items || [];
+    } catch (e) { items = []; }
+    if (!items.length) {
+      await self.registration.showNotification('ELLA', { body: 'Something needs you.', tag: 'ella' });
+      return;
+    }
+    const shown = [];
+    for (const n of items.slice(0, 5)) {
+      shown.push(self.registration.showNotification(n.title || 'ELLA', {
+        body: n.body || '',
+        tag: n.tag || `ella-${n.id}`,
+        icon: 'icons/icon-192.png',
+        badge: 'icons/icon-192.png',
+        data: { id: n.id },
+        renotify: true,
+      }));
+    }
+    await Promise.all(shown);
+    try {
+      await fetch('/api/push/ack', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ids: items.map((n) => n.id) }),
+      });
+    } catch (e) { /* ack next time */ }
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    all.forEach((c) => c.postMessage({ type: 'push-pending' }));
+  })());
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) {
+      if ('focus' in c) return c.focus();
+    }
+    if (self.clients.openWindow) return self.clients.openWindow('./');
+    return undefined;
+  })());
+});
+
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;      // models, bridge, fonts: straight to network
+  if (url.pathname.startsWith('/api/')) return;        // never cache state, spend or push queues
   if (url.port && url.port !== '80' && url.port !== '443' && url.port !== '3000') return;
 
   e.respondWith(

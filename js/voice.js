@@ -1460,6 +1460,8 @@ registerProcessor('ella-tick', Tick);`;
     listenOn,
     listenOff,
     toggleListen,
+    stop,
+    isSpeaking: () => speaking,
     isListening: () => rec.on,
     recSupported: rec.supported,
     splitSentences,

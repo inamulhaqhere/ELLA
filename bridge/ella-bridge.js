@@ -535,6 +535,7 @@ const actions = {
 /* The second pair of hands lives in its own file: the signed-in sites, the
    desktop errands, and her own repository. Same token, same audit. */
 Object.assign(actions, require('./extra.js')({ opt, ROOT, sh, inRoot }));
+Object.assign(actions, require('./local.js')({ opt, ROOT, sh, TOKENS }));
 
 /* ── http ────────────────────────────────────────────── */
 function cors(req, res) {

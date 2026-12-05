@@ -83,7 +83,71 @@ async def _remember(topic: str, summary: str, store: Store) -> str:
     return f"saved to library as {rid}"
 
 
+async def _recall(query: str, store: Store) -> str:
+    from . import ops
+    hits = await ops.hybrid(store.db, query, limit=6)
+    if not hits:
+        return "recall: nothing indexed about that yet."
+    return "\n".join(f"- ({h['score']}) {h['text'][:260]}" for h in hits)
+
+
+# Bridge actions that only read. Anything else is treated as a side effect and
+# needs the helper's approval rule, exactly like `remember`.
+BRIDGE_READ = {"web", "browser", "screenshot", "find", "clip", "windows", "search_files",
+               "read_file", "ocr", "tokens", "status"}
+
+
+async def _bridge(action: str, args: dict[str, Any] | None = None) -> str:
+    import os
+    base = os.environ.get("ELLA_BRIDGE_URL", "http://127.0.0.1:8787")
+    token = os.environ.get("ELLA_BRIDGE_TOKEN", "")
+    payload = {"action": action, "args": args or {}}
+    if token:
+        payload["token"] = token
+    async with httpx.AsyncClient(timeout=45.0) as c:
+        r = await c.post(base.rstrip("/") + "/action", json=payload)
+        if r.status_code == 401:
+            return "bridge: not paired — pair the HUD with the bridge first."
+        if r.status_code >= 400:
+            return f"bridge {r.status_code}: {r.text[:300]}"
+        return json.dumps(r.json())[:MAX_OBSERVATION]
+
+
+async def _document(path: str, store: Store) -> str:
+    from . import docs, ops
+    doc = docs.extract_path(path)
+    for i, chunk in enumerate(ops.chunk_text(doc["text"])[:20]):
+        await ops.upsert_vec(store.db, f"doc:{doc['title']}:{i}", chunk)
+    heads = docs.outline(doc["text"])
+    return (f"{doc['title']} ({doc['kind']}, {doc['bytes']} bytes, {len(doc['text'])} chars)\n"
+            f"Outline: {heads}\n\n{doc['text'][:1200]}")
+
+
 TOOLS: dict[str, Tool] = {
+    "recall": Tool(
+        name="recall",
+        description="Semantic search over everything ELLA has indexed (notes, reports, documents).",
+        schema={"type": "object", "properties": {"query": {"type": "string"}},
+                "required": ["query"]},
+        run=_recall,
+    ),
+    "document": Tool(
+        name="document",
+        description="Read a local document (txt, md, csv, docx, xlsx, pptx, pdf) and index it.",
+        schema={"type": "object", "properties": {"path": {"type": "string"}},
+                "required": ["path"]},
+        run=_document,
+    ),
+    "bridge": Tool(
+        name="bridge",
+        description=("Call the local bridge: web search, Chrome tabs/clicks, screenshot, "
+                     "find/read files, clipboard, native windows, OCR."),
+        schema={"type": "object",
+                "properties": {"action": {"type": "string"},
+                               "args": {"type": "object", "description": "action arguments"}},
+                "required": ["action"]},
+        run=_bridge,
+    ),
     "fetch": Tool(
         name="fetch",
         description="Read one public https page and return its readable text.",
@@ -115,7 +179,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="researcher", label="Researcher", emoji="R", max_steps=5, usd_cap=0.30,
         role="Reads the web and the library, returns sourced findings.",
-        tools=("fetch", "library", "remember"),
+        tools=("fetch", "library", "recall", "document", "bridge", "remember"),
         system=(
             "You are ELLA's research helper. Work in small steps: read a page, note what it "
             "proves, then either read one more or answer. Cite the URLs you actually read. "
@@ -125,7 +189,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="analyst", label="Analyst", emoji="A", max_steps=3,
         role="Turns numbers into a short read: what moved, why, what to watch.",
-        tools=("library", "remember"),
+        tools=("library", "recall", "document", "remember"),
         system=(
             "You are ELLA's analyst. Answer with the number first, then the one-line reason, "
             "then the risk. Never invent a figure; if the data is missing, say which figure is missing."
@@ -134,7 +198,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="coder", label="Coder", emoji="C", max_steps=4, usd_cap=0.35,
         role="Writes and explains code, including patches to ELLA herself.",
-        tools=("library", "fetch"),
+        tools=("library", "fetch", "recall", "document", "bridge"),
         system=(
             "You are ELLA's coding helper. Give the smallest diff that works, name the file and "
             "line, and state how to verify it. Never claim a test passed that you did not see run."
@@ -143,7 +207,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="browser", label="Browser", emoji="B", max_steps=5, mode="confirm",
         role="Drives the desk browser through the bridge, one confirmed action at a time.",
-        tools=("fetch", "library"),
+        tools=("fetch", "library", "recall", "bridge"),
         system=(
             "You are ELLA's browser helper. Plan one action per step (open, read, click, type). "
             "Anything that submits a form, pays or sends a message is proposed, not executed."
@@ -152,7 +216,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="writer", label="Writer", emoji="W", max_steps=2,
         role="Drafts mail, messages and notes in ELLA's voice.",
-        tools=("library",),
+        tools=("library", "recall"),
         system=(
             "You are ELLA's writing helper. Match the user's language (Hindi, Hinglish or English), "
             "keep it short, and hand back the text only, ready to send."
@@ -161,7 +225,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="planner", label="Planner", emoji="P", max_steps=2,
         role="Breaks a big ask into ordered, checkable steps.",
-        tools=("library",),
+        tools=("library", "recall"),
         system=(
             "You are ELLA's planning helper. Return an ordered list where every step has a "
             "visible check. Flag the one step most likely to fail and why."
@@ -170,7 +234,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="meet", label="Meet notes", emoji="M", max_steps=3,
         role="Turns a transcript into decisions, owners and follow-ups.",
-        tools=("library", "remember"),
+        tools=("library", "recall", "document", "remember"),
         system=(
             "You are ELLA's meeting helper. Return: decisions, owners with the exact words they "
             "said, and follow-ups with a date. Quote instead of paraphrasing where it matters."
@@ -179,7 +243,7 @@ AGENTS: tuple[Agent, ...] = (
     Agent(
         id="guardian", label="Guardian", emoji="G", max_steps=2, mode="confirm",
         role="Checks an action against ELLA's scopes before she does it.",
-        tools=("library",),
+        tools=("library", "recall"),
         system=(
             "You are ELLA's safety helper. Given a proposed action, answer ALLOW or BLOCK, then one "
             "line why, then the narrowest safe alternative. Block anything irreversible, anything "
@@ -227,7 +291,7 @@ def _tool_prompt(agent: Agent) -> str:
 
 async def _run_tool(name: str, args: dict[str, Any], store: Store) -> str:
     tool = TOOLS[name]
-    if name in ("library", "remember"):
+    if name in ("library", "remember", "recall", "document"):
         return await tool.run(store=store, **args)
     return await tool.run(**args)
 
@@ -321,7 +385,10 @@ async def run(agent_id: str, task: str, store: Store, *, approve: bool = False,
                 args = {}
 
             tool = TOOLS[name]
-            if tool.side_effect and agent.mode == "confirm" and not approve:
+            # A bridge read is free; a bridge write is an action in the world and
+            # follows the same approval rule as `remember`.
+            gated = tool.side_effect or (name == "bridge" and str(args.get("action", "")) not in BRIDGE_READ)
+            if gated and agent.mode == "confirm" and not approve:
                 trace.pending = {"tool": name, "args": args, "thought": thought}
                 trace.status = "needs_approval"
                 trace.steps.append({"step": steps, "provider": reply.provider,
@@ -374,6 +441,62 @@ async def fan_out(agent_ids: list[str], task: str, store: Store, *,
         "usd": round(sum(r.get("usd", 0.0) for r in results), 6),
         "statuses": {a: r.get("status") for a, r in zip(ids, results)},
     }
+
+
+async def run_chain(steps: list[dict[str, str]], task: str, store: Store, *,
+                    approve: bool = False, limit: int = 4) -> dict[str, Any]:
+    """Hand a result forward instead of only sideways.
+
+    `fan_out` runs helpers in parallel on the same task. A chain is the other
+    shape: the researcher's findings become the analyst's context, and the
+    analyst's verdict becomes the writer's. Each hop is its own trace, so the
+    whole chain is readable afterwards.
+    """
+    plan = [s for s in steps if s.get("agent") in AGENT_BY_ID][:max(1, min(limit, 5))]
+    if not plan:
+        return {"status": "error", "error": "no known helper in the chain"}
+    out: list[dict[str, Any]] = []
+    context = ""
+    for i, step in enumerate(plan):
+        agent = step["agent"]
+        ask = (step.get("task") or "").strip() or (task if i == 0 else f"{task}\n\nBuild on the previous helper.")
+        r = await run(agent, ask, store, approve=approve, context=context)
+        out.append(r)
+        if r.get("status") not in ("done", "budget", "step_limit"):
+            break
+        context = f"{agent} answered:\n{(r.get('final') or '')[:1500]}"
+    return {
+        "task": task,
+        "status": out[-1].get("status") if out else "error",
+        "final": out[-1].get("final", "") if out else "",
+        "chain": [{"agent": r.get("agent"), "status": r.get("status"), "trace": r.get("id")} for r in out],
+        "usd": round(sum(r.get("usd", 0.0) for r in out), 6),
+    }
+
+
+async def resume(trace: dict[str, Any], store: Store, *, extra: str = "",
+                 approve: bool = False) -> dict[str, Any]:
+    """Continue a stopped run (step limit, budget, approval) with its own steps as context.
+
+    The previous trace is not edited: a resume is a new trace that starts from what
+    the last one proved, so the history of both attempts stays honest.
+    """
+    agent = trace.get("agent") or ""
+    task = (trace.get("task") or "").strip()
+    if agent not in AGENT_BY_ID or not task:
+        return {"status": "error", "error": "trace has no helper or no task"}
+    done = trace.get("trace") or trace.get("steps") or []
+    lines = []
+    for s in done[-6:]:
+        if s.get("tool"):
+            lines.append(f"- used {s['tool']}({json.dumps(s.get('args', {}))[:200]}) -> "
+                         f"{(s.get('output') or s.get('error') or '')[:400]}")
+        elif s.get("thought"):
+            lines.append(f"- thought: {s['thought'][:300]}")
+    ctx = "Earlier attempt (id %s), continue from here:\n%s" % (trace.get("id", "?"), "\n".join(lines))
+    if extra:
+        ctx += f"\n\nNew instruction: {extra[:400]}"
+    return await run(agent, task, store, approve=approve, context=ctx)
 
 
 def spend() -> dict[str, Any]:

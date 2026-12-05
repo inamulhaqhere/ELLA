@@ -54,7 +54,34 @@ async def lifespan(app: FastAPI):
         pass
 
     research = ResearchManager(store, publish)
+    from . import ops, push, scheduler
+    await ops.init(store.db)
+    await scheduler.init(store.db)
+    await push.init(store.db)
+
+    async def _job_runner(spec: dict[str, Any]):
+        """A due job goes through the same helper runner the HUD uses."""
+        if spec.get("agent") == "notify":
+            # Reminders need no model: queue the line and tickle the phone.
+            await push.notify(store.db, "ELLA reminder", str(spec.get("task", ""))[:200], tag="remind")
+            await push.flush(store.db)
+            return {"status": "done"}
+        return await agents.run(spec.get("agent", "researcher"),
+                                spec.get("task", spec.get("name", "scheduled run")),
+                                store, approve=bool(spec.get("approve")))
+
+    async def _job_loop():
+        while True:
+            try:
+                await scheduler.tick(store.db, _job_runner)
+                await ops.cache_prune(store.db)
+            except Exception:
+                pass
+            await asyncio.sleep(20)
+
+    job_task = asyncio.create_task(_job_loop())
     yield
+    job_task.cancel()
     await store.close()
 
 
@@ -574,6 +601,262 @@ async def chat_stream(req: StreamRequest):
 
     return StreamingResponse(events(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# ── ops: recall, cache, spend, health, activity ────────────────────────────
+
+from . import docs as docs_mod  # noqa: E402  (kept next to its routes)
+from . import ops  # noqa: E402
+from . import push  # noqa: E402
+from . import scheduler  # noqa: E402
+
+
+@app.get("/api/ops/digest")
+async def ops_digest(hours: int = 24):
+    return await ops.digest(store.db, hours=max(1, min(hours, 720)))
+
+
+@app.get("/api/ops/spend")
+async def ops_spend():
+    return {"today": await ops.spend_today(store.db),
+            "forecast": await ops.spend_forecast(store.db),
+            "series": await ops.spend_series(store.db, 14)}
+
+
+@app.get("/api/ops/health")
+async def ops_health():
+    return {"providers": await ops.health_board(store.db)}
+
+
+@app.get("/api/ops/entities")
+async def ops_entities(limit: int = 20):
+    return {"entities": await ops.entities_top(store.db, max(1, min(limit, 100)))}
+
+
+@app.get("/api/ops/cache")
+async def ops_cache():
+    return {**await ops.cache_stats(store.db), "ttl": ops.CACHE_TTL}
+
+
+class Recall(BaseModel):
+    query: str
+    limit: int = 5
+
+
+@app.post("/api/ops/recall")
+async def ops_recall(req: Recall):
+    return {"hits": await ops.hybrid(store.db, req.query, max(1, min(req.limit, 20)))}
+
+
+class Ingest(BaseModel):
+    path: str = ""
+    name: str = ""
+    b64: str = ""
+
+
+@app.post("/api/docs/ingest")
+async def docs_ingest(req: Ingest):
+    """Read a document (uploaded or on disk), chunk it and index every chunk."""
+    import base64 as b64mod
+    try:
+        if req.b64:
+            doc = docs_mod.extract_bytes(req.name or "upload.md", b64mod.b64decode(req.b64))
+        elif req.path:
+            doc = docs_mod.extract_path(req.path)
+        else:
+            raise ValueError("send a path or a base64 upload")
+    except Exception as exc:
+        raise HTTPException(400, str(exc)[:300])
+    chunks = ops.chunk_text(doc["text"])
+    for i, chunk in enumerate(chunks[:200]):
+        await ops.upsert_vec(store.db, f"doc:{doc['title']}:{i}", chunk)
+    await ops.entities_scan(store.db, doc["text"][:20000])
+    return {"title": doc["title"], "kind": doc["kind"], "bytes": doc["bytes"],
+            "chunks": len(chunks), "outline": docs_mod.outline(doc["text"]),
+            "preview": doc["text"][:600]}
+
+
+class Citations(BaseModel):
+    urls: list[str] = []
+
+
+@app.post("/api/ops/citations")
+async def ops_citations(req: Citations):
+    return {"results": await ops.citations_check(req.urls)}
+
+
+class SecretScan(BaseModel):
+    text: str
+
+
+@app.post("/api/ops/secrets")
+async def ops_secrets(req: SecretScan):
+    hits = ops.scan_secrets(req.text)
+    return {"hits": hits, "clean": ops.redact_secrets(req.text) if hits else req.text}
+
+
+# ── scheduled work ────────────────────────────────────────────────────────
+
+class NewJob(BaseModel):
+    name: str
+    cron: str
+    agent: str = "researcher"
+    task: str = ""
+    approve: bool = False
+
+
+@app.get("/api/jobs")
+async def jobs_list():
+    return {"jobs": await scheduler.list_jobs(store.db), "runs": await scheduler.recent_runs(store.db)}
+
+
+@app.post("/api/jobs")
+async def jobs_add(req: NewJob):
+    try:
+        job = await scheduler.add_job(store.db, req.name, req.cron,
+                                      {"agent": req.agent, "task": req.task or req.name,
+                                       "approve": req.approve})
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"ok": True, **job}
+
+
+@app.post("/api/jobs/{job_id}/toggle")
+async def jobs_toggle(job_id: str, on: bool = True):
+    return {"ok": await scheduler.set_job(store.db, job_id, on)}
+
+
+@app.delete("/api/jobs/{job_id}")
+async def jobs_remove(job_id: str):
+    return {"ok": await scheduler.remove_job(store.db, job_id)}
+
+
+class Remind(BaseModel):
+    when: str
+    text: str = "reminder"
+
+
+@app.post("/api/remind")
+async def remind(req: Remind):
+    """'kal 4 baje' → a real job plus a notification queued for the phone."""
+    ts = scheduler.parse_when(req.when)
+    if not ts:
+        raise HTTPException(400, "could not read a time in that phrase")
+    import time as _t
+    lt = _t.localtime(ts)
+    cron = f"{lt.tm_min} {lt.tm_hour} {lt.tm_mday} {lt.tm_mon} *"
+    job = await scheduler.add_job(store.db, f"remind: {req.text[:60]}", cron,
+                                  {"agent": "notify", "task": req.text, "approve": False, "once": True})
+    await push.notify(store.db, "ELLA reminder", req.text[:200], tag="remind")
+    await push.flush(store.db)
+    return {"ok": True, "at": ts, "iso": _t.strftime("%Y-%m-%d %H:%M", lt), **job}
+
+
+class TriggerIn(BaseModel):
+    kind: str
+    pattern: str = "*"
+    agent: str = "researcher"
+    task: str = ""
+
+
+@app.get("/api/triggers")
+async def triggers_list():
+    return {"triggers": await scheduler.list_triggers(store.db)}
+
+
+@app.post("/api/triggers")
+async def triggers_add(req: TriggerIn):
+    return await scheduler.add_trigger(store.db, req.kind, req.pattern,
+                                       {"agent": req.agent, "task": req.task})
+
+
+class FireIn(BaseModel):
+    kind: str
+    value: str = ""
+    payload: dict[str, Any] = {}
+
+
+@app.post("/api/triggers/fire")
+async def triggers_fire(req: FireIn):
+    specs = await scheduler.fire(store.db, req.kind, req.value, req.payload)
+    return {"matched": len(specs), "specs": specs}
+
+
+# ── push ──────────────────────────────────────────────────────────────────
+
+class Subscribe(BaseModel):
+    endpoint: str
+    p256dh: str = ""
+    auth: str = ""
+
+
+@app.get("/api/push/key")
+async def push_key():
+    return {"publicKey": await push.public_key(store.db)}
+
+
+@app.post("/api/push/subscribe")
+async def push_subscribe(req: Subscribe):
+    return await push.subscribe(store.db, req.endpoint, req.p256dh, req.auth)
+
+
+@app.delete("/api/push/subscribe")
+async def push_unsubscribe(endpoint: str):
+    return {"ok": await push.unsubscribe(store.db, endpoint)}
+
+
+@app.get("/api/push/pending")
+async def push_pending():
+    return {"items": await push.pending(store.db)}
+
+
+class AckIn(BaseModel):
+    ids: list[int] = []
+
+
+@app.post("/api/push/ack")
+async def push_ack(req: AckIn):
+    await push.ack(store.db, req.ids)
+    return {"ok": True}
+
+
+class NotifyIn(BaseModel):
+    title: str
+    body: str = ""
+    tag: str = ""
+
+
+@app.post("/api/push/notify")
+async def push_notify(req: NotifyIn):
+    ident = await push.notify(store.db, req.title, req.body, req.tag)
+    return {"id": ident, **(await push.flush(store.db))}
+
+
+# ── helpers: chain and resume ─────────────────────────────────────────────
+
+class ChainIn(BaseModel):
+    steps: list[dict[str, str]]
+    task: str
+    approve: bool = False
+
+
+@app.post("/api/agents/chain")
+async def agent_chain(req: ChainIn):
+    return await agents.run_chain(req.steps, req.task, store, approve=req.approve)
+
+
+class ResumeIn(BaseModel):
+    trace: dict[str, Any]
+    extra: str = ""
+    approve: bool = False
+
+
+@app.post("/api/agents/resume")
+async def agent_resume(req: ResumeIn):
+    out = await agents.resume(req.trace, store, extra=req.extra, approve=req.approve)
+    if out.get("status") == "error":
+        raise HTTPException(400, out.get("error", "resume error"))
+    return out
 
 
 @app.get("/web")
