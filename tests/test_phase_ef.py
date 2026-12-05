@@ -783,3 +783,21 @@ def test_spoken_text_prefers_a_finished_sentence():
     text = "Pehla jumla poora hai. Doosra jumla bhi poora hai lekin lamba hai zyada."
     out = persona.spoken_short(text, limit=40)
     assert out.endswith(".") and not out.endswith("…")
+
+
+def test_panel_and_server_hear_the_same_feelings():
+    """js/voice.js detects emotion for its own-key path; the server does it for
+    everyone else. One vocabulary, or the same reply sounds happy in one place and
+    flat in the other."""
+    import pathlib
+    import re
+
+    src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    block = re.search(r"const EMOTION_WORDS = \{(.*?)\n  \};", src, re.S).group(1)
+    panel = {}
+    for m in re.finditer(r"(\w+): \[(.*?)\]", block, re.S):
+        panel[m.group(1)] = {x.strip().strip("'") for x in m.group(2).split(",") if x.strip()}
+
+    for name, cues in tts.EMOTION_CUES.items():
+        missing = [c for c in cues if c not in panel.get(name, set())]
+        assert not missing, f"{name}: panel cannot hear {missing}"
