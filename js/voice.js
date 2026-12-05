@@ -26,6 +26,8 @@
     bargeIn: true,
     cache: true,
     wake: true,
+    wakeWord: 'ella',
+    lang: 'en-US',
     ack: true,
     bed: false,
     autoMood: true,
@@ -821,7 +823,10 @@
   /* ── browser speech ──────────────────────────────────── */
   function browserVoices() {
     if (!window.speechSynthesis) return [];
-    return window.speechSynthesis.getVoices().filter((v) => /en/i.test(v.lang));
+    const lang = (settings.lang || 'en-US').slice(0, 2).toLowerCase();
+    const all = window.speechSynthesis.getVoices();
+    const local = all.filter((v) => (v.lang || '').toLowerCase().startsWith(lang));
+    return local.length ? local : all.filter((v) => /en/i.test(v.lang));
   }
 
   function pickBrowserVoice() {
@@ -831,7 +836,7 @@
       const exact = list.find((v) => v.name === settings.voiceId || v.voiceURI === settings.voiceId);
       if (exact) return exact;
     }
-    const female = /samantha|zira|aria|jenny|female|google uk english female|sonia|libby|natasha|hazel|susan|karen|moira|tessa|veena/i;
+    const female = /samantha|zira|aria|jenny|female|google uk english female|sonia|libby|natasha|hazel|susan|karen|moira|tessa|veena|kalpana|heera|lekha|aditi|ananya|google हिन्दी/i;
     return list.find((v) => female.test(v.name)) || list[0];
   }
 
@@ -956,6 +961,27 @@
     api.lastLine = raw;
     const clean = opts && opts.raw ? raw : (cfg.normalise === false ? raw : spokenText(raw));
     if (!clean) return;
+
+    // DND / kill switch: the line still becomes captions, the speakers stay quiet
+    if (cfg.muted && !(opts && opts.urgent)) {
+      const silent = {
+        text: clean,
+        index: 0,
+        total: 1,
+        startedAt: performance.now(),
+        duration: Math.max(900, (clean.length / 13.5) * 1000),
+        muted: true,
+      };
+      api.clause = silent;
+      if (api.onClause) { try { api.onClause(silent); } catch (e) { /* ignore */ } }
+      setTimeout(() => {
+        if (api.clause === silent) {
+          api.clause = null;
+          if (api.onClause) { try { api.onClause(null); } catch (e) { /* ignore */ } }
+        }
+      }, silent.duration + 400);
+      return null;
+    }
     // rough timing so the face can follow which word is being said
     api.line = {
       text: clean,
@@ -1036,6 +1062,17 @@
       // each clause at its own level; without this a whole reply sits at one flat volume
       if (cfg.humanise) setClauseLevel(shaped.emotion || overall, clauseGain(shaped.text, i, i === shapedClauses.length - 1));
 
+      // captions ride the clause clock: the desk splits this text into words and
+      // lights them by wall time, so the read-along matches the audio roughly
+      api.clause = {
+        text: shaped.text,
+        index: i,
+        total: shapedClauses.length,
+        startedAt: performance.now(),
+        duration: Math.max(420, (String(shaped.text).length / (13.5 * (cfg.pace || 1))) * 1000),
+      };
+      if (api.onClause) { try { api.onClause(api.clause); } catch (e) { /* caption layer must not stop speech */ } }
+
       for (const candidate of chain) {
         if (token !== speakToken) break;
         // never fire a request at a provider that has no key: go straight down the chain
@@ -1103,6 +1140,8 @@
     api.state = 'idle';
     stopMeter();
     setBed(0);
+    api.clause = null;
+    if (api.onClause) { try { api.onClause(null); } catch (e) { /* ignore */ } }
     if (api.onEnd) api.onEnd();
   }
 
@@ -1110,6 +1149,8 @@
     speakToken++;
     speaking = false;
     api.state = 'idle';
+    api.clause = null;
+    if (api.onClause) { try { api.onClause(null); } catch (e) { /* ignore */ } }
     setBed(0);
     if (window.speechSynthesis) {
       try { window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
@@ -1153,7 +1194,7 @@
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) return null;
     const r = new SR();
-    r.lang = 'en-US';
+    r.lang = settings.lang || 'en-US';
     r.continuous = true;
     r.interimResults = true;
     r.maxAlternatives = 1;
@@ -1179,7 +1220,8 @@
         }
         if (!transcript) continue;
         if (rec.wakeOnly) {
-          const m = transcript.match(/\b(?:hey\s+)?ella\b[,:]?\s*(.*)/i);
+          const word = String(settings.wakeWord || 'ella').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const m = transcript.match(new RegExp(`\\b(?:hey\\s+)?${word}\\b[,:]?\\s*(.*)`, 'i'));
           if (!m) continue;
           const rest = (m[1] || '').trim();
           if (rest.length > 1) { if (api.onWake) api.onWake(rest); }
@@ -1335,6 +1377,13 @@ registerProcessor('ella-tick', Tick);`;
     speak,
     lastLine: '',
     line: null,
+    clause: null,
+    updateSettings: save,
+    setLang(lang) {
+      const next = String(lang || 'en-US');
+      save({ lang: next, voiceId: '' });
+      return next;
+    },
     /* 0..1 through the current line, by wall clock — good enough to drive a mouth */
     progress() {
       if (!speaking || !api.line) return 0;

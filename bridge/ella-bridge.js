@@ -388,7 +388,19 @@ const actions = {
         throw new Error(`refused: that change would break the syntax, so it was rolled back — ${(r.err || '').split('\n')[0]}`);
       }
     }
-    return { path: p, changed: true, undoId: id, diff };
+    /* The test gate: a change that breaks the suite is not a change, it is a
+       rollback in progress. Same undo record, so it is also reversible by hand. */
+    let test = null;
+    if (args.test) {
+      test = await actions.shell({ command: String(args.test), cwd: path.dirname(p) });
+      if (test.code !== 0) {
+        fs.writeFileSync(p, before);
+        UNDO.delete(id);
+        const tail = String(test.out || test.err || '').trim().split('\n').slice(-12).join('\n');
+        throw new Error(`rolled back: ${String(args.test)} failed (exit ${test.code})\n${tail}`);
+      }
+    }
+    return { path: p, changed: true, undoId: id, diff, test: test ? { code: test.code, tail: String(test.out || '').trim().split('\n').slice(-6).join('\n') } : null };
   },
 
   status() {
@@ -520,6 +532,10 @@ const actions = {
   },
 };
 
+/* The second pair of hands lives in its own file: the signed-in sites, the
+   desktop errands, and her own repository. Same token, same audit. */
+Object.assign(actions, require('./extra.js')({ opt, ROOT, sh, inRoot }));
+
 /* ── http ────────────────────────────────────────────── */
 function cors(req, res) {
   const origin = req.headers.origin;
@@ -575,6 +591,25 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
 
   if (req.method === 'GET' && url.pathname === '/') return send(res, 200, page());
+  /* The HUD itself, served to the phone on the same LAN, so the phone gets the
+     same hands instead of a second, weaker copy of her. */
+  if (req.method === 'GET' && url.pathname.startsWith('/hud')) {
+    const rel = decodeURIComponent(url.pathname.slice(4)) || '/index.html';
+    const appDir = path.dirname(__dirname);
+    const file = path.resolve(appDir, '.' + (rel === '/' ? '/index.html' : rel));
+    if (!file.startsWith(appDir)) return send(res, 403, { ok: false, error: 'outside the app folder' });
+    let body;
+    try { body = fs.readFileSync(file); } catch (e) { return send(res, 404, { ok: false, error: 'not found' }); }
+    const type = file.endsWith('.js') ? 'text/javascript'
+      : file.endsWith('.css') ? 'text/css'
+        : file.endsWith('.html') ? 'text/html'
+          : file.endsWith('.json') || file.endsWith('.webmanifest') ? 'application/json'
+            : file.endsWith('.svg') ? 'image/svg+xml'
+              : file.endsWith('.png') ? 'image/png'
+                : file.endsWith('.jpg') ? 'image/jpeg' : 'application/octet-stream';
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    return res.end(body);
+  }
 
   if (req.method === 'GET' && url.pathname === '/health') {
     return send(res, 200, {

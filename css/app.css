@@ -649,7 +649,8 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #041
   .tabs{order:3;width:100%;justify-content:space-between}
   .tab{flex:1;text-align:center;padding:6px 4px;font-size:9.5px}
   .status{gap:4px}
-  .status .chip:not(.chip-presence):not(.chip-live):not(.chip-icon){display:none}
+  .status .chip:not(.chip-presence):not(.chip-live):not(.chip-icon):not(#themeChip):not(#standbyChip){display:none}
+  #themeChip,#standbyChip{font-size:8px;letter-spacing:.12em;padding:3px 6px}
   .chip-clock{font-size:9px}
   .deck{padding:10px 10px 108px;gap:10px}
   .panel{padding:9px 10px 10px;border-radius:12px}
@@ -752,3 +753,304 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #041
   .drawer-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .drawer-tabs .dt{flex:0 0 auto}
 }
+
+/* ── daylight desk ─────────────────────────────────────
+   The same HUD in morning light: a bright room, ink on paper, the core's own
+   colours left alone (WebGL reads body.theme-day and switches its background). */
+body.theme-day{
+  --bg:#eef2f7;
+  --bg-2:#e5ebf3;
+  --panel:rgba(255,255,255,.78);
+  --panel-2:rgba(255,255,255,.92);
+  --line:rgba(24,48,72,.12);
+  --line-2:rgba(24,48,72,.26);
+  --ink:#12202f;
+  --dim:#4c6076;
+  --dim-2:#71859a;
+  --glow:0 0 18px rgba(24,120,160,.12);
+}
+body.theme-day .scan,
+body.theme-day .grid-bg{opacity:.25}
+body.theme-day .msg-ella .msg-b{background:rgba(20,60,90,.06)}
+body.theme-day .toast{background:rgba(255,255,255,.96);color:var(--ink)}
+
+/* ── the emotion label under her ─────────────────────── */
+.core-emotion{
+  display:block;font-family:var(--mono);font-size:9px;letter-spacing:.16em;
+  text-transform:uppercase;color:var(--dim);margin:0 0 6px;text-align:center;
+}
+
+/* ── hands panel ─────────────────────────────────────── */
+.hands-panel{margin-top:10px}
+.hands-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:7px;margin-top:8px}
+.hands-grid .btn{width:100%;justify-content:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.rules{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.rule-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:5px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--panel)}
+.rule-key{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.06em}
+.rule-sel{background:var(--bg-2);color:var(--ink);border:1px solid var(--line-2);
+  border-radius:6px;font-family:var(--mono);font-size:10px;padding:3px 6px}
+
+.undo-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  font-family:var(--mono);font-size:10px;color:var(--dim);
+  border-bottom:1px dashed var(--line);padding:5px 0}
+.undo-row span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+#handsOut{max-height:190px;overflow:auto}
+#themeChip.is-on,#standbyChip.is-on{border-color:var(--amber);color:var(--amber)}
+
+@media (max-width:760px){
+  .hands-grid{grid-template-columns:repeat(2,1fr)}
+  .rule-row{font-size:9px}
+}
+
+/* Her light, caught in the panel glass: a static gradient (no repaint cost). */
+.panel-avatar::after{
+  content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:
+    radial-gradient(60% 45% at 50% 62%, rgba(255,120,190,.10), transparent 70%),
+    linear-gradient(to top, rgba(140,200,255,.05), transparent 45%);
+  mix-blend-mode:screen;
+}
+
+/* ─── command bar (ROSÉ-style pills) ─────────────────────── */
+.cmdbar{
+  position:relative;z-index:6;
+  display:flex;gap:6px;align-items:center;
+  padding:8px clamp(12px,2.2vw,26px);
+  overflow-x:auto;scrollbar-width:none;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(8,13,22,.85),rgba(8,13,22,.45));
+}
+.cmdbar::-webkit-scrollbar{display:none}
+.pill{
+  flex:none;display:inline-flex;align-items:center;gap:6px;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;
+  color:var(--dim);background:rgba(9,15,24,.72);
+  border:1px solid var(--line);border-radius:999px;padding:6px 11px;
+  transition:color .16s,border-color .16s,background .16s,box-shadow .16s;
+}
+.pill i{width:5px;height:5px;border-radius:50%;background:var(--dim-2);transition:background .16s,box-shadow .16s}
+.pill:hover{color:var(--ink);border-color:var(--line-2)}
+.pill.is-on{color:var(--pink);border-color:rgba(255,95,158,.55);background:rgba(255,95,158,.09);box-shadow:0 0 18px rgba(255,95,158,.14)}
+.pill.is-on i{background:var(--pink);box-shadow:0 0 10px var(--pink)}
+.pill[data-cmd="talk"].is-on{color:var(--cyan);border-color:rgba(111,240,255,.5);background:rgba(111,240,255,.08)}
+.pill[data-cmd="talk"].is-on i{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+
+/* ─── desk view ─────────────────────────────────────────── */
+body:has(.deskview.is-active) .deck{display:none}
+body:has(.deskview.is-active) .ticker{display:none}
+.deskview{padding:10px clamp(10px,2vw,22px) 26px}
+.desk-stage{
+  position:relative;isolation:isolate;
+  min-height:calc(100vh - 210px);
+  border:1px solid var(--line);border-radius:16px;
+  background:
+    radial-gradient(900px 520px at 50% 30%,rgba(255,95,158,.05),transparent 70%),
+    linear-gradient(rgba(120,180,215,.05) 1px,transparent 1px) 0 0/36px 36px,
+    linear-gradient(90deg,rgba(120,180,215,.05) 1px,transparent 1px) 0 0/36px 36px,
+    rgba(5,8,14,.72);
+  overflow:hidden;
+  box-shadow:inset 0 0 120px rgba(0,0,0,.6);
+}
+.desk-stage::after{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:16px;
+  box-shadow:inset 0 0 0 1px rgba(255,95,158,.10);
+}
+.desk-emblem{
+  position:absolute;left:50%;top:50%;translate:-50% -50%;
+  width:min(620px,82vw);aspect-ratio:1;pointer-events:none;
+  opacity:.42;filter:drop-shadow(0 0 26px rgba(255,45,111,.30));z-index:0;
+}
+.desk-emblem svg{width:100%;height:100%}
+.er{fill:none;stroke:rgba(255,95,158,.55);stroke-width:.9}
+.er-outer{stroke-dasharray:2 7;animation:spin 44s linear infinite;transform-origin:200px 200px}
+.er-needle{stroke:rgba(255,255,255,.22);stroke-dasharray:1 13;animation:spinBack 30s linear infinite;transform-origin:200px 200px}
+.er-mid{stroke:rgba(255,95,158,.32);stroke-dasharray:18 5 2 5}
+.er-core{stroke:rgba(255,214,230,.6);stroke-dasharray:1 5;animation:spin 18s linear infinite;transform-origin:200px 200px}
+.eglyph{fill:none;stroke:rgba(255,225,235,.8);stroke-width:1.4;stroke-linejoin:round}
+.eglyph-in{stroke:rgba(255,95,158,.75);stroke-width:1}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes spinBack{to{transform:rotate(-360deg)}}
+@media (prefers-reduced-motion:reduce){
+  .er-outer,.er-needle,.er-core{animation:none}
+}
+.desk-add{
+  position:absolute;right:12px;top:12px;z-index:4;
+  font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;
+  color:var(--dim);background:rgba(9,15,24,.85);border:1px dashed var(--line-2);
+  border-radius:999px;padding:7px 12px;
+}
+.desk-add:hover{color:var(--cyan);border-color:rgba(111,240,255,.5)}
+.desk-hint{
+  position:absolute;left:50%;bottom:10px;translate:-50% 0;z-index:1;
+  margin:0;font-family:var(--mono);font-size:9px;letter-spacing:.08em;color:var(--dim-2);
+  white-space:nowrap;pointer-events:none;
+}
+
+/* ─── floating cards ────────────────────────────────────── */
+.dcard{
+  position:absolute;z-index:2;display:flex;flex-direction:column;
+  min-width:170px;min-height:96px;
+  background:linear-gradient(180deg,rgba(13,20,32,.90),rgba(8,13,21,.94));
+  border:1px solid var(--line);border-radius:11px;
+  box-shadow:0 18px 40px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04);
+  backdrop-filter:blur(9px);
+  overflow:hidden;
+  transition:border-color .18s,box-shadow .18s;
+}
+.dcard::before,.dcard::after{
+  content:"";position:absolute;width:9px;height:9px;pointer-events:none;
+  border-color:rgba(111,240,255,.5);border-style:solid;
+}
+.dcard::before{left:-1px;top:-1px;border-width:1px 0 0 1px}
+.dcard::after{right:-1px;bottom:-1px;border-width:0 1px 1px 0}
+.dcard.is-front{border-color:rgba(111,240,255,.32);box-shadow:0 22px 52px rgba(0,0,0,.55),0 0 0 1px rgba(111,240,255,.10)}
+.dcard.is-drag{cursor:grabbing;transition:none}
+.dcard-h{
+  flex:none;display:flex;align-items:center;gap:6px;
+  height:27px;padding:0 7px;cursor:grab;touch-action:none;
+  border-bottom:1px solid var(--line);
+  background:linear-gradient(180deg,rgba(20,30,46,.9),rgba(12,19,30,.6));
+}
+.dcard-h .dot{width:5px;height:5px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px rgba(111,240,255,.7);flex:none}
+.dcard-h h3{
+  margin:0;flex:1;min-width:0;
+  font-family:var(--mono);font-size:9px;font-weight:500;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.dcard-h .acts{display:flex;gap:2px}
+.dcard-h .acts button{
+  width:18px;height:18px;display:grid;place-items:center;padding:0;
+  background:none;border:0;border-radius:4px;color:var(--dim-2);font-size:12px;line-height:1;
+}
+.dcard-h .acts button:hover{background:rgba(255,255,255,.06);color:var(--ink)}
+.dcard-b{flex:1;min-height:0;padding:9px 10px;overflow:auto;font-family:var(--mono);font-size:10.5px;color:var(--ink)}
+.dcard-b canvas{width:100%;height:100%;min-height:52px}
+.dcard-r{
+  position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;
+  background:linear-gradient(135deg,transparent 48%,rgba(111,240,255,.35) 50%,transparent 54%);
+  touch-action:none;
+}
+.d-num{font-family:var(--disp);font-size:30px;font-weight:600;line-height:1;letter-spacing:-.02em;color:#fff}
+.d-num small{font-size:11px;font-weight:500;color:var(--dim);letter-spacing:.06em;margin-left:4px}
+.d-k{font-size:8.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim-2)}
+.d-row{display:flex;justify-content:space-between;gap:8px;padding:2px 0}
+.d-row b{font-weight:500;color:var(--ink)}
+.d-bar{height:4px;border-radius:2px;background:rgba(255,255,255,.07);overflow:hidden;margin:5px 0}
+.d-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),var(--pink));border-radius:2px}
+.d-list{margin:0;padding:0;list-style:none}
+.d-list li{padding:3px 0;border-bottom:1px dashed rgba(120,180,215,.10);color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.d-list li b{color:var(--ink);font-weight:500}
+.d-btn{
+  font-family:var(--mono);font-size:9px;letter-spacing:.1em;text-transform:uppercase;
+  background:rgba(111,240,255,.07);border:1px solid var(--line);border-radius:6px;
+  padding:5px 8px;color:var(--dim);
+}
+.d-btn:hover{color:var(--cyan);border-color:rgba(111,240,255,.4)}
+.d-btn.is-on{color:var(--pink);border-color:rgba(255,95,158,.45)}
+.dcam{width:100%;height:100%;object-fit:cover;border-radius:6px;background:#000;transform:scaleX(-1)}
+.dnote{
+  width:100%;height:100%;min-height:64px;resize:none;background:rgba(255,255,255,.03);
+  border:1px solid var(--line);border-radius:6px;color:var(--ink);font-family:var(--mono);font-size:10.5px;padding:6px;
+}
+.dnote:focus{outline:none;border-color:rgba(111,240,255,.45)}
+.card-palette{
+  position:absolute;right:12px;top:48px;z-index:9;width:210px;
+  display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:8px;
+  background:rgba(9,15,24,.97);border:1px solid var(--line-2);border-radius:10px;
+  box-shadow:0 20px 50px rgba(0,0,0,.6);
+}
+.card-palette[hidden]{display:none}
+.card-palette button{
+  font-family:var(--mono);font-size:9px;letter-spacing:.08em;text-transform:uppercase;
+  padding:7px 6px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.02);color:var(--dim);
+}
+.card-palette button:hover{color:var(--cyan);border-color:rgba(111,240,255,.4)}
+
+/* ─── captions ──────────────────────────────────────────── */
+.captions{
+  position:fixed;left:50%;bottom:clamp(84px,13vh,132px);translate:-50% 0;z-index:40;
+  width:min(880px,92vw);display:flex;flex-wrap:wrap;justify-content:center;gap:.28em;
+  padding:12px 18px;pointer-events:none;text-align:center;
+  font-family:var(--disp);font-size:clamp(15px,2.1vw,22px);font-weight:600;line-height:1.35;
+  letter-spacing:-.01em;text-shadow:0 2px 18px rgba(0,0,0,.9);
+  opacity:0;transition:opacity .22s;border-radius:14px;
+  background:radial-gradient(60% 120% at 50% 50%,rgba(4,7,12,.62),transparent 75%);
+}
+.captions.is-live{opacity:1}
+.captions .w{color:rgba(220,232,246,.55);transition:color .12s,transform .12s}
+.captions .w.is-now{color:#fff;transform:translateY(-1px)}
+.captions .w.is-past{color:rgba(220,232,246,.92)}
+
+/* ─── systems panel (24 upgrades) ───────────────────────── */
+.sys{
+  position:fixed;inset:0;z-index:70;display:flex;align-items:flex-end;justify-content:center;
+  background:rgba(3,5,9,.72);backdrop-filter:blur(6px);padding:0;
+}
+.sys[hidden]{display:none}
+.sys-panel{
+  width:min(1040px,100%);max-height:88vh;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,rgba(12,19,30,.99),rgba(7,11,18,.99));
+  border:1px solid var(--line-2);border-radius:16px 16px 0 0;
+  box-shadow:0 -20px 60px rgba(0,0,0,.6);
+}
+.sys-h{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+.sys-h h2{margin:0;font-size:14px;font-weight:600;letter-spacing:.02em}
+.sys-h .d-k{margin-left:auto}
+.sys-h button{
+  width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--line);
+  border-radius:7px;background:none;color:var(--dim);font-size:14px;
+}
+.sys-body{
+  padding:12px 14px 18px;overflow:auto;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(228px,1fr));gap:8px;
+}
+.sys-tile{
+  display:flex;flex-direction:column;gap:5px;text-align:left;
+  padding:10px;border:1px solid var(--line);border-radius:9px;background:rgba(255,255,255,.015);
+}
+.sys-tile:hover{border-color:rgba(111,240,255,.34);background:rgba(111,240,255,.04)}
+.sys-tile strong{font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink);font-weight:500}
+.sys-tile span{font-size:11px;color:var(--dim);line-height:1.4}
+.sys-tile em{font-family:var(--mono);font-size:8.5px;letter-spacing:.06em;font-style:normal;color:var(--dim-2)}
+.sys-tile.is-on{border-color:rgba(255,95,158,.4);background:rgba(255,95,158,.05)}
+.sys-tile.is-on em{color:var(--pink)}
+.sys-note{padding:0 16px 14px;margin:0;font-family:var(--mono);font-size:9px;color:var(--dim-2)}
+
+@media (max-width:760px){
+  .deskview{padding:8px 10px 18px}
+  .desk-stage{min-height:auto;display:flex;flex-direction:column;gap:8px;padding:10px;overflow:visible}
+  .desk-emblem{position:relative;left:auto;top:auto;translate:none;width:min(340px,78vw);margin:4px auto 2px;order:-1}
+  .desk-hint{display:none}
+  .dcard{position:relative!important;left:auto!important;top:auto!important;width:100%!important;height:auto!important;min-height:0}
+  .dcard-b{overflow:visible}
+  .dcard-r{display:none}
+  .dcard-h{cursor:default}
+  .desk-add{position:relative;right:auto;top:auto;align-self:flex-end;order:99}
+  .card-palette{position:relative;right:auto;top:auto;width:100%;order:100}
+  .sys-panel{border-radius:14px 14px 0 0;max-height:92vh}
+  .sys-body{grid-template-columns:1fr 1fr;gap:6px;padding:10px 10px 16px}
+  .sys-tile{padding:8px}
+  .captions{bottom:clamp(70px,11vh,96px);font-size:15px;padding:10px 12px}
+}
+
+/* view + gamma states driven by the command bar */
+.desk-stage.is-clear .dcard{opacity:0;pointer-events:none;transition:opacity .24s}
+.desk-stage.is-clear .desk-emblem{opacity:.75}
+body[data-gamma="lo"]{filter:brightness(.82)}
+body[data-gamma="hi"]{filter:brightness(1.18) saturate(1.12)}
+
+/* the desk owns the stage: keep the macropad out of it */
+body:has(.deskview.is-active) .macropad{display:none}
+
+/* panel must scroll inside itself, never push the note over the tiles */
+.sys-panel .sys-body{flex:1 1 auto;min-height:0}
+.sys-panel .sys-note{flex:none}
+@media (max-width:760px){
+  .cmdbar{flex-wrap:wrap;overflow:visible;padding:8px 10px;gap:5px}
+  .pill{font-size:9px;padding:5px 9px}
+}
+.sys-panel .sys-body{max-height:calc(88vh - 58px)}
+@media (max-width:760px){.sys-panel .sys-body{max-height:calc(92vh - 54px)}}

@@ -24,6 +24,7 @@
   function toast(title, text, tone) {
     const host = $('toasts');
     if (!host) return;
+    if (A() && A().flash) A().flash();
     const el = document.createElement('div');
     el.className = `toast${tone ? ' ' + tone : ''}`;
     el.innerHTML = `<i></i><p><b>${esc(title)}</b>${esc(text)}</p>`;
@@ -113,6 +114,9 @@
     body.textContent = text || '';
     host.appendChild(wrap);
     if (!(opts && opts.noScroll)) host.scrollTop = host.scrollHeight;
+    if (window.ELLA.hands2 && (who === 'me' || who === 'ella')) {
+      window.ELLA.hands2.meeting.note(who === 'me' ? 'you' : 'ella', text);
+    }
     return body;
   }
 
@@ -121,6 +125,7 @@
   async function send(text, opts) {
     const clean = String(text || '').trim();
     if (!clean) return;
+    if (window.ELLA.hands2) contactVoice = window.ELLA.hands2.contacts.get(clean);
     addMsg('me', clean);
     if (B()) B().pushMessage('me', clean);
     if (B()) B().broadcast(clean);
@@ -143,6 +148,25 @@
       return;
     }
 
+    /* The phrases that are a *hand* rather than a question: "chrome me X kholo",
+       "whatsapp pe Ali ko bhejo", "is page ka summary". They run through the
+       bridge, so the guardrails and the audit still apply. */
+    const H2 = window.ELLA.hands2;
+    if (H2) {
+      const hit = H2.intent(clean);
+      if (hit) {
+        setPresence('thinking');
+        const r = await H2.runIntent(hit);
+        setPresence('listening');
+        const answer = r && r.ok ? H2.describeResult(hit, r) : `Nahi ho paya: ${(r && r.error) || 'bridge ne jawab nahi diya'}`;
+        addMsg('ella', answer);
+        if (B()) B().pushMessage('ella', answer);
+        if (!(opts && opts.silent) && !app.muted) speak(answer, { tag: 'hand' });
+        log('hand', `${hit.hand} → ${r && r.ok ? 'ok' : 'fail'}`);
+        return;
+      }
+    }
+
     const body = addMsg('ella', '');
     const spawn = document.createElement('span');
     spawn.textContent = '…';
@@ -159,6 +183,13 @@
       : 0;
 
     try {
+      const wallet = window.ELLA.hands2 ? window.ELLA.hands2.cost.afford(clean.length) : { ok: true };
+      if (!wallet.ok) {
+        const msg = `Aaj ka budget khatam: ${wallet.why}. Kal reset hoga, ya SETTINGS me cap badha do.`;
+        addMsg('ella', msg);
+        if (!app.muted) speak(msg, { tag: 'cost' });
+        return;
+      }
       const route = B().route(clean);
       updateRouteChip(route);
       await B().ask(clean, {
@@ -179,6 +210,7 @@
           if (!buffer) { body.textContent = result.text || ''; }
           if (B()) B().pushMessage('ella', result.text || buffer);
           pendingReply = result;
+          if (window.ELLA.hands2) window.ELLA.hands2.cost.charge(clean.length + String(result.text || '').length);
         },
       });
     } catch (err) {
@@ -199,6 +231,18 @@
     if (app.muted) { toast('MUTED', 'Unmute in the top bar to hear her.', 'amber'); return; }
     const v = V();
     if (!v) return;
+    /* A voice per contact: if you just talked about someone with a saved voice,
+       this reply is spoken in it, then her own voice comes back. */
+    const H2 = window.ELLA.hands2;
+    if (H2 && contactVoice && v.applyCharacter) {
+      const back = v.settings.character;
+      v.applyCharacter(contactVoice);
+      const done = () => { if (back) v.applyCharacter(back); };
+      const p = v.speak(text, opts && opts.voiceOpts);
+      if (p && typeof p.then === 'function') p.then(done, done);
+      else setTimeout(done, 200);
+      return;
+    }
     v.speak(text, opts && opts.voiceOpts);
   }
 
@@ -216,6 +260,33 @@
     if (!v) return;
     const el = $('emotionChip');
     if (el) el.textContent = `emotion: ${v.settings.emotion}`;
+    const coreLabel = $('coreEmotion');
+    if (coreLabel) coreLabel.textContent = `${v.settings.character || 'warm'} · ${v.settings.emotion}`;
+  }
+
+  /* ── the desk lights ────────────────────────────────── */
+  let standby = false;
+  let contactVoice = null;
+
+  function applyTheme(day) {
+    document.body.classList.toggle('theme-day', !!day);
+    const chip = $('themeChip');
+    if (chip) chip.textContent = day ? 'NIGHT' : 'DAY';
+  }
+
+  function toggleTheme() {
+    const day = !document.body.classList.contains('theme-day');
+    applyTheme(day);
+    try { localStorage.setItem('ella.theme.v1', day ? 'day' : 'night'); } catch (e) { /* private mode */ }
+    log('ui.theme', day ? 'daylight desk' : 'night desk');
+  }
+
+  function toggleStandby() {
+    standby = !standby;
+    if (A() && A().standby) A().standby(standby);
+    const chip = $('standbyChip');
+    if (chip) chip.classList.toggle('is-on', standby);
+    log('ui.standby', standby ? 'core asleep, one dot left' : 'core awake');
   }
 
   function cycleEmotion() {
@@ -1198,6 +1269,8 @@
 
   function onAction(el) {
     const act = el.dataset.act;
+    if (act === 'theme') { toggleTheme(); return; }
+    if (act === 'standby') { toggleStandby(); return; }
     const fn = ACTIONS[act];
     if (fn) {
       const r = fn(el);
@@ -1603,6 +1676,18 @@
 
     if ($('avatarMeta')) $('avatarMeta').textContent = 'holo · voice-locked';
     if (window.ELLA.pair) window.ELLA.pair.init();
+    if (window.ELLA.hands2) {
+      window.ELLA.hands2.init({
+        say: (t) => { log('hands', t); toast('HANDS', t); },
+        toast: toast,
+        refresh: () => renderBridge(),
+      });
+    }
+    try {
+      const theme = localStorage.getItem('ella.theme.v1');
+      applyTheme(theme === 'day');
+    } catch (e) { applyTheme(false); }
+    if (A() && A().ignite) A().ignite();
     renderSkills();
     renderMissions();
     if (window.ELLA.missions) {

@@ -33,6 +33,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Sections">
     <button class="tab is-active" role="tab" aria-selected="true" data-view="home">HOME</button>
+    <button class="tab" role="tab" aria-selected="false" data-view="desk">DESK</button>
     <button class="tab" role="tab" aria-selected="false" data-view="eyes">EYES</button>
     <button class="tab" role="tab" aria-selected="false" data-view="talk">TALK</button>
     <button class="tab" role="tab" aria-selected="false" data-view="ask">ASK</button>
@@ -49,11 +50,23 @@
     </button>
     <button class="chip chip-bridge" id="bridgeChip" data-act="drawer" data-tab="hands" data-state="off" title="Laptop bridge — pair to give her hands">LINK <b>OFF</b></button>
     <span class="chip chip-clock" id="clock">00:00:00</span>
+    <button class="chip" data-act="theme" id="themeChip" title="Daylight or night desk">DAY</button>
+    <button class="chip" data-act="standby" id="standbyChip" title="She goes quiet, one dot stays">STANDBY</button>
     <button class="chip chip-icon" data-act="drawer" aria-label="Settings">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 7 19.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 13.7H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10.3 3V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
     </button>
   </div>
 </header>
+
+<nav class="cmdbar" aria-label="Desk commands">
+  <button class="pill" type="button" data-cmd="silent" id="pillSilent"><i></i>SILENT</button>
+  <button class="pill" type="button" data-cmd="talk" id="pillTalk"><i></i>TALK</button>
+  <button class="pill" type="button" data-cmd="clear" id="pillClear"><i></i>VIEW</button>
+  <button class="pill" type="button" data-cmd="camera" id="pillCamera"><i></i>CAMERA</button>
+  <button class="pill" type="button" data-cmd="hands" id="pillHands"><i></i>HANDS</button>
+  <button class="pill" type="button" data-cmd="gamma" id="pillGamma"><i></i>GAMMA</button>
+  <button class="pill" type="button" data-cmd="sys" id="pillSys"><i></i>SYSTEMS</button>
+</nav>
 
 <main class="deck">
 
@@ -110,6 +123,7 @@
               <span class="tag" id="avatarProvider">voice: —</span>
             </div>
             <div class="avatar-bottom">
+              <span class="core-emotion" id="coreEmotion">warm</span>
               <div class="vu" id="vu" aria-hidden="true"></div>
               <div class="avatar-acts">
                 <button class="btn btn-sm" data-act="mic" id="avatarMic">TALK</button>
@@ -282,6 +296,34 @@
   </section>
 
 </main>
+
+<section class="view deskview" data-view="desk" aria-label="Desk dashboard">
+  <div class="desk-stage" id="deskStage">
+    <div class="desk-emblem" aria-hidden="true">
+      <svg viewBox="0 0 400 400">
+        <defs>
+          <radialGradient id="eglow">
+            <stop offset="0" stop-color="#ff2d6f" stop-opacity=".50"/>
+            <stop offset=".65" stop-color="#ff2d6f" stop-opacity=".10"/>
+            <stop offset="1" stop-color="#ff2d6f" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <circle cx="200" cy="200" r="168" fill="url(#eglow)"/>
+        <circle cx="200" cy="200" r="124" class="er er-outer"/>
+        <circle cx="200" cy="200" r="96" class="er er-needle"/>
+        <circle cx="200" cy="200" r="72" class="er er-mid"/>
+        <g id="emblemTicks"></g>
+        <path class="eglyph" d="M152 200 L200 128 L248 200 L200 272 Z"/>
+        <path class="eglyph eglyph-in" d="M200 152 L230 200 L200 248 L170 200 Z"/>
+        <circle cx="200" cy="200" r="30" class="er er-core"/>
+      </svg>
+    </div>
+    <button class="desk-add" id="deskAdd" type="button">+ CARD</button>
+    <p class="desk-hint" id="deskHint">drag a card by its header · pull the corner to resize · layouts stay on this device</p>
+  </div>
+</section>
+
+<div class="captions" id="captions" aria-live="polite"></div>
 
 <footer class="ticker" aria-hidden="true">
   <div class="ticker-track" id="tickerTrack"></div>
@@ -612,8 +654,10 @@
         </div>
         <p class="d-note" id="bridgeStatus">not paired — she has no hands yet</p>
 
-        <h3 class="d-sub">THE PHONE · PAIR BY QR</h3>
-        <div class="pair-wrap">
+        <h3 class="d-sub">HANDS · WHAT SHE CAN DO</h3>
+        <div id="handsPanel" class="hands-panel"></div>
+
+        <h3 class="d-sub">THE PHONE · PAIR BY QR</h3>        <div class="pair-wrap">
           <canvas id="pairQr" width="220" height="220" aria-label="Pairing QR code"></canvas>
           <div class="pair-side">
             <label class="field"><span>PAIR CODE <em>from the bridge terminal</em></span>
@@ -676,15 +720,19 @@
 <script src="js/voice.js"></script>
 <script src="js/realtime.js"></script>
 <script src="js/core.js"></script>
+<script src="js/core3d.js"></script>
 <script src="js/vision.js"></script>
 <script src="js/brain.js"></script>
 <script src="js/recall.js"></script>
 <script src="js/bridge.js"></script>
+<script src="js/hands2.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/skills.js"></script>
 <script src="js/missions.js"></script>
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/pair.js"></script>
 <script src="js/app.js"></script>
+<script src="js/desk.js"></script>
+<script src="js/upgrades.js"></script>
 </body>
 </html>

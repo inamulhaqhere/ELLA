@@ -47,12 +47,19 @@
     if (!brain || !brain.guard) return { ok: true };
     const g = brain.guard.get();
     if (g.killed) return { ok: false, why: 'kill switch is on' };
-    const need = action === 'read' || action === 'list' || action === 'web' ? 'read'
-      : action === 'write' || action === 'undo' || action === 'patch' ? 'write'
-        : action === 'shell' ? 'shell'
-          : action === 'browser'
-            ? (['click', 'type', 'key'].includes(String((args || {}).act || 'tabs')) ? 'write' : 'read')
-            : action === 'open' || action === 'notify' || action === 'screenshot' ? 'read' : null;
+    const act = String((args || {}).act || '');
+    const need = action === 'read' || action === 'list' || action === 'web' || action === 'ocr' ? 'read'
+      : action === 'write' || action === 'undo' || action === 'patch' || action === 'repo' ? 'write'
+        : action === 'shell' || action === 'apps' ? 'shell'
+          : action === 'find' || action === 'clipboard'
+            ? (act === 'write' ? 'write' : 'read')
+            : action === 'whatsapp' || action === 'gmail'
+              ? (act === 'send' || act === 'draft' ? 'write' : 'read')
+              : action === 'form' ? 'write'
+                : action === 'ax' ? (act === 'click' ? 'write' : 'read')
+                  : action === 'browser'
+                    ? (['click', 'type', 'key'].includes(act || 'tabs') ? 'write' : 'read')
+                    : action === 'open' || action === 'notify' || action === 'screenshot' ? 'read' : null;
     if (need && g[need] === false) return { ok: false, why: `${need} is off in the guardrails` };
     return { ok: true };
   }
@@ -122,7 +129,8 @@
       return { ok: false, error: 'not paired' };
     }
     try {
-      const r = await call('/action', { token: settings.token, action, args: args || {} }, action === 'shell' ? 25000 : 15000);
+      const slow = action === 'shell' ? 25000 : action === 'whatsapp' || action === 'gmail' || action === 'repo' ? 45000 : 15000;
+      const r = await call('/action', { token: settings.token, action, args: args || {} }, slow);
       const detail = describe(action, args, r.result);
       audit(`bridge.${action}`, detail, false);
       if (r.result && r.result.undoId) lastUndo = r.result.undoId;
