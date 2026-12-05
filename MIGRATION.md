@@ -1,0 +1,95 @@
+# ELLA — migration and modernisation record
+
+What this app is, what was modernised, in what order, what must survive, and how to
+undo any single step. Phase plan and the wider product roadmap live in `PHASES.md`;
+this file is the migration ledger.
+
+## Inventory before the work started
+
+| Surface | State |
+|---|---|
+| Runtime | Browser only. Static files, no build step, no bundler, no package.json, no dependencies. |
+| Framework | None (vanilla ES2020, plain `<script>` tags). Nothing to codemod. |
+| Modules | `index.html` + `css/app.css` + `js/{widgets,voice,avatar,brain,app}.js`. |
+| Backend | None. Optional outbound calls: user's voice provider, user's model endpoint. |
+| State | Browser `localStorage` only, seven `ella.*` keys. |
+| Tests | None existed. Characterisation checks were added as pure functions were extracted. |
+
+No database, so no dual-write or backfill step applies: state is additive-only in the
+browser profile and a release is a file swap.
+
+## Migration order (one axis at a time)
+
+1. **Runtime surface** — the app was inert (`index.html` referenced three missing files).
+   Rebuilt shell first, so every later step had a working app to fall back to.
+2. **Feature surface, voice** — replaced the single browser-voice path with a provider
+   chain, then prosody, then timing. Each step ships behind the same `speak()` API.
+3. **Behaviour fidelity** — mouth shapes and pitch moved from one global value per reply
+   to per-clause and per-phoneme values, with the old behaviour still reachable
+   (`humanise: false` disables contour, inhale and jitter).
+
+## Ledger
+
+| Commit | What changed | Rollback |
+|---|---|---|
+| `f5c1963` | Shell rebuilt: HUD markup, CSS system, canvases (feeds, radar, emblem, wave, LED pad), avatar panel | `git reset --hard 5bb4045` |
+| `8c4d55b` | Stable idle waveform; honest provider badge instead of a fake "online" | revert `8c4d55b` |
+| `c0e1189` | Provider chain (ElevenLabs → MiniMax → Cartesia → OpenAI → Local TTS → browser); code-aware speech; per-sentence emotion; voice picker | revert `c0e1189` |
+| `8a7f396` | Character presets, thinking acknowledgement, room tone bed | revert `8a7f396` |
+| `8f7a185` | Sentence prefetch, clock-driven mood, replay last line | revert `8f7a185` |
+| `25087ae` | Per-emotion output level, compressor, soft barge-in | revert `25087ae` |
+| `84d7937` | This ledger, phase plan, preserved behaviour | revert `84d7937` |
+| `a8d6db5` | Vowel-driven mouth width, `progress()` from the engine, barge-in needs 2+ words | `git reset --hard 84d7937` |
+| `4d857f3` | Clause pitch contour, synthesised inhale, bilabial timing fix | `git reset --hard a8d6db5` |
+
+Whole-app rollback: `git reset --hard 5bb4045`.
+
+## What must be preserved exactly
+
+- Keyboard: `1`–`4` views, `Space` mic, `S` speak status, `Esc` closes drawer / cinema / speech.
+- `localStorage` keys and shape: `ella.voice.v1`, `ella.memory.v1`, `ella.brain.v1`,
+  `ella.audit.v1`, `ella.guard.v1`, `ella.nudges.v1`, `ella.session.v1`, `ella.handoff.v1`.
+  `load()` spreads saved settings over defaults, so old and new profiles both work.
+- Provider fallback order. Browser speech stays the floor: she is never mute.
+- Nothing leaves the machine except the provider calls the user configures.
+- `speak(text, opts)` keeps its signature; every voice change is internal to it.
+
+## Deprecated or replaced
+
+| Removed / replaced | By | Note |
+|---|---|---|
+| One `speechSynthesis` path | Provider chain with browser as fallback | Same public call |
+| Constant pitch per emotion | Per-clause contour (`clausePitchOffset`) | Deterministic; `humanise: false` restores flat pitch |
+| Loudness-only mouth open/close | Vowel + bilabial driven `vowelWidth` | Falls back to 0.5 on empty text |
+| Barge-in on any 2+ characters | 2+ words or 10+ characters | One-word noise no longer cuts her off |
+
+Next surface to retire: the fixed `--emotion` level in `setLevel()` once per-clause
+intensity lands; keep it until then, it is the only thing stopping clipping.
+
+## Cutover
+
+Every phase lands on `feat/ella-voice-and-hud` and is reviewed before merge; `main` stays
+servable the whole time. A release is a file swap — no server state to unwind, no schema
+step, no cache to purge beyond the browser.
+
+## Verification per phase
+
+```
+for f in js/*.js; do node --check "$f"; done      # syntax, all files
+node /tmp/ella-normalise-check.js                  # speech text normaliser, 6 cases
+node /tmp/ella-character-check.js                  # 4 characters set all five prosody fields
+node /tmp/ella-mood-check.js                       # characterForHour across 9 hour boundaries
+node /tmp/ella-gain-check.js                       # per-emotion level, all 8 emotions
+node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cases
+node /tmp/ella-pitch-check.js                      # clause pitch contour, 8 cases
+```
+
+UI smoke: open `http://127.0.0.1:3000` at 390px and 1280px, switch tabs, open the voice
+drawer, send one chat message.
+
+## Known gaps
+
+- Real ElevenLabs / MiniMax / Cartesia / OpenAI calls are unverified: they need the user's key.
+- The hosted preview check (`preview-check.vercel.run:3000`) 403s from this sandbox's egress
+  proxy, so UI was verified in the local browser instead.
+- Phase 5 LAN pairing is unbuilt; only the cross-window handoff exists.
