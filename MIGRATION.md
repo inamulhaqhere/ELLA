@@ -41,6 +41,7 @@ browser profile and a release is a file swap.
 | `84d7937` | This ledger, phase plan, preserved behaviour | revert `84d7937` |
 | `a8d6db5` | Vowel-driven mouth width, `progress()` from the engine, barge-in needs 2+ words | `git reset --hard 84d7937` |
 | `4d857f3` | Clause pitch contour, synthesised inhale, bilabial timing fix | `git reset --hard a8d6db5` |
+| next | Per-clause loudness ramp (`clauseGain`) | `git reset --hard 478fd6b` |
 
 Whole-app rollback: `git reset --hard 5bb4045`.
 
@@ -63,8 +64,8 @@ Whole-app rollback: `git reset --hard 5bb4045`.
 | Loudness-only mouth open/close | Vowel + bilabial driven `vowelWidth` | Falls back to 0.5 on empty text |
 | Barge-in on any 2+ characters | 2+ words or 10+ characters | One-word noise no longer cuts her off |
 
-Next surface to retire: the fixed `--emotion` level in `setLevel()` once per-clause
-intensity lands; keep it until then, it is the only thing stopping clipping.
+Per-clause intensity landed with `clauseGain` + `setClauseLevel`; `setLevel(emotion)` remains the
+per-reply baseline that the ramp starts from, so it stays.
 
 ## Cutover
 
@@ -82,6 +83,7 @@ node /tmp/ella-mood-check.js                       # characterForHour across 9 h
 node /tmp/ella-gain-check.js                       # per-emotion level, all 8 emotions
 node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cases
 node /tmp/ella-pitch-check.js                      # clause pitch contour, 8 cases
+node /tmp/ella-clause-gain-check.js                # per-clause loudness curve, 7 cases
 ```
 
 UI smoke: open `http://127.0.0.1:3000` at 390px and 1280px, switch tabs, open the voice

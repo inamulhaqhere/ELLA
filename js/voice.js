@@ -370,6 +370,27 @@
     level.gain.linearRampToValueAtTime(emotionGain(emotion), t + 0.12);
   }
 
+  /* Each clause sits at its own loudness: a thought that trails off is quieter
+     than the clause that opens it, and a question leans in. Deterministic, so a
+     replayed line keeps the same shape. */
+  function clauseGain(text, index, isLast) {
+    const s = String(text || '');
+    let g = 1;
+    if (index > 0) g -= 0.04;
+    if (/\?["'”’)]*$/.test(s)) g += 0.06;
+    if (isLast) g -= 0.1;
+    if (s.length < 18) g -= 0.03;
+    return clamp(g, 0.78, 1.08);
+  }
+
+  function setClauseLevel(emotion, gain) {
+    if (!ctx || !level) return;
+    const t = ctx.currentTime;
+    level.gain.cancelScheduledValues(t);
+    level.gain.setValueAtTime(level.gain.value, t);
+    level.gain.linearRampToValueAtTime(emotionGain(emotion) * gain, t + 0.09);
+  }
+
   /* A person does not cut off mid-word; she lifts off it. */
   function fadeOutAndStop() {
     if (!ctx || !master) {
@@ -803,7 +824,9 @@
         const local = detectEmotion(c);
         if (local && local !== overall) emo = local;
       }
-      return shape(c, emo, cfg, i, i === clauses.length - 1);
+      const s = shape(c, emo, cfg, i, i === clauses.length - 1);
+      s.emotion = emo;
+      return s;
     });
 
     const chain = [cfg.provider];
@@ -838,6 +861,9 @@
       // a real inhale before a new thought; masking it with a pause is what
       // makes joined sentences sound like one person breathing, not clips
       if (i > 0 && cfg.humanise && shaped.breath > 0.3) playBreath(shaped.breath, token);
+
+      // each clause at its own level; without this a whole reply sits at one flat volume
+      if (cfg.humanise) setClauseLevel(shaped.emotion || overall, clauseGain(shaped.text, i, i === shapedClauses.length - 1));
 
       for (const candidate of chain) {
         if (token !== speakToken) break;
@@ -1049,6 +1075,7 @@
     applyCharacter,
     CHARACTERS,
     clausePitchOffset,
+    clauseGain,
     /* A half-word the moment you stop talking, so the wait never feels dead.
        Real reply interrupts it the same way any other speech does. */
     ack() {
