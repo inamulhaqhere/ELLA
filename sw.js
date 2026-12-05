@@ -2,7 +2,7 @@
    go to the network; nothing private is ever cached. */
 'use strict';
 
-const CACHE = 'ella-shell-v2';
+const CACHE = 'ella-shell-v3';
 const SHELL = [
   './',
   'index.html',
@@ -22,7 +22,6 @@ const SHELL = [
   'js/vendor/qrcode.js',
   'js/pair.js',
   'js/app.js',
-  'assets/ella-portrait.jpg',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',
