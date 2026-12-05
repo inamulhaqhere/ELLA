@@ -68,6 +68,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 12 | `server/persona.py` teaches the voice markup the chain already implements (one tag per reply, only where a person would show it); the browser voices no longer read a tag out loud (`spokenText` in `js/voice.js`, `speaksAloud` in `web/src/voice.ts`) | prompts for models that ignore tags (they just get a short rule), server-side stripping, classic panel prosody | revert this commit |
 | 13 | A clause that arrives without a feeling gets one read from its words (`infer_emotion`): Hinglish and English cues, two-point floor; a client-sent emotion still wins | explicit emotion from a client, neutral text stays on the preset | revert this commit |
 | 14 | `synthesize_stream` shapes each clause (`clause_delivery`): question lifts, closing line settles and slows, last clause breathes more, feeling inferred per clause; same rules as the HUD's `contour()` | client-sent pace/pitch/breath as the base value, neighbour context, stream frame format | revert this commit |
+| 15 | `js/api.js` converts the panel's pitch ratio (−1..1) into the semitones `Delivery.pitch` means, clamped to ±6 — before this every lift was a fraction of a semitone | HUD path (already semitones), direct ElevenLabs/MiniMax calls from the panel | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.

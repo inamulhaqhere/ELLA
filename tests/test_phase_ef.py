@@ -708,3 +708,22 @@ def run_collect(agen):
         return [frame async for frame in agen]
 
     return run(go())
+
+
+def test_delivery_pitch_is_semitones_over_the_preset():
+    """The panel sends a ratio and converts to semitones; the server adds them to
+    the character's own pitch in whole semitones and never goes wild."""
+    night = tts.preset("night")                      # pitch -2
+    lift = tts.preset("night", tts.Delivery(pitch=2.4))
+    drop = tts.preset("night", tts.Delivery(pitch=-2.4))
+    assert lift.pitch == night.pitch + 2
+    assert drop.pitch == night.pitch - 2
+    assert tts.preset("night", tts.Delivery(pitch=99)).pitch == 12
+
+
+def test_pitch_ratio_to_semitones_matches_the_panel_js():
+    import pathlib
+    """js/api.js multiplies the -1..1 ratio by 6 (clamped), so a ratio of 0.4 is
+    2.4 semitones, not 0.4 — the bug this guards against."""
+    src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "api.js").read_text()
+    assert "p.pitch * 6" in src

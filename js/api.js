@@ -210,7 +210,8 @@
       body: JSON.stringify({
         text, style: style || 'night',
         pace: Number.isFinite(p.pace) ? p.pace : 1,
-        pitch: Number.isFinite(p.pitch) ? p.pitch : 0,
+        // js/voice.js carries pitch as a ratio (-1..1); the server wants semitones
+        pitch: Number.isFinite(p.pitch) ? Math.max(-6, Math.min(6, p.pitch * 6)) : 0,
         intensity: Number.isFinite(p.intensity) ? p.intensity : null,
         breath: Number.isFinite(p.breath) ? p.breath : 0,
         voice: p.voice || '',
