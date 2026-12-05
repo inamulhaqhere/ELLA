@@ -1,6 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm --prefix web install --no-audit --no-fund && npm --prefix web run build && rm -rf dist && mkdir -p dist/hud && cp index.html manifest.webmanifest sw.js dist/ && cp -r css js icons dist/ && cp -r web/dist/. dist/hud/",
   "outputDirectory": "dist",
   "cleanUrls": false,
   "trailingSlash": false,
