@@ -830,7 +830,10 @@
         }
       }
 
-      if (s.photoImg) drawPhoto(box.w, box.h);
+      const portraitLive = !!(window.ELLA && window.ELLA.portrait && window.ELLA.portrait.active());
+      if (portraitLive) {
+        // the photo face draws itself on its own canvas; keep the levels, skip the paint
+      } else if (s.photoImg) drawPhoto(box.w, box.h);
       else {
         drawBackground(box.w, box.h);
         const scale = Math.min(box.w / DW, box.h / DH) * 1.13;
@@ -877,6 +880,16 @@
       if (saved) api.setPhoto(saved);
     },
     hasPhoto: () => !!s.photoImg,
+    levels: () => ({
+      open: s.mouthOpen,
+      wide: s.mouthWide,
+      blink: s.blink,
+      amp: s.ampSmooth,
+      gazeX: s.gazeX,
+      gazeY: s.gazeY,
+      state: s.state,
+      t: s.t,
+    }),
     vowelWidth,
   };
 

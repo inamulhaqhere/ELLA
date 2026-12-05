@@ -2,18 +2,28 @@
    go to the network; nothing private is ever cached. */
 'use strict';
 
-const CACHE = 'ella-shell-v1';
+const CACHE = 'ella-shell-v2';
 const SHELL = [
   './',
   'index.html',
   'css/app.css',
   'js/widgets.js',
+  'js/telemetry.js',
   'js/voice.js',
+  'js/realtime.js',
   'js/avatar.js',
+  'js/portrait.js',
+  'js/vision.js',
   'js/brain.js',
+  'js/recall.js',
   'js/bridge.js',
   'js/tasks.js',
+  'js/skills.js',
+  'js/missions.js',
+  'js/vendor/qrcode.js',
+  'js/pair.js',
   'js/app.js',
+  'assets/ella-portrait.jpg',
   'manifest.webmanifest',
   'icons/icon.svg',
   'icons/icon-192.png',

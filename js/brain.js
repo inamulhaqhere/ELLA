@@ -41,6 +41,8 @@
         text: clean.slice(0, 400),
         at: Date.now(),
         pinned: !!(opts && opts.pinned),
+        source: (opts && opts.source) || 'said',
+        confidence: opts && opts.confidence != null ? opts.confidence : 1,
       };
       list.unshift(entry);
       store.set(K.mem, list.slice(0, 400));
@@ -555,6 +557,7 @@
       let full = '';
       let usedRoute = chosen;
       let usedProvider = null;
+      const t0 = performance.now();
 
       try {
         if (tryLocal) { usedProvider = 'local'; full = await run('local'); }
@@ -591,6 +594,18 @@
 
       setPresence('idle');
       audit.log('chat', `${usedProvider || 'none'} · ${String(text).slice(0, 60)}`);
+      const T = window.ELLA && window.ELLA.telemetry;
+      if (T) {
+        T.record({
+          kind: 'llm',
+          provider: usedProvider === 'local' ? 'ollama' : (usedProvider || 'none'),
+          model: usedRoute === 'local' ? cfg.localModel : cfg.cloudModel,
+          ms: Math.round(performance.now() - t0),
+          tokensIn: T.estimateTokens(messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join(' ')),
+          tokensOut: T.estimateTokens(full),
+          ok: usedProvider !== 'offline',
+        });
+      }
       if (h.onDone) h.onDone({ text: full, route: usedRoute, provider: usedProvider });
       if (abortCurrent === controller) abortCurrent = null;
       return { text: full, route: usedRoute, provider: usedProvider };

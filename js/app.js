@@ -126,6 +126,23 @@
     if (B()) B().broadcast(clean);
     log('chat.in', clean.slice(0, 70));
 
+    const rt = window.ELLA.realtime;
+    if (rt && rt.live()) {
+      if (rt.sendText(clean)) {
+        addMsg('sys', 'live voice — her answer comes back as audio');
+        return;
+      }
+    }
+
+    const skillAns = window.ELLA.skills ? await window.ELLA.skills.answer(clean) : null;
+    if (skillAns) {
+      addMsg('ella', skillAns);
+      if (B()) B().pushMessage('ella', skillAns);
+      if (!(opts && opts.silent) && !app.muted) speak(skillAns, { tag: 'skill' });
+      log('skill.answer', skillAns.slice(0, 70));
+      return;
+    }
+
     const body = addMsg('ella', '');
     const spawn = document.createElement('span');
     spawn.textContent = '…';
@@ -175,6 +192,7 @@
     pendingReply = null;
     if (reply && voiceOn) speak(reply, { tag: 'chat' });
     if (reply && W()) W().setLedText(reply.slice(0, 48));
+    if (window.ELLA.recall) window.ELLA.recall.extract(clean);
   }
 
   function speak(text, opts) {
@@ -353,6 +371,7 @@
         screenRaf = requestAnimationFrame(paint);
       };
       app.screenVideo = video;
+      window.ELLA.screenVideo = video;
       paint();
       if ($('screenMeta')) $('screenMeta').textContent = 'live';
       if ($('screenNote')) $('screenNote').textContent = 'Sharing. Say “read it” or press READ IT.';
@@ -437,9 +456,71 @@
     }
     items.slice(0, 40).forEach((m) => {
       const li = document.createElement('li');
-      li.innerHTML = `<span class="m-b">${esc(m.text)}</span><time>${timeAgo(m.at)}</time><button class="m-del" aria-label="Delete memory" data-mem="${m.id}">×</button>`;
+      const tag = m.source === 'auto' ? '<em class="m-auto">AUTO</em>' : '';
+      li.innerHTML = `<span class="m-b">${tag}${esc(m.text)}</span><time>${timeAgo(m.at)}</time><button class="m-del" aria-label="Delete memory" data-mem="${m.id}">×</button>`;
       list.appendChild(li);
     });
+  }
+
+  /* ── skills UI ───────────────────────────────────────── */
+  function renderSkills() {
+    const S = window.ELLA.skills;
+    if (!S) return;
+    const c = S.cfg();
+    if ($('skIcs')) $('skIcs').value = c.ics || '';
+    if ($('skRepo')) $('skRepo').value = c.ghRepo || '';
+    if ($('skGh')) $('skGh').value = c.ghToken || '';
+    if ($('skSpotify')) $('skSpotify').value = c.spotify || '';
+  }
+
+  function saveSkills() {
+    const S = window.ELLA.skills;
+    if (!S) return;
+    S.save({
+      ics: ($('skIcs') && $('skIcs').value.trim()) || '',
+      ghRepo: ($('skRepo') && $('skRepo').value.trim()) || '',
+      ghToken: ($('skGh') && $('skGh').value.trim()) || '',
+      spotify: ($('skSpotify') && $('skSpotify').value.trim()) || '',
+    });
+  }
+
+  async function skillRun(label, fn) {
+    const out = $('skOut');
+    const status = $('skStatus');
+    if (status) status.textContent = `${label}: working…`;
+    let r;
+    try { r = await fn(); } catch (err) { r = { ok: false, error: String(err.message || err) }; }
+    if (out) {
+      out.hidden = false;
+      out.textContent = r.ok ? (r.text || 'done') : r.error;
+    }
+    if (status) status.textContent = r.ok ? `${label}: ok` : `${label}: ${r.error}`;
+    if (r.ok && r.text) speak(r.text, { tag: 'skill' });
+    log('skill.run', `${label}: ${(r.ok ? r.text : r.error || '').slice(0, 60)}`);
+  }
+
+  /* ── missions UI ─────────────────────────────────────── */
+  function renderMissions() {
+    const M = window.ELLA.missions;
+    const list = $('missionList');
+    if (!M || !list) return;
+    const items = M.all();
+    if (!items.length) {
+      list.innerHTML = '<li class="mem-empty">No missions yet. Queue an outcome and she works it step by step.</li>';
+      return;
+    }
+    list.innerHTML = items.map((m) => {
+      const steps = (m.steps || []).map((s) => `<i class="ms ${s.status || 'todo'}">${esc(s.text || s.kind || '')}</i>`).join('');
+      const approve = m.status === 'waiting'
+        ? '<button class="btn btn-sm" data-mact="approve" data-mission="' + m.id + '">YES</button><button class="btn btn-sm btn-ghost" data-mact="deny" data-mission="' + m.id + '">NO</button>'
+        : `<button class="btn btn-sm btn-ghost" data-mact="run" data-mission="${m.id}">RUN</button>`;
+      return `<li class="mission" data-status="${m.status}">
+        <div class="mission-top"><b>${esc(m.goal)}</b><time>${timeAgo(m.at)}</time></div>
+        <p class="mission-state">${m.status}${m.report ? ' — ' + esc(m.report) : ''}</p>
+        ${steps ? `<div class="mission-steps">${steps}</div>` : ''}
+        <div class="core-actions">${approve}<button class="btn btn-sm btn-ghost" data-mact="remove" data-mission="${m.id}">×</button></div>
+      </li>`;
+    }).join('');
   }
 
   function timeAgo(ts) {
@@ -731,17 +812,23 @@
   }
 
   function startDrift() {
-    let net = 72.7, cpu = 34, temp = 41;
-    setInterval(() => {
-      net = Math.max(12, Math.min(96, net + (Math.random() - 0.5) * 5));
-      cpu = Math.max(6, Math.min(92, cpu + (Math.random() - 0.5) * 7));
-      temp = Math.max(36, Math.min(74, temp + (Math.random() - 0.5) * 1.4));
-      if ($('chipNet')) $('chipNet').textContent = net.toFixed(1);
-      if ($('chipCpu')) $('chipCpu').textContent = String(Math.round(cpu));
-      if ($('tempValue')) $('tempValue').innerHTML = `${Math.round(temp)}<small>°C</small>`;
-      if ($('loadValue')) $('loadValue').textContent = String(Math.round(temp));
-      if ($('teleValue')) $('teleValue').textContent = (96 + Math.random() * 3).toFixed(1);
-    }, 2400);
+    // real readings only: the network downlink the browser reports and the JS heap
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    const readReal = () => {
+      if ($('chipNet')) {
+        $('chipNet').textContent = conn && conn.downlink
+          ? Number(conn.downlink).toFixed(1)
+          : (conn && conn.effectiveType ? conn.effectiveType : '—');
+      }
+      if ($('chipCpu')) {
+        const m = performance.memory;
+        $('chipCpu').textContent = m ? (m.usedJSHeapSize / 1048576).toFixed(0) : '—';
+      }
+      const S = window.ELLA && window.ELLA.telemetry;
+      if (S) S.render();
+    };
+    readReal();
+    setInterval(readReal, 3000);
 
     const lines = [
       ['boot', 'cold start complete · 1.42s'],
@@ -819,6 +906,95 @@
     handoff: () => doHandoff(),
     screen: () => shareScreen(),
     'screen-read': () => readScreen(),
+    camera: async () => {
+      const r = await window.ELLA.vision.startCamera();
+      if (!r.ok) { toast('EYES', r.error, 'amber'); return; }
+      if ($('screenMeta')) $('screenMeta').textContent = 'camera';
+      if ($('screenNote')) $('screenNote').textContent = 'Camera on. Press WATCH and she will tell you when something changes.';
+      toast('EYES', 'Camera on.', 'pink');
+    },
+    'vision-watch': () => {
+      const vis = window.ELLA.vision;
+      if (!vis) return;
+      if (vis.watching()) { vis.watch(false); toast('EYES', 'Watch off.'); return; }
+      vis.watch(true, {
+        every: 10000,
+        onState: (state, text) => {
+          if ($('screenMeta')) $('screenMeta').textContent = state;
+          if ($('screenNote') && text) $('screenNote').textContent = text;
+        },
+        onChange: (text) => { addMsg('ella', text); speak(text, { tag: 'watch' }); },
+      });
+      toast('EYES', 'Watching — she speaks only when the frame changes.', 'pink');
+    },
+    'face-mode': () => {
+      const p = window.ELLA.portrait;
+      if (!p || !p.ready()) { toast('FACE', 'The photo face is not loaded.', 'amber'); return; }
+      const on = p.toggle();
+      toast('FACE', on ? 'Photo face, lit and breathing.' : 'Vector face.', on ? 'pink' : null);
+    },
+    'mem-deep': async () => {
+      const r = await window.ELLA.recall.deepPass();
+      if (!r.ok) { toast('MEMORY', r.error, 'amber'); return; }
+      renderMemory();
+      toast('MEMORY', r.added.length ? `${r.added.length} fact${r.added.length === 1 ? '' : 's'} kept.` : 'Nothing durable in that conversation.', r.added.length ? 'pink' : null);
+    },
+    'sk-save': () => {
+      saveSkills();
+      renderSkills();
+      toast('SKILLS', 'Saved in this browser only.', 'pink');
+    },
+    'sk-cal': () => skillRun('Calendar', () => window.ELLA.skills.calendar(5)),
+    'sk-gh': () => skillRun('GitHub', () => window.ELLA.skills.github()),
+    'sk-now': () => skillRun('Spotify', () => window.ELLA.skills.spotify()),
+    'sk-play': () => skillRun('Spotify', () => window.ELLA.skills.spotify('play')),
+    'sk-pause': () => skillRun('Spotify', () => window.ELLA.skills.spotify('pause')),
+    'mission-add': () => {
+      const goal = $('missionGoal') && $('missionGoal').value.trim();
+      if (!goal) { toast('MISSION', 'Give her an outcome first.', 'amber'); return; }
+      const m = window.ELLA.missions.add(goal);
+      if (!m) return;
+      $('missionGoal').value = '';
+      renderMissions();
+      toast('MISSION', 'Queued. She starts now.', 'pink');
+      window.ELLA.missions.start(m.id).then(renderMissions);
+    },
+    'brief-now': async () => {
+      const text = await window.ELLA.missions.brief(true);
+      addMsg('ella', text);
+      speak(text, { tag: 'brief' });
+    },
+    'notify-allow': async () => {
+      const p = await window.ELLA.pair.askNotify();
+      toast('LINK', p === 'granted' ? 'Notifications on.' : `Browser says: ${p}.`, p === 'granted' ? 'pink' : 'amber');
+    },
+    'rt-connect': async () => {
+      const key = $('rtKey') && $('rtKey').value.trim();
+      const provider = ($('rtProvider') && $('rtProvider').value) || 'openai';
+      if (!key) { toast('LIVE', 'Paste the provider key first — it is not stored.', 'amber'); return; }
+      if ($('rtStatus')) $('rtStatus').textContent = 'connecting…';
+      const r = await window.ELLA.realtime.connect(provider, key, {
+        onState: (s, e) => {
+          if ($('rtStatus')) $('rtStatus').textContent = e ? `${s} — ${e}` : s;
+          if (s === 'live') toast('LIVE', 'Speech-to-speech is live.', 'pink');
+        },
+        onText: (t) => { addMsg('ella', t); if (B()) B().pushMessage('ella', t); },
+        onError: (e) => toast('LIVE', String(e), 'amber'),
+      });
+      if (!r.ok) {
+        if ($('rtStatus')) $('rtStatus').textContent = r.error;
+        toast('LIVE', r.error, 'amber');
+      }
+    },
+    'rt-close': async () => {
+      await window.ELLA.realtime.close();
+      if ($('rtStatus')) $('rtStatus').textContent = 'not connected — the normal voice chain is in use';
+      toast('LIVE', 'Hang up. Back to the cascade.', null);
+    },
+    'pair-share': async () => {
+      const ok = await window.ELLA.pair.share();
+      toast('LINK', ok ? 'Link copied or shared.' : 'Copy the link by hand.', ok ? 'pink' : 'amber');
+    },
     'fetch-voices': async () => {
       const v = V();
       const pick = $('vVoicePick');
@@ -971,7 +1147,13 @@
   function onAction(el) {
     const act = el.dataset.act;
     const fn = ACTIONS[act];
-    if (fn) { fn(el); return; }
+    if (fn) {
+      const r = fn(el);
+      if (r && typeof r.catch === 'function') {
+        r.catch((err) => toast('UI', String((err && err.message) || err), 'amber'));
+      }
+      return;
+    }
     log('ui.act', act || 'unknown');
   }
 
@@ -1050,6 +1232,26 @@
       });
     }
 
+    const missionList = $('missionList');
+    if (missionList) {
+      missionList.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-mact]');
+        if (!btn || !window.ELLA.missions) return;
+        const id = btn.dataset.mission;
+        const act = btn.dataset.mact;
+        if (act === 'run') window.ELLA.missions.start(id).then(renderMissions);
+        if (act === 'approve') { window.ELLA.missions.approve(id); renderMissions(); }
+        if (act === 'deny') { window.ELLA.missions.deny(id); renderMissions(); }
+        if (act === 'remove') { window.ELLA.missions.remove(id); renderMissions(); }
+      });
+    }
+    if ($('memAuto')) {
+      $('memAuto').addEventListener('change', (e) => {
+        window.ELLA.recall.setSetting(e.target.checked);
+        toast('MEMORY', e.target.checked ? 'She pulls facts out as you talk.' : 'Auto-extraction off.', null);
+      });
+    }
+
     const photo = $('photoInput');
     if (photo) {
       photo.addEventListener('change', () => {
@@ -1057,8 +1259,9 @@
         if (!file) return;
         const reader = new FileReader();
         reader.onload = () => {
+          if (window.ELLA.portrait) window.ELLA.portrait.enable(false);
           A().setPhoto(reader.result);
-          toast('FACE', 'Photo mode on — she keeps breathing and lighting up when she talks.', 'pink');
+          toast('FACE', 'Your photo is on — breathing and lighting up when she talks.', 'pink');
         };
         reader.readAsDataURL(file);
       });
@@ -1362,11 +1565,31 @@
     wireBrain();
 
     if (A() && A().restorePhoto) A().restorePhoto();
+    if (window.ELLA.portrait) window.ELLA.portrait.init();
     if ($('avatarMeta')) $('avatarMeta').textContent = 'vector · 60fps';
+    if (window.ELLA.pair) window.ELLA.pair.init();
+    renderSkills();
+    renderMissions();
+    if (window.ELLA.missions) {
+      window.ELLA.missions.onUpdate = () => renderMissions();
+      window.ELLA.missions.onApproval = () => renderMissions();
+    }
+    if (window.ELLA.recall && $('memAuto')) $('memAuto').checked = window.ELLA.recall.setting();
     if ($('chatMeta')) $('chatMeta').textContent = `session ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
     if (W()) W().setLedText('ELLA · HELLO, WORLD');
 
     setTab('home');
+
+    setTimeout(async () => {
+      if (!window.ELLA.missions) return;
+      try {
+        const text = await window.ELLA.missions.brief();
+        if (!text) return;
+        addMsg('ella', text);
+        if (B()) B().pushMessage('ella', text);
+        if (!app.muted) speak(text, { tag: 'brief' });
+      } catch (e) { /* the brief is a bonus, not a boot requirement */ }
+    }, 5000);
     addMsg('sys', 'Desk online. Say “ella” with the mic on, or type. Nothing leaves this machine except the model calls you configure.');
     if (initial && initial.wake && V() && V().recSupported) {
       // arm the wake word only after a gesture: browsers block mic without one

@@ -42,8 +42,8 @@
     <button class="chip chip-presence" id="presenceChip" data-act="drawer" data-tab="voice" title="Presence state — open voice lab">
       <span class="pulse" id="presenceDot"></span><span id="presenceText">IDLE</span>
     </button>
-    <span class="chip" id="chipNetWrap">NET <b id="chipNet">0.0</b><i>MB/s</i></span>
-    <span class="chip">CPU <b id="chipCpu">0</b><i>%</i></span>
+    <span class="chip" id="chipNetWrap">NET <b id="chipNet">—</b><i>Mb/s</i></span>
+    <span class="chip">HEAP <b id="chipCpu">—</b><i>MB</i></span>
     <button class="chip chip-live" data-act="mic" id="micChip" title="Talk to Ella (space)">
       <span class="pulse"></span><span id="micLabel">MIC</span>
     </button>
@@ -114,9 +114,10 @@
               <div class="avatar-acts">
                 <button class="btn btn-sm" data-act="mic" id="avatarMic">TALK</button>
                 <button class="btn btn-sm btn-ghost" data-act="drawer" data-tab="voice">VOICE LAB</button>
-                <label class="photo-drop" title="Use a photo for the face">
+                <button class="btn btn-sm btn-ghost" data-act="face-mode" title="Switch between the photo face and the vector face">PHOTO</button>
+                <label class="photo-drop" title="Use your own photo for the face">
                   <input type="file" accept="image/*" id="photoInput" hidden>
-                  <span>PHOTO</span>
+                  <span>UPLOAD</span>
                 </label>
               </div>
             </div>
@@ -151,10 +152,10 @@
             </div>
           </article>
           <article class="panel panel-mini">
-            <header class="panel-h"><span class="led"></span><h2>LOAD</h2><span class="meta">CORES</span></header>
+            <header class="panel-h"><span class="led"></span><h2>SPEND</h2><span class="meta">TODAY</span></header>
             <div class="panel-b">
-              <div class="big"><span id="loadValue">41</span><small>°C</small></div>
-              <p class="sub" id="loadSub">threads 12 · idle</p>
+              <div class="big"><small>$</small><span id="loadValue">0.00</span></div>
+              <p class="sub" id="loadSub">no calls yet</p>
               <canvas id="bars"></canvas>
             </div>
           </article>
@@ -190,6 +191,8 @@
               <div class="core-actions">
                 <button class="btn btn-sm" data-act="screen">SHARE WINDOW</button>
                 <button class="btn btn-sm btn-ghost" data-act="screen-read">READ IT</button>
+                <button class="btn btn-sm btn-ghost" data-act="camera">CAMERA</button>
+                <button class="btn btn-sm btn-ghost" data-act="vision-watch">WATCH</button>
               </div>
             </div>
           </div>
@@ -245,14 +248,16 @@
 
   <section class="col col-right" aria-label="Telemetry cards">
     <article class="card">
-      <p class="card-k">THROUGHPUT</p>
-      <p class="card-v">72.7<small>MB/s</small></p>
+      <p class="card-k">MODEL LATENCY</p>
+      <p class="card-v" id="tempValue">—<small>ms</small></p>
+      <p class="card-n" id="tempNote">median of today's calls</p>
       <canvas class="card-spark" data-scene="spark2"></canvas>
     </article>
     <article class="card">
-      <p class="card-k">TEMPERATURE</p>
-      <p class="card-v" id="tempValue">41<small>°C</small></p>
-      <div class="meter"><i style="--w:41%"></i></div>
+      <p class="card-k">TOKENS TODAY</p>
+      <p class="card-v" id="tokValue">0</p>
+      <p class="card-n" id="tokNote">in + out · this browser only</p>
+      <div class="meter"><i id="tokMeter" style="--w:0%"></i></div>
     </article>
     <article class="card">
       <p class="card-k">BATTERY</p>
@@ -320,6 +325,8 @@
       <button class="dt is-active" data-dtab="voice" role="tab">VOICE</button>
       <button class="dt" data-dtab="brain" role="tab">BRAIN</button>
       <button class="dt" data-dtab="memory" role="tab">MEMORY</button>
+      <button class="dt" data-dtab="skills" role="tab">SKILLS</button>
+      <button class="dt" data-dtab="missions" role="tab">MISSIONS</button>
       <button class="dt" data-dtab="guard" role="tab">GUARDRAILS</button>
       <button class="dt" data-dtab="hands" role="tab">HANDS</button>
       <button class="dt" data-dtab="plan" role="tab">PLAN</button>
@@ -453,6 +460,25 @@
           <button class="btn btn-sm" data-act="voice-test">SPEAK</button>
         </div>
         <p class="d-note" id="voiceStatus">Keys stay in this browser's localStorage. Nothing is sent anywhere except to the provider you pick.</p>
+
+        <h3 class="d-sub">SPEECH-TO-SPEECH · NO CASCADE</h3>
+        <p class="d-note">One socket carries your voice in and her voice out: no STT→LLM→TTS gap, and she can be interrupted mid-sentence. Needs the provider's own key.</p>
+        <div class="field-row">
+          <label class="field"><span>PROVIDER</span>
+            <select id="rtProvider">
+              <option value="openai">OpenAI Realtime · gpt-4o</option>
+              <option value="gemini">Gemini Live · flash</option>
+            </select>
+          </label>
+          <label class="field"><span>KEY</span>
+            <input type="password" id="rtKey" placeholder="sk_… / AIza…" autocomplete="off">
+          </label>
+        </div>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="rt-connect">CONNECT</button>
+          <button class="btn btn-sm btn-ghost" data-act="rt-close">HANG UP</button>
+        </div>
+        <p class="d-note" id="rtStatus">not connected — the normal voice chain is in use</p>
       </section>
 
       <section class="dview" data-dview="brain">
@@ -488,10 +514,70 @@
           <button class="btn btn-sm" data-act="mem-add">KEEP</button>
         </div>
         <ul class="mem-list" id="memList"></ul>
+        <div class="toggles">
+          <label class="tg"><input type="checkbox" id="memAuto" checked><span>pull facts out of the conversation by herself</span></label>
+        </div>
         <div class="core-actions">
+          <button class="btn btn-sm" data-act="mem-deep">DEEPER PASS</button>
           <button class="btn btn-sm btn-ghost" data-act="mem-export">EXPORT JSON</button>
           <button class="btn btn-sm btn-ghost" data-act="mem-clear">CLEAR ALL</button>
         </div>
+        <p class="d-note" id="memNote">Facts she extracts are marked AUTO — forget any of them with one tap.</p>
+      </section>
+
+      <section class="dview" data-dview="skills">
+        <p class="d-lead">Her hands reach the shell and the files. These reach your real life: calendar, GitHub, Spotify and mail. Read-only unless you press something that writes.</p>
+
+        <h3 class="d-sub">CALENDAR · .ICS FEED</h3>
+        <label class="field"><span>ICS URL <em>Google/Outlook secret address works</em></span>
+          <input type="url" id="skIcs" placeholder="https://calendar.google.com/…/basic.ics" autocomplete="off">
+        </label>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="sk-cal">NEXT EVENTS</button>
+        </div>
+
+        <h3 class="d-sub">GITHUB · READ-ONLY</h3>
+        <div class="field-row">
+          <label class="field"><span>REPO</span>
+            <input type="text" id="skRepo" placeholder="owner/name" autocomplete="off">
+          </label>
+          <label class="field"><span>TOKEN <em>repo scope</em></span>
+            <input type="password" id="skGh" placeholder="ghp_…" autocomplete="off">
+          </label>
+        </div>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="sk-gh">OPEN PRS + ISSUES</button>
+        </div>
+
+        <h3 class="d-sub">SPOTIFY · PLAYBACK</h3>
+        <label class="field"><span>ACCESS TOKEN <em>expires hourly</em></span>
+          <input type="password" id="skSpotify" placeholder="BQ…" autocomplete="off">
+        </label>
+        <div class="core-actions">
+          <button class="btn btn-sm btn-ghost" data-act="sk-now">NOW PLAYING</button>
+          <button class="btn btn-sm btn-ghost" data-act="sk-play">PLAY</button>
+          <button class="btn btn-sm btn-ghost" data-act="sk-pause">PAUSE</button>
+        </div>
+
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="sk-save">SAVE</button>
+        </div>
+        <p class="d-note" id="skStatus">Keys stay in this browser's localStorage and go only to that service.</p>
+        <pre class="bridge-out" id="skOut" hidden></pre>
+      </section>
+
+      <section class="dview" data-dview="missions">
+        <p class="d-lead">Give her an outcome and let her work while you are away. Anything risky waits in the approval queue and pings your phone instead of guessing.</p>
+        <div class="mem-add">
+          <input type="text" id="missionGoal" placeholder="check my repos and summarise what changed overnight" aria-label="Mission goal">
+          <button class="btn btn-sm" data-act="mission-add">QUEUE</button>
+        </div>
+        <ul class="mem-list" id="missionList"></ul>
+        <div class="core-actions">
+          <button class="btn btn-sm" data-act="brief-now">MORNING BRIEF</button>
+          <button class="btn btn-sm btn-ghost" data-act="notify-allow">ALLOW NOTIFICATIONS</button>
+        </div>
+        <p class="d-note" id="missionNote">A mission runs steps through the bridge, one at a time, with the audit on.</p>
       </section>
 
       <section class="dview" data-dview="guard">
@@ -527,6 +613,21 @@
           <button class="btn btn-sm btn-ghost" data-act="bridge-forget">FORGET</button>
         </div>
         <p class="d-note" id="bridgeStatus">not paired — she has no hands yet</p>
+
+        <h3 class="d-sub">THE PHONE · PAIR BY QR</h3>
+        <div class="pair-wrap">
+          <canvas id="pairQr" width="220" height="220" aria-label="Pairing QR code"></canvas>
+          <div class="pair-side">
+            <label class="field"><span>PAIR CODE <em>from the bridge terminal</em></span>
+              <input type="text" id="pairCode" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+            </label>
+            <p class="d-note">app <b id="pairUrl">—</b><br>bridge <b id="pairBridge">—</b></p>
+            <div class="core-actions">
+              <button class="btn btn-sm" data-act="pair-share">SEND TO PHONE</button>
+            </div>
+            <input type="text" id="pairLink" class="pair-link" readonly aria-label="Pairing link">
+          </div>
+        </div>
 
         <h3 class="d-sub">TRY A HAND</h3>
         <div class="mem-add">
@@ -573,11 +674,20 @@
 </div>
 
 <script src="js/widgets.js"></script>
+<script src="js/telemetry.js"></script>
 <script src="js/voice.js"></script>
+<script src="js/realtime.js"></script>
 <script src="js/avatar.js"></script>
+<script src="js/portrait.js"></script>
+<script src="js/vision.js"></script>
 <script src="js/brain.js"></script>
+<script src="js/recall.js"></script>
 <script src="js/bridge.js"></script>
 <script src="js/tasks.js"></script>
+<script src="js/skills.js"></script>
+<script src="js/missions.js"></script>
+<script src="js/vendor/qrcode.js"></script>
+<script src="js/pair.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>
