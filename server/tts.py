@@ -288,7 +288,7 @@ def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None =
     """The same words said two ways are two recordings; a cache that ignored
     pace/pitch would replay a soft closing line at full intensity."""
     d = delivery or Delivery()
-    shape = f"{d.pace:.3f}|{d.pitch:.3f}|{'x' if d.intensity is None else f'{d.intensity:.3f}'}|{d.breath:.3f}|{d.voice}"
+    shape = f"{d.pace:.3f}|{d.pitch:.3f}|{'x' if d.intensity is None else f'{d.intensity:.3f}'}|{d.breath:.3f}|{d.voice}|{(d.emotion or '').lower()}"
     # A stitched line carries the prosody of its neighbours, so it is a
     # different recording from the same words said elsewhere.
     if context and (context.previous or context.next):

@@ -588,3 +588,35 @@ def test_tts_endpoint_forwards_emotion(monkeypatch):
     r = run(main())
     assert r.status_code == 200, r.text
     assert seen[-1].emotion == "seductive"
+
+
+def test_cache_key_separates_two_feelings_of_the_same_words():
+    """The same words said seductive and said apologetic are two recordings; a
+    cache that ignored the emotion would replay the first take forever."""
+    soft = tts._cache_key("elevenlabs", "Main theek hoon.", "night", tts.Delivery(emotion="seductive"))
+    sad = tts._cache_key("elevenlabs", "Main theek hoon.", "night", tts.Delivery(emotion="apologetic"))
+    plain = tts._cache_key("elevenlabs", "Main theek hoon.", "night", tts.Delivery())
+    assert soft != sad and soft != plain and sad != plain
+
+
+def test_two_feelings_are_two_provider_calls(monkeypatch):
+    """End to end: the second feeling must not be answered from the first one's
+    cache entry."""
+    calls = []
+
+    async def provider(client, text, p, ctx=None):
+        calls.append(p.emotion[0])
+        return b"ID3" + bytes([len(calls)])
+
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", "k")
+    monkeypatch.setitem(tts._BY_NAME, "elevenlabs", provider)
+    monkeypatch.setattr(tts, "_disk_get", lambda key: None)
+    monkeypatch.setattr(tts, "_disk_put", lambda key, audio, name: None)
+    tts._CACHE.clear()
+
+    a = run(tts.synthesize("Main theek hoon.", "night", tts.Delivery(emotion="seductive")))
+    b = run(tts.synthesize("Main theek hoon.", "night", tts.Delivery(emotion="apologetic")))
+    c = run(tts.synthesize("Main theek hoon.", "night", tts.Delivery(emotion="seductive")))
+
+    assert a[0] != b[0]
+    assert a[0] == c[0] and len(calls) == 2
