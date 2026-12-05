@@ -40,6 +40,15 @@ export function TopBar(p: Props) {
     const id = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(id);
   }, []);
+  /* Esc closes whichever picker is open, like every other overlay in the HUD. */
+  useEffect(() => {
+    if (!voiceOpen && !screenOpen && !sourceOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setVoiceOpen(false); setScreenOpen(false); setSourceOpen(false); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [voiceOpen, screenOpen, sourceOpen]);
   const time = useMemo(() => clock.toTimeString().slice(0, 8), [clock]);
   const b = "top-btn";
 
@@ -72,7 +81,7 @@ export function TopBar(p: Props) {
         </button>
         <div className="relative">
           <button className={b} data-testid="btn-camera-source" onClick={() => setSourceOpen((v) => !v)}>
-            CAMERA <span className="lbl-long">SOURCE · {p.view.camera_source.toUpperCase()}</span>
+            SOURCE <span className="lbl-long">· {p.view.camera_source.toUpperCase()}</span>
           <span className="lbl-short">SRC · {p.view.camera_source.toUpperCase().slice(0, 4)}</span>
           </button>
           {sourceOpen && (
