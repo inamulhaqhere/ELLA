@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 
 import aiosqlite
-import pytest
 
 from server import providers, toolcall, websearch
 
@@ -95,11 +94,6 @@ def test_web_search_tool_returns_results(monkeypatch):
 
 # ── fast ordering ─────────────────────────────────────────────────────────
 
-def _prov(pid: str) -> providers.Provider:
-    p = providers.BY_ID[pid]
-    return p
-
-
 def test_fastest_first_keeps_order_before_any_measurement(monkeypatch):
     class P:
         def __init__(self, pid):
@@ -132,10 +126,6 @@ def test_chat_times_out_one_provider_and_moves_on(monkeypatch):
     async def stuck(*a, **k):
         await asyncio.sleep(5)
         return "never", 0, 0
-
-    prov = _prov("openai") if "openai" in providers.BY_ID else None
-    if prov is None:
-        pytest.skip("no provider id in this build")
 
     class P:
         id = "slowpoke"
