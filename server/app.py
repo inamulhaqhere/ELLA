@@ -54,11 +54,13 @@ async def lifespan(app: FastAPI):
         pass
 
     research = ResearchManager(store, publish)
-    from . import critic, ops, push, scheduler, state, toolcall
+    from . import branches, critic, ops, push, scheduler, state, toolcall, vectors
     await ops.init(store.db)
     await security.init(store.db)
     await critic.init(store.db)
     await toolcall.init(store.db)
+    await vectors.init(store.db)
+    await branches.init(store.db)
     await scheduler.init(store.db)
     await push.init(store.db)
     await state.init(store.db)
@@ -644,6 +646,109 @@ async def tool_run_detail(run_id: int):
         return await toolcall.run_detail(store.db, run_id)
     except LookupError:
         raise HTTPException(404, "no such run")
+
+
+# ── vectors ───────────────────────────────────────────────────────────────
+@app.get("/api/vec/status")
+async def vec_status():
+    from . import vectors
+    return await vectors.status(store.db)
+
+
+@app.post("/api/reindex")
+async def reindex(limit: int = 500):
+    from . import vectors
+    return await vectors.reindex(store.db, limit)
+
+
+# ── branches ──────────────────────────────────────────────────────────────
+class BranchRequest(BaseModel):
+    session: str = "main"
+    history: list[dict[str, Any]] = []
+    at: int | None = None
+    label: str = ""
+    parent: str = ""
+
+
+@app.get("/api/branch/diff")
+async def branch_diff(a: str, b: str):
+    from . import branches
+    try:
+        return await branches.diff(store.db, a, b)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.post("/api/branch")
+async def branch_fork(req: BranchRequest):
+    from . import branches
+    return await branches.fork(store.db, req.session, req.history, req.at, req.label, req.parent)
+
+
+@app.get("/api/branch")
+async def branch_list(session: str | None = None, limit: int = 30):
+    from . import branches
+    return {"branches": await branches.listing(store.db, session, limit)}
+
+
+@app.get("/api/branch/{ident}")
+async def branch_get(ident: str):
+    from . import branches
+    try:
+        return await branches.get(store.db, ident)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.patch("/api/branch/{ident}")
+async def branch_rename(ident: str, label: str):
+    from . import branches
+    return {"renamed": await branches.rename(store.db, ident, label)}
+
+
+@app.delete("/api/branch/{ident}")
+async def branch_delete(ident: str):
+    from . import branches
+    return {"deleted": await branches.delete(store.db, ident)}
+
+
+# ── database: backup, restore, export ─────────────────────────────────────
+@app.get("/api/db/backups")
+async def db_backups():
+    from . import backup
+    return {"backups": backup.listing(), "stats": backup.stats()}
+
+
+@app.post("/api/db/backup")
+async def db_backup(label: str = "manual"):
+    from . import backup
+    return await backup.create(store, label)
+
+
+class RestoreRequest(BaseModel):
+    name: str
+
+
+@app.post("/api/db/restore")
+async def db_restore(req: RestoreRequest):
+    from . import backup
+    try:
+        return await backup.restore(store, req.name)
+    except FileNotFoundError:
+        raise HTTPException(404, "no such backup")
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/db/export")
+async def db_export(format: str = "json"):
+    from . import backup
+    try:
+        body, name, mime = await backup.export(store, format)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return Response(content=body, media_type=mime,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/reports")

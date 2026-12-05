@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS entities (
   last REAL NOT NULL,
   PRIMARY KEY (name, kind)
 );
+CREATE TABLE IF NOT EXISTS entity_edges (
+  a    TEXT NOT NULL,
+  b    TEXT NOT NULL,
+  n    INTEGER NOT NULL DEFAULT 1,
+  last REAL NOT NULL,
+  PRIMARY KEY (a, b)
+);
 CREATE TABLE IF NOT EXISTS facts (
   id TEXT PRIMARY KEY,
   text TEXT NOT NULL,
@@ -143,6 +150,12 @@ async def upsert_vec(db, ident: str, text: str) -> None:
     """Index one chunk of text. Re-indexing the same id replaces the vector."""
     if not text.strip():
         return
+    from . import vectors
+    try:
+        await vectors.upsert(db, ident, text)
+        return
+    except Exception:
+        pass
     await db.execute(
         "INSERT OR REPLACE INTO mem_vec(id, text, vec, at) VALUES (?,?,?,?)",
         (ident, text[:4000], _pack(embed(text)), time.time()),
@@ -175,6 +188,13 @@ async def hybrid(db, query: str, limit: int = 5) -> list[dict[str, Any]]:
     Keyword is a LIKE pass rather than FTS5 so this works even when the SQLite
     build has no FTS (the store already handles that case separately).
     """
+    from . import vectors
+    try:
+        got = await vectors.hybrid(db, query, limit)
+        if got:
+            return got
+    except Exception:
+        pass
     sem = {r["id"]: r for r in await semantic(db, query, limit * 2)}
     words = [w for w in _TOKEN.findall(query.lower()) if len(w) > 2][:4]
     key: dict[str, dict[str, Any]] = {}
@@ -378,6 +398,14 @@ async def entities_scan(db, text: str, now: float | None = None) -> list[dict[st
             "ON CONFLICT(name, kind) DO UPDATE SET n=n+excluded.n, last=excluded.last",
             (name, kind, n, t),
         )
+    names = sorted({k[0] for k in found})
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            await db.execute(
+                "INSERT INTO entity_edges(a, b, n, last) VALUES (?,?,1,?) "
+                "ON CONFLICT(a, b) DO UPDATE SET n=n+1, last=excluded.last",
+                (a.lower(), b.lower(), t),
+            )
     await db.commit()
     return [{"name": k[0], "kind": k[1], "n": v} for k, v in sorted(found.items(), key=lambda x: -x[1])]
 
@@ -401,7 +429,14 @@ async def entity_neighbours(db, name: str, limit: int = 8) -> list[dict[str, Any
                     k = (m.group(0)[:80], kind)
                     counts[k] = counts.get(k, 0) + 1
     top = sorted(counts.items(), key=lambda x: -x[1])[:limit]
-    return [{"name": k[0], "kind": k[1], "n": v} for k, v in top]
+    if top:
+        return [{"name": k[0], "kind": k[1], "n": v} for k, v in top]
+    cur = await db.execute(
+        "SELECT b AS name, n FROM entity_edges WHERE a=? UNION ALL "
+        "SELECT a AS name, n FROM entity_edges WHERE b=? ORDER BY n DESC LIMIT ?",
+        (name.lower(), name.lower(), limit),
+    )
+    return [{"name": r["name"], "kind": "edge", "n": int(r["n"])} for r in await cur.fetchall()]
 
 
 # ── facts: decay and pinning ──────────────────────────────────────────────
