@@ -719,7 +719,7 @@ def metrics() -> dict[str, Any]:
 
 
 # ── streaming ───────────────────────────────────────────────
-CLAUSE_SPLIT = "。！？.!?…\n"
+CLAUSE_SPLIT = "。！？.!?…\n۔।"
 
 
 def clauses(text: str, limit: int = 220) -> list[str]:

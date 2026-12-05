@@ -75,6 +75,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 19 | The classic panel's own-key ElevenLabs call sends `previous_text`/`next_text` like the server path (skipped for eleven_v3/v4, which reject neighbours) | server path, MiniMax direct path | revert this commit |
 | 20 | `spoken_short` cuts at a whole word (and drops trailing `, ; :`) when no sentence end is in reach; before this a long reply could end mid-syllable ("…and the repor…") | short replies (untouched), sentence-end trimming | revert this commit |
 | 21 | `js/voice.js` EMOTION_WORDS carries the same Hinglish cues as `server/tts.py`; a parity test fails if the two lists drift | English cues, scoring threshold | revert this commit |
+| 22 | Sentence splitting knows the Urdu full stop `۔` and the Devanagari danda `।` in `server/tts.py`, `js/voice.js` and `web/src/voice.ts`; before this an Urdu-script reply was one long clause with no pauses | Latin punctuation, streaming frames, chunk limits | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.

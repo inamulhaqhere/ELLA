@@ -242,7 +242,7 @@
   function splitSentences(text) {
     const clean = String(text).replace(/\s+/g, ' ').trim();
     if (!clean) return [];
-    const parts = clean.match(/[^.!?…]+[.!?…]+["')\]]*|[^.!?…]+$/g) || [clean];
+    const parts = clean.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
     const out = [];
     let buf = '';
     for (const p of parts) {

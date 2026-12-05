@@ -801,3 +801,21 @@ def test_panel_and_server_hear_the_same_feelings():
     for name, cues in tts.EMOTION_CUES.items():
         missing = [c for c in cues if c not in panel.get(name, set())]
         assert not missing, f"{name}: panel cannot hear {missing}"
+
+
+def test_urdu_and_devanagari_sentences_split():
+    """She speaks Hinglish and may answer in Urdu script; its full stop is ۔, and
+    Devanagari uses ।. Without them a whole reply was one long clause: no pauses,
+    no streaming, one flat delivery."""
+    urdu = tts.clauses("Yeh pehli baat hai۔ Aur doosri baat hai۔")
+    hindi = tts.clauses("Yeh pehli baat hai। Aur doosri baat hai।")
+    assert len(urdu) == 2 and len(hindi) == 2
+
+
+def test_both_clients_split_the_same_way():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert "۔।" in panel and "۔।" in hud

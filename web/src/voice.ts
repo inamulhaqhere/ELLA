@@ -163,7 +163,7 @@ export function getCharacter(): Character | "auto" {
    pieces are what let the voice turn and breathe like a person. */
 function clauses(text: string): string[] {
   const out: string[] = [];
-  for (const sentence of text.replace(/\s+/g, " ").match(/[^.!?…]+[.!?…]*/g) ?? []) {
+  for (const sentence of text.replace(/\s+/g, " ").match(/[^.!?…۔।]+[.!?…۔।]*/g) ?? []) {
     const s = sentence.trim();
     if (!s) continue;
     if (s.length <= 120) { out.push(s); continue; }
