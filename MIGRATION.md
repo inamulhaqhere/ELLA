@@ -44,6 +44,7 @@ browser profile and a release is a file swap.
 | `9a32d19` | Per-clause loudness ramp (`clauseGain`, `setClauseLevel`) | `git reset --hard 478fd6b` |
 | `ee8c989` | Portrait face, speech-to-speech, pairing, vision, recall, skills, missions, telemetry, Tauri tray | `git reset --hard 2cc6af3` |
 | `5d20d37` | Hidden-tab wake clock, punctuation-driven pauses, `intensityArc` energy curve, hash-based `wobble` instead of `Math.random`, cache key per clause | `git reset --hard 2cc6af3` |
+| `df20360` | Holographic voice-locked core replaces the photo/vector face; `voice.bins` spectrum; avatar.js, portrait.js and the portrait asset removed | `git reset --hard e9852d0` |
 
 Whole-app rollback: `git reset --hard 5bb4045`.
 
@@ -87,6 +88,7 @@ node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cas
 node /tmp/ella-pitch-check.js                      # clause pitch contour, 8 cases
 node /tmp/ella-clause-gain-check.js                # per-clause loudness curve, 7 cases
 node /tmp/ella-prosody-check.js                    # pauses, energy arc, deterministic wobble, cache key
+node /tmp/ella-core-check.js                       # core mapping (palette, energy, ringSpec, spectrumBars) + one painted frame
 ```
 
 UI smoke: open `http://127.0.0.1:3000` at 390px and 1280px, switch tabs, open the voice
