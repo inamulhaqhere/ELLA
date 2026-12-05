@@ -47,6 +47,22 @@ browser profile and a release is a file swap.
 | `df20360` | Holographic voice-locked core replaces the photo/vector face; `voice.bins` spectrum; avatar.js, portrait.js and the portrait asset removed | `git reset --hard e9852d0` |
 | `601ef00` | Hands: `web` search/fetch, `browser` over Chrome DevTools, `patch` self-edit with a syntax gate and undo; CDP client in `bridge/cdp.js` | `git reset --hard 056cc01` |
 
+### Voice delivery phase (`eef91c9`) — current
+
+Order: confirm provider fields from vendor docs → server request shape → client tag vocabulary
+→ tests. No runtime or framework change; the browser floor and `speak()` are untouched.
+
+| Step | What changed | Preserved | Rollback |
+|---|---|---|---|
+| 1 | ElevenLabs per-clause `previous_text`/`next_text` (skipped on v3/v4, which reject them); `ELLA_ELEVEN_LANGUAGE`, `ELLA_ELEVEN_NORMALIZE` | provider order, browser speech floor | revert `eef91c9` |
+| 2 | MiniMax `voice_modify` + emotion from its real enum (`neutral` never sent); `whisper` only on speech-2.6/2.8 | same `/api/tts` contract and 503 without a key | revert `eef91c9` |
+| 3 | Audio tags kept only for v3/v4, stripped everywhere else, on both the server and the browser path | `speak()` signature, `ella.voice.v1` shape | revert `eef91c9` |
+
+Cutover: none — a restart of `server/app.py` picks up the new request bodies; the browser
+gets them with the next file swap. Cache keys include the neighbouring clauses, so old
+cached audio is not reused for a stitched line. Rollback is a single revert: no data, schema
+or config step.
+
 Whole-app rollback: `git reset --hard 5bb4045`.
 
 ## What must be preserved exactly
