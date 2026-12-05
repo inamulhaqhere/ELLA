@@ -7,13 +7,15 @@ is injected, every reply is written to the spend ledger and the health board.
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Any, AsyncIterator
 
-from . import ops, persona, providers
+from . import budget, critic, ops, persona, providers, toolcall
 
 MAX_HISTORY = 12
 MAX_TEXT = 8000
+REVISE = os.environ.get("ELLA_CRITIC_REVISE", "on").strip().lower() not in ("0", "off", "no", "false")
 
 
 class ChatError(Exception):
@@ -51,6 +53,7 @@ async def recall(db, text: str, limit: int = 5) -> dict[str, Any]:
     facts: list[dict[str, Any]] = []
     try:
         facts = await ops.facts_top(db, 6)
+        await ops.fact_touch(db, [f["id"] for f in facts if f.get("id")])
     except Exception:
         facts = []
     return {"hits": hits, "facts": facts}
@@ -87,6 +90,10 @@ async def answer(
     if not ops.rate_ok(provider or "chat"):
         raise ChatError(429, "slow down a moment", retry_after=ops.rate_wait(provider or "chat"))
 
+    gate = await budget.allow(db, "chat")
+    if not gate["ok"]:
+        raise ChatError(402, gate["reason"], budget=gate["state"], free_voice=True)
+
     key = ops.cache_key(text, provider or "", "")
     if use_cache:
         hit = await ops.cache_get(db, key)
@@ -107,7 +114,21 @@ async def answer(
 
     await ops.health_note(db, reply.provider, True, reply.ms)
     await ops.spend_add(db, reply.provider, reply.model, reply.usd)
-    await ops.cache_put(db, key, text, reply.text, provider=reply.provider, usd=reply.usd)
+    answer_text = reply.text
+
+    review = await critic.review(db, text, answer_text, provider=provider)
+    if review.get("poor") and REVISE and review.get("fix"):
+        revised = await providers.chat(
+            [{"role": "system", "content": "Rewrite the reply. Keep every true fact, cut filler, fix the noted issue."},
+             {"role": "user", "content": f"QUESTION:\n{text[:1500]}\n\nREPLY:\n{answer_text[:3000]}\n\nISSUE:\n{review['fix']}"}],
+            temperature=0.3, max_tokens=700, only=provider,
+        )
+        if revised is not None and revised.text.strip():
+            await ops.spend_add(db, revised.provider, revised.model, revised.usd, kind="revise")
+            answer_text = revised.text.strip()
+            review = {**review, "revised": True, "score_before": review.get("score")}
+
+    await ops.cache_put(db, key, text, answer_text, provider=reply.provider, usd=reply.usd)
     try:
         await ops.entities_scan(db, text)
     except Exception:
@@ -115,9 +136,12 @@ async def answer(
 
     return {
         **reply.as_dict(),
+        "text": answer_text,
         "cached": False,
         "recall": [{"text": h.get("text", "")[:160], "score": h.get("score", 0)} for h in ctx["hits"]],
         "facts": len(ctx["facts"]),
+        "critique": review if review.get("score") is not None else {"skipped": review.get("skipped")},
+        "budget": gate["state"]["left_usd"],
     }
 
 
@@ -148,6 +172,11 @@ async def stream_answer(
             yield {"done": True, "cached": True, "provider": hit.get("provider") or "cache", "usd": 0.0}
             return
 
+    gate = await budget.allow(db, "chat")
+    if not gate["ok"]:
+        yield {"error": gate["reason"], "code": 402, "budget": gate["state"], "free_voice": True}
+        return
+
     if not providers.configured():
         yield {"error": "no brain provider configured"}
         return
@@ -177,3 +206,8 @@ async def stream_answer(
     except Exception:
         pass
     yield {"done": True, "cached": False, "provider": name, "recall": len(ctx["hits"])}
+    if os.environ.get("ELLA_CRITIC_STREAM", "on").strip().lower() not in ("0", "off", "no", "false"):
+        review = await critic.review(db, text, full)
+        if review.get("score") is not None:
+            yield {"critique": {"score": review["score"], "verdict": review.get("verdict"),
+                                "issues": review.get("issues", [])}}

@@ -457,6 +457,20 @@ async def facts_top(db, limit: int = 20) -> list[dict[str, Any]]:
     return [dict(r) for r in await cur.fetchall()]
 
 
+async def fact_touch(db, idents: list[str], now: float | None = None) -> int:
+    """A fact that comes up in conversation ages slower. Decay reads `used`."""
+    if not idents:
+        return 0
+    t = now or time.time()
+    marks = ",".join("?" for _ in idents)
+    cur = await db.execute(
+        f"UPDATE facts SET used=?, weight=min(2.0, weight + 0.02) WHERE id IN ({marks})",
+        (t, *idents),
+    )
+    await db.commit()
+    return cur.rowcount or 0
+
+
 # ── digest ────────────────────────────────────────────────────────────────
 
 async def digest(db, hours: int = 24, now: float | None = None) -> dict[str, Any]:

@@ -15,13 +15,13 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Response,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, chat, connectors, llm, persona, providers, state, tools, tts
+from . import agents, budget, chat, connectors, llm, persona, providers, security, state, tools, tts
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -54,8 +54,11 @@ async def lifespan(app: FastAPI):
         pass
 
     research = ResearchManager(store, publish)
-    from . import ops, push, scheduler, state
+    from . import critic, ops, push, scheduler, state, toolcall
     await ops.init(store.db)
+    await security.init(store.db)
+    await critic.init(store.db)
+    await toolcall.init(store.db)
     await scheduler.init(store.db)
     await push.init(store.db)
     await state.init(store.db)
@@ -87,6 +90,54 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="ELLA HUD", version="1.0.0", lifespan=lifespan)
+
+
+# ── security layer: CORS allowlist, bearer token, route scope, audit ──────
+def _with_cors(response: Response, origin: str | None) -> Response:
+    if origin:
+        response.headers["Access-Control-Allow-Origin"] = origin
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Credentials"] = "true"
+    response.headers["Access-Control-Allow-Headers"] = "content-type, authorization, x-ella-token"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
+    response.headers["Access-Control-Allow-Private-Network"] = "true"
+    return response
+
+
+@app.middleware("http")
+async def security_layer(request, call_next):
+    origin = request.headers.get("origin")
+    allowed_origin = security.cors_origin(origin)
+    if origin and not allowed_origin:
+        return JSONResponse({"ok": False, "error": "origin not allowed"}, status_code=403,
+                            headers={"Vary": "Origin"})
+
+    if request.method == "OPTIONS":
+        return _with_cors(Response(status_code=204), allowed_origin or origin)
+
+    path = request.url.path
+    need = security.scope_for(request.method, path)
+    client = request.client.host if request.client else ""
+    token = request.headers.get("authorization", "").replace("Bearer ", "", 1) or request.headers.get("x-ella-token") or ""
+    verdict = {"ok": True, "actor": "local", "scopes": [], "reason": "public"}
+    if need is not None:
+        verdict = await security.authorize(store.db, token, need, client)
+        if not verdict["ok"]:
+            await security.log(store.db, verdict["actor"], "deny", need,
+                               {"path": path, "method": request.method, "ip": client,
+                                "reason": verdict["reason"]})
+            return _with_cors(JSONResponse(
+                {"ok": False, "error": verdict["reason"], "scope": need,
+                 "hint": "POST /api/pair with the 6-digit code from the server terminal"},
+                status_code=401), allowed_origin)
+
+    started = time.time()
+    response = await call_next(request)
+    ms = int((time.time() - started) * 1000)
+    if need in ("write", "shell"):
+        await security.log(store.db, verdict["actor"], f"{request.method} {path}", need,
+                           {"status": response.status_code, "ms": ms, "ip": client})
+    return _with_cors(response, allowed_origin)
 
 
 # ── helpers ─────────────────────────────────────────────────
@@ -350,6 +401,17 @@ async def handle_frame(conn: Conn, frame: dict[str, Any]) -> None:
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
+    ws_client = ws.client.host if ws.client else ""
+    token = ws.query_params.get("token") or (ws.headers.get("authorization", "").replace("Bearer ", "", 1))
+    gate = await security.authorize(store.db, token, "read", ws_client)
+    if not gate["ok"]:
+        await ws.accept()
+        await security.log(store.db, gate["actor"], "deny", "read",
+                           {"path": "/ws", "ip": ws_client, "reason": gate["reason"]})
+        await ws.send_json({"v": 1, "type": "error", "session": "", "payload": {
+            "code": "unauthorised", "message": gate["reason"]}})
+        await ws.close(code=1008)
+        return
     await ws.accept()
     try:
         first = await asyncio.wait_for(ws.receive_json(), timeout=10)
@@ -444,12 +506,144 @@ async def ws_endpoint(ws: WebSocket) -> None:
 @app.get("/healthz")
 async def healthz():
     return {"ok": True, "protocol": PROTOCOL_VERSION, "llm": llm.configured(),
-            "search": bool(os.environ.get("ELLA_SEARX_URL")), **hub.stats()}
+            "search": bool(os.environ.get("ELLA_SEARX_URL")),
+            "auth": security.MODE, "pair": security.pending(), **hub.stats()}
 
 
 @app.get("/api/stats")
 async def stats():
     return hub.stats()
+
+
+# ── pairing: one 6-digit code, one token, one scope set ───────────────────
+def _lan_urls(path: str = "/app") -> list[str]:
+    import socket
+    host = os.environ.get("ELLA_PUBLIC_URL", "")
+    if host:
+        return [host.rstrip("/") + path]
+    port = os.environ.get("ELLA_PORT", "8000")
+    out = []
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = info[4][0]
+            if not ip.startswith("127."):
+                out.append(f"http://{ip}:{port}{path}")
+    except Exception:
+        pass
+    return out
+
+
+class PairRequest(BaseModel):
+    code: str
+    name: str = "phone"
+
+
+@app.post("/api/pair/new")
+async def pair_new(scopes: str = "read,write", ttl: float = 0):
+    """Mint a pairing code. Loopback only: a code is a key, not a flyer."""
+    rec = security.new_code([s.strip() for s in scopes.split(",") if s.strip()], ttl=ttl or None)
+    urls = _lan_urls()
+    qr = f"{urls[0]}/?pair={rec['code']}" if urls else f"http://127.0.0.1:{os.environ.get('ELLA_PORT', '8000')}/?pair={rec['code']}"
+    await security.log(store.db, "owner", "pair.code", "shell", {"scopes": rec["scopes"]})
+    return {**rec, "url": qr, "urls": urls, "qr": qr}
+
+
+@app.post("/api/pair")
+async def pair(req: PairRequest, request: Request):
+    ip = request.client.host if request.client else ""
+    try:
+        out = await security.redeem(store.db, req.code, ip, actor=req.name)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc))
+    return out
+
+
+@app.get("/api/pair/status")
+async def pair_status():
+    return {"pending": security.pending(), **security.status()}
+
+
+@app.get("/api/auth/tokens")
+async def auth_tokens():
+    return {"tokens": await security.tokens(store.db), "mode": security.MODE}
+
+
+@app.delete("/api/auth/tokens/{prefix}")
+async def auth_revoke(prefix: str):
+    try:
+        return {"revoked": await security.revoke(store.db, prefix)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/audit")
+async def audit_tail(limit: int = 50):
+    return {"rows": await security.tail(store.db, limit), "chain": await security.verify_chain(store.db)}
+
+
+@app.get("/api/audit/verify")
+async def audit_verify():
+    return await security.verify_chain(store.db)
+
+
+# ── budget, critic, tools ─────────────────────────────────────────────────
+@app.get("/api/ops/budget")
+async def ops_budget():
+    return await budget.state(store.db)
+
+
+class CriticRequest(BaseModel):
+    question: str
+    answer: str
+
+
+@app.post("/api/critic")
+async def critic_review(req: CriticRequest):
+    return await critic.review(store.db, req.question, req.answer, force=True)
+
+
+@app.get("/api/critic/stats")
+async def critic_stats():
+    return await critic.stats(store.db)
+
+
+@app.get("/api/tools")
+async def tool_list():
+    from . import toolcall
+    return {"tools": toolcall.schemas(), "supporting_providers": providers.tool_support()}
+
+
+class ToolRun(BaseModel):
+    text: str
+    history: list[dict[str, Any]] = []
+    approve: bool = False
+    provider: str | None = None
+    session: str = ""
+
+
+@app.post("/api/tools/run")
+async def tool_run(req: ToolRun):
+    from . import toolcall
+    if not req.text.strip():
+        raise HTTPException(400, "nothing to do")
+    return await toolcall.run(store.db, req.text, req.history, approve=req.approve,
+                              provider=req.provider, session=req.session,
+                              system=persona.build_system_prompt())
+
+
+@app.get("/api/tools/runs")
+async def tool_runs(limit: int = 20):
+    from . import toolcall
+    return {"runs": await toolcall.runs(store.db, limit)}
+
+
+@app.get("/api/tools/runs/{run_id}")
+async def tool_run_detail(run_id: int):
+    from . import toolcall
+    try:
+        return await toolcall.run_detail(store.db, run_id)
+    except LookupError:
+        raise HTTPException(404, "no such run")
 
 
 @app.get("/api/reports")
@@ -483,6 +677,12 @@ async def tts_status():
 
 @app.post("/api/tts")
 async def tts_speak(req: TTSRequest):
+    gate = await budget.allow(store.db, "tts")
+    if gate["free_voice"] and not os.environ.get("ELLA_PAID_VOICE_ALWAYS"):
+        # The cap is spent: answer with the free voice chain, never a bill.
+        return JSONResponse({"ok": False, "free_voice": True, "provider": "local",
+                             "reason": gate["reason"], "budget": gate["state"]}, status_code=503,
+                            headers={"X-Ella-Free": "1"})
     try:
         audio, provider = await tts.synthesize(req.text, req.style)
     except LookupError:

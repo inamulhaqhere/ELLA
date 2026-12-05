@@ -467,3 +467,236 @@ def status() -> dict[str, Any]:
         "max_tokens": int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
         **ledger(),
     }
+
+
+# ── native tool calling ───────────────────────────────────────────────────
+# One neutral message format in, three vendor dialects out:
+#   {"role": "assistant", "content": "...", "tool_calls": [{"id","name","args"}]}
+#   {"role": "tool", "tool_call_id": "...", "name": "...", "content": "<json>"}
+# The loop lives in toolcall.py; this module only speaks vendor.
+
+
+def _schema_for(kind: str, tools: list[dict[str, Any]]) -> Any:
+    if kind == "anthropic":
+        return [{"name": t["name"], "description": t.get("description", ""),
+                 "input_schema": t.get("parameters") or {"type": "object", "properties": {}}}
+                for t in tools]
+    if kind == "google":
+        decls = []
+        for t in tools:
+            params = dict(t.get("parameters") or {"type": "object", "properties": {}})
+            params.pop("additionalProperties", None)
+            decls.append({"name": t["name"], "description": t.get("description", ""), "parameters": params})
+        return [{"functionDeclarations": decls}]
+    return [{"type": "function",
+             "function": {"name": t["name"], "description": t.get("description", ""),
+                          "parameters": t.get("parameters") or {"type": "object", "properties": {}}}}
+            for t in tools]
+
+
+def _anthropic_messages(msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in msgs:
+        role = m.get("role")
+        if role == "tool":
+            block = {"type": "tool_result", "tool_use_id": m.get("tool_call_id") or "call",
+                     "content": str(m.get("content") or "")[:4000]}
+            if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list) \
+                    and out[-1]["content"] and out[-1]["content"][0].get("type") == "tool_result":
+                out[-1]["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block]})
+            continue
+        if role == "assistant" and m.get("tool_calls"):
+            blocks: list[dict[str, Any]] = []
+            if m.get("content"):
+                blocks.append({"type": "text", "text": m["content"]})
+            for call in m["tool_calls"]:
+                blocks.append({"type": "tool_use", "id": call.get("id") or "call",
+                               "name": call["name"], "input": call.get("args") or {}})
+            out.append({"role": "assistant", "content": blocks})
+            continue
+        out.append({"role": "assistant" if role == "assistant" else "user",
+                    "content": str(m.get("content") or "")})
+    return out
+
+
+def _openai_messages(msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in msgs:
+        role = m.get("role")
+        if role == "tool":
+            out.append({"role": "tool", "tool_call_id": m.get("tool_call_id") or "call",
+                        "content": str(m.get("content") or "")[:4000]})
+        elif role == "assistant" and m.get("tool_calls"):
+            out.append({"role": "assistant", "content": m.get("content") or None,
+                        "tool_calls": [{"id": c.get("id") or "call", "type": "function",
+                                        "function": {"name": c["name"],
+                                                     "arguments": json.dumps(c.get("args") or {})}}
+                                       for c in m["tool_calls"]]})
+        else:
+            out.append({"role": role if role in ("assistant", "user") else "user",
+                        "content": str(m.get("content") or "")})
+    return out
+
+
+def _google_contents(msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for m in msgs:
+        role = m.get("role")
+        if role == "tool":
+            payload = {"result": str(m.get("content") or "")[:4000]}
+            part = {"functionResponse": {"name": m.get("name") or "tool", "response": payload}}
+            if out and out[-1]["role"] == "user" and out[-1]["parts"] and "functionResponse" in out[-1]["parts"][0]:
+                out[-1]["parts"].append(part)
+            else:
+                out.append({"role": "user", "parts": [part]})
+            continue
+        parts: list[dict[str, Any]] = []
+        if m.get("content"):
+            parts.append({"text": str(m["content"])})
+        for call in m.get("tool_calls") or []:
+            parts.append({"functionCall": {"name": call["name"], "args": call.get("args") or {}}})
+        out.append({"role": "model" if role == "assistant" else "user", "parts": parts or [{"text": ""}]})
+    return out
+
+
+@dataclass
+class ToolReply:
+    text: str = ""
+    calls: list[dict[str, Any]] = None  # type: ignore[assignment]
+    provider: str = ""
+    model: str = ""
+    tokens_in: int = 0
+    tokens_out: int = 0
+    usd: float = 0.0
+    ms: int = 0
+    attempts: list[str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.calls is None:
+            self.calls = []
+        if self.attempts is None:
+            self.attempts = []
+
+    def as_dict(self) -> dict[str, Any]:
+        return {"text": self.text, "calls": self.calls, "provider": self.provider,
+                "model": self.model, "tokens_in": self.tokens_in, "tokens_out": self.tokens_out,
+                "usd": round(self.usd, 6), "ms": self.ms, "attempts": self.attempts}
+
+
+async def tool_turn(messages: list[dict[str, Any]], tools: list[dict[str, Any]], *,
+                    temperature: float = 0.4, max_tokens: int = 700, timeout: float = 45.0,
+                    only: str | None = None) -> ToolReply | None:
+    """One model turn with tools attached, normalised across vendors."""
+    provs = ([BY_ID[only]] if only in BY_ID and BY_ID[only].configured() else []) if only else chain()
+    if not provs:
+        return None
+    cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS)), MAX_TOKENS_CAP)
+    system, rest = _split([m for m in messages if m.get("role") == "system"]) if any(
+        m.get("role") == "system" for m in messages) else ("", messages)
+    rest = [m for m in messages if m.get("role") != "system"]
+    attempts: list[str] = []
+    async with httpx.AsyncClient(timeout=timeout) as client:
+        for p in provs:
+            model = os.environ.get("ELLA_LLM_MODEL") or p.model()
+            t0 = time.perf_counter()
+            try:
+                if p.kind == "anthropic":
+                    body: dict[str, Any] = {
+                        "model": model, "max_tokens": cap, "temperature": temperature,
+                        "tools": _schema_for("anthropic", tools),
+                        "messages": _anthropic_messages(rest),
+                    }
+                    if system:
+                        body["system"] = system
+                    data = await _post(client, p.base_url, headers={
+                        "x-api-key": p.key(), "anthropic-version": "2023-06-01",
+                        "content-type": "application/json"}, body=body)
+                    text, calls = "", []
+                    for block in data.get("content") or []:
+                        if block.get("type") == "text":
+                            text += block.get("text", "")
+                        elif block.get("type") == "tool_use":
+                            calls.append({"id": block.get("id") or f"call_{len(calls)}",
+                                          "name": block.get("name"), "args": block.get("input") or {}})
+                    usage = data.get("usage") or {}
+                    tin, tout = int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
+                elif p.kind in ("openai", "azure"):
+                    if p.kind == "azure":
+                        endpoint = os.environ.get("AZURE_OPENAI_ENDPOINT", "").rstrip("/")
+                        url = f"{endpoint}/openai/deployments/{model}/chat/completions?api-version=2024-08-01-preview"
+                        headers = {"api-key": p.key(), "content-type": "application/json"}
+                        body = {}
+                    else:
+                        base = ((os.environ.get("ELLA_LLM_URL") if p.id == "custom" else "")
+                                or (os.environ.get("ELLA_CUSTOM_LLM_URL") if p.id == "custom" else "")
+                                or p.base_url).rstrip("/")
+                        url = base if base.endswith("/chat/completions") else base + "/chat/completions"
+                        headers = {"content-type": "application/json"}
+                        if p.key():
+                            headers["authorization"] = f"Bearer {p.key()}"
+                        if p.id == "openrouter":
+                            headers["HTTP-Referer"] = "https://code.ml.ai"
+                            headers["X-Title"] = "ELLA"
+                        body = {"model": model}
+                    body.update({"messages": ([{"role": "system", "content": system}] if system else [])
+                                 + _openai_messages(rest),
+                                 "temperature": temperature, "max_tokens": cap,
+                                 "tools": _schema_for("openai", tools), "tool_choice": "auto"})
+                    data = await _post(client, url, headers=headers, body=body)
+                    msg = ((data.get("choices") or [{}])[0].get("message") or {})
+                    text = str(msg.get("content") or "")
+                    calls = []
+                    for c in msg.get("tool_calls") or []:
+                        fn = c.get("function") or {}
+                        try:
+                            args = json.loads(fn.get("arguments") or "{}")
+                        except ValueError:
+                            args = {"raw": fn.get("arguments")}
+                        calls.append({"id": c.get("id") or f"call_{len(calls)}",
+                                      "name": fn.get("name"), "args": args})
+                    usage = data.get("usage") or {}
+                    tin, tout = int(usage.get("prompt_tokens", 0)), int(usage.get("completion_tokens", 0))
+                elif p.kind == "google":
+                    body = {"contents": _google_contents(rest),
+                            "tools": _schema_for("google", tools),
+                            "generationConfig": {"temperature": temperature, "maxOutputTokens": cap}}
+                    if system:
+                        body["systemInstruction"] = {"parts": [{"text": system}]}
+                    data = await _post(client, f"{p.base_url}/models/{model}:generateContent", headers={
+                        "x-goog-api-key": p.key(), "content-type": "application/json"}, body=body)
+                    cand = (data.get("candidates") or [{}])[0]
+                    text, calls = "", []
+                    for part in (cand.get("content") or {}).get("parts", []):
+                        if part.get("text"):
+                            text += part["text"]
+                        if part.get("functionCall"):
+                            fc = part["functionCall"]
+                            calls.append({"id": f"call_{len(calls)}", "name": fc.get("name"),
+                                          "args": fc.get("args") or {}})
+                    usage = data.get("usageMetadata") or {}
+                    tin, tout = int(usage.get("promptTokenCount", 0)), int(usage.get("candidatesTokenCount", 0))
+                else:
+                    continue
+            except ProviderError as exc:
+                attempts.append(f"{p.id}: {exc}")
+                if not exc.retryable:
+                    break
+                await asyncio.sleep(min(4.0, 0.4 * 2) * (0.7 + random.random() * 0.6))
+                continue
+            except Exception as exc:
+                attempts.append(f"{p.id}: {type(exc).__name__}: {str(exc)[:120]}")
+                continue
+            ms = int((time.perf_counter() - t0) * 1000)
+            usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
+            _record({"ts": time.time(), "provider": p.id, "model": model, "tokens_in": tin,
+                     "tokens_out": tout, "usd": usd, "ms": ms})
+            return ToolReply(text=text.strip(), calls=calls, provider=p.id, model=model,
+                             tokens_in=tin, tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
+    return ToolReply(attempts=attempts)
+
+
+def tool_support() -> list[str]:
+    """Providers in the current chain that can take native tool schemas."""
+    return [p.id for p in chain() if p.kind in ("anthropic", "openai", "azure", "google")]
