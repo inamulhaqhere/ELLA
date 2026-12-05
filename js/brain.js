@@ -279,8 +279,22 @@
     return full;
   }
 
+  /* A bare host such as https://openrouter.ai is missing the API prefix that
+     every OpenAI-compatible service puts in the path; without it
+     /chat/completions is answered with the website's HTML and the browser
+     rejects it as a cross-origin failure. */
+  function cloudBase(url) {
+    const clean = String(url || '').replace(/\/+$/, '');
+    if (!clean) return '';
+    try {
+      const u = new URL(clean);
+      if (u.pathname === '' || u.pathname === '/') return `${clean}/api/v1`;
+    } catch (e) { /* leave whatever was typed */ }
+    return clean;
+  }
+
   async function streamOpenAI(url, key, model, messages, onToken, signal) {
-    const res = await fetch(`${url.replace(/\/$/, '')}/chat/completions`, {
+    const res = await fetch(`${cloudBase(url)}/chat/completions`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       body: JSON.stringify({ model, messages, stream: true, temperature: bset.get().temperature }),
@@ -329,7 +343,7 @@
       },
     ];
     if (cfg.cloudKey && cfg.cloudUrl) {
-      const res = await fetch(`${cfg.cloudUrl.replace(/\/$/, '')}/chat/completions`, {
+      const res = await fetch(`${cloudBase(cfg.cloudUrl)}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.cloudKey}` },
         body: JSON.stringify({ model: cfg.cloudModel || 'gpt-4o-mini', messages, max_tokens: 400 }),
@@ -624,12 +638,14 @@
       let full = '';
       let usedRoute = chosen;
       let usedProvider = null;
+      let lastErr = null;
       const t0 = performance.now();
 
       try {
         if (tryLocal) { usedProvider = 'local'; full = await run('local'); }
         else if (tryCloud) { usedProvider = 'cloud'; full = await run('cloud'); }
       } catch (err) {
+        lastErr = err;
         if (h.onError) h.onError(err);
         // fall through to the other side of the router once
         try {
@@ -641,6 +657,7 @@
             full = await run('local');
           }
         } catch (err2) {
+          lastErr = err2;
           if (h.onError) h.onError(err2);
           full = '';
         }
@@ -651,9 +668,11 @@
         if (!anyModel) {
           full = 'No model is connected yet, so I am running on intent rules only. Add Ollama or a cloud key in the brain panel and I can actually think.';
         } else if (usedRoute === 'cloud') {
-          full = `My cloud endpoint (${cfg.cloudUrl}) did not answer — check the key and model name in the brain panel.`;
+          const why = lastErr ? ` (${String(lastErr.message || lastErr).slice(0, 90)})` : '';
+          full = `My cloud endpoint (${cloudBase(cfg.cloudUrl)}) did not answer${why} — check the key and model name in the brain panel.`;
         } else {
-          full = `Nothing answered at ${cfg.localUrl} — is Ollama running and ${cfg.localModel} pulled?`;
+          const why = lastErr ? ` (${String(lastErr.message || lastErr).slice(0, 90)})` : '';
+          full = `Nothing answered at ${cfg.localUrl}${why} — is Ollama running, ${cfg.localModel} pulled, and OLLAMA_ORIGINS allowing ${location.origin}?`;
         }
         usedProvider = 'offline';
         if (h.onToken) h.onToken(full);
@@ -702,7 +721,7 @@
       }
       if (cfg.cloudUrl && cfg.cloudKey) {
         try {
-          const res = await fetch(`${cfg.cloudUrl.replace(/\/$/, '')}/models`, {
+          const res = await fetch(`${cloudBase(cfg.cloudUrl)}/models`, {
             headers: { authorization: `Bearer ${cfg.cloudKey}` },
             signal: AbortSignal.timeout(6000),
           });
