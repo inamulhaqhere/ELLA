@@ -352,6 +352,9 @@
     }
   }
 
+  /* ── mic ─────────────────────────────────────────────── */
+  let lastHeard = { text: '', at: 0 };
+
   function onHeard(transcript) {
     const v = V();
     const clean = String(transcript || '').trim();
@@ -367,8 +370,19 @@
     if (v && v.listenOn) v.listenOn(false);
     setPresenceUI('attentive');
     log('mic.heard', clean.slice(0, 70));
-    setTab('talk');
-    send(clean);
+    /* The same final result can arrive twice when recognition restarts mid
+       sentence; a repeat inside a second is the same sentence, not a new one. */
+    const now = Date.now();
+    if (clean === lastHeard.text && now - lastHeard.at < 1200) return;
+    lastHeard = { text: clean, at: now };
+    /* Nothing in the UI may swallow a sentence she has already heard: a failed
+       tab switch or avatar call still has to reach the brain. */
+    try { setTab('talk'); } catch (e) { log('ui.err', String(e && e.message || e).slice(0, 80)); }
+    send(clean).catch((err) => {
+      const why = String(err && err.message || err).slice(0, 120);
+      log('chat.err', why);
+      addMsg('ella', `I heard you but my turn failed: ${why}`);
+    });
   }
 
   /* ── status speech ───────────────────────────────────── */
@@ -1647,7 +1661,9 @@
     if (!('serviceWorker' in navigator)) return;
     const host = location.hostname;
     if (location.protocol !== 'https:' && !/^(localhost|127\.0\.0\.1|\[::1\]|.*\.local)$/.test(host)) return;
-    navigator.serviceWorker.register('sw.js').catch(() => { /* offline shell is optional */ });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' })
+      .then((reg) => { if (reg && reg.update) reg.update().catch(() => {}); })
+      .catch(() => { /* offline shell is optional */ });
   }
 
   /* ── start ───────────────────────────────────────────── */

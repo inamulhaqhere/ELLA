@@ -249,6 +249,18 @@
   /* ── model calls ─────────────────────────────────────── */
   let abortCurrent = null;
 
+  /* A request that never answers is the same to her as no request at all: the
+     turn hangs with the message sitting in the log and no error. Every model
+     call carries a deadline so the router can move on and say why. */
+  const REQUEST_TIMEOUT_MS = 45000;
+
+  function deadline(controller, ms) {
+    const timer = setTimeout(() => {
+      try { controller.abort(new Error('timeout')); } catch (e) { controller.abort(); }
+    }, ms || REQUEST_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }
+
   async function streamOllama(url, model, messages, onToken, signal) {
     const res = await fetch(`${url.replace(/\/$/, '')}/api/chat`, {
       method: 'POST',
@@ -583,6 +595,7 @@
       if (A && cfg.preferServer !== false && (await A.probe())) {
         const controller = new AbortController();
         abortCurrent = controller;
+        const stopClock = deadline(controller);
         const s0 = performance.now();
         try {
           let chars = 0;
@@ -619,6 +632,7 @@
             window.ELLA.telemetry.record({ kind: 'llm', provider: 'server', ok: false, error: String(err.message || err).slice(0, 120) });
           }
         }
+        stopClock();
         if (abortCurrent === controller) abortCurrent = null;
       }
 
@@ -627,6 +641,7 @@
 
       const controller = new AbortController();
       abortCurrent = controller;
+      const stopClock = deadline(controller);
 
       const run = async (which) => {
         if (which === 'local') {
@@ -693,6 +708,7 @@
         });
       }
       if (h.onDone) h.onDone({ text: full, route: usedRoute, provider: usedProvider });
+      stopClock();
       if (abortCurrent === controller) abortCurrent = null;
       return { text: full, route: usedRoute, provider: usedProvider };
     },

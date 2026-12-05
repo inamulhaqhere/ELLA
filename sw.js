@@ -2,7 +2,7 @@
    go to the network; nothing private is ever cached. */
 'use strict';
 
-const CACHE = 'ella-shell-v5';
+const CACHE = 'ella-shell-v6';
 const SHELL = [
   './',
   'index.html',
@@ -101,16 +101,26 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/api/')) return;        // never cache state, spend or push queues
   if (url.port && url.port !== '80' && url.port !== '443' && url.port !== '3000') return;
 
-  e.respondWith(
-    caches.match(req).then((hit) => {
-      const net = fetch(req).then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
-        }
-        return res;
-      }).catch(() => hit);
-      return hit || net;
-    })
-  );
+  /* Network first: the cache is the offline copy, never the source of truth.
+     Cache-first here meant every deploy kept serving the old app.js until the
+     user cleared site data, so fixes never reached a browser that had loaded
+     the page once. */
+  e.respondWith((async () => {
+    try {
+      const res = await fetch(req, { cache: 'no-store' });
+      if (res && res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(req, copy)).catch(() => {});
+      }
+      return res;
+    } catch (err) {
+      const hit = await caches.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+      if (req.mode === 'navigate') {
+        const shell = await caches.match('index.html', { ignoreSearch: true });
+        if (shell) return shell;
+      }
+      throw err;
+    }
+  })());
 });
