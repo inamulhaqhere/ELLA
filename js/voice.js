@@ -22,6 +22,7 @@
     arc: true,
     normalise: true,
     humanise: true,
+    stream: true,
     bargeIn: true,
     cache: true,
     wake: true,
@@ -786,6 +787,98 @@
   /* ── the public speak() ──────────────────────────────── */
   const audioCache = new Map();
 
+  /* ElevenLabs WebSocket streaming: she starts talking on the first PCM chunk
+     instead of waiting for a whole clause to render. Falls back to HTTP if the
+     socket never delivers audio. */
+  function pcmToBuffer(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const view = new DataView(bytes.buffer);
+    const samples = Math.floor(bytes.length / 2);
+    const buf = ctx.createBuffer(1, Math.max(1, samples), 22050);
+    const out = buf.getChannelData(0);
+    for (let i = 0; i < samples; i++) out[i] = view.getInt16(i * 2, true) / 32768;
+    return buf;
+  }
+
+  async function streamEleven(text, cfg, token, emotion) {
+    const key = (cfg.keys && cfg.keys.elevenlabs) || '';
+    if (!key || settings.proxy || !window.WebSocket) return false;
+    ensureAudio();
+    if (!ctx) return false;
+    const shaped = shape(String(text).slice(0, 400), emotion, cfg, 0, true);
+    const url = `wss://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream-input`
+      + `?model_id=${encodeURIComponent(model())}&output_format=pcm_22050&auto_mode=true&inactivity_timeout=20`;
+    return new Promise((resolve) => {
+      let ws;
+      let settled = false;
+      let started = false;
+      let nextStart = 0;
+      const finishWith = (value) => {
+        if (settled) return;
+        settled = true;
+        try { ws && ws.close(); } catch (e) { /* ignore */ }
+        resolve(value);
+      };
+      const guard = setTimeout(() => finishWith(started), 9000);
+      try { ws = new WebSocket(url); } catch (e) { clearTimeout(guard); resolve(false); return; }
+      ws.onopen = () => {
+        ws.send(JSON.stringify({
+          text: ' ',
+          voice_settings: {
+            stability: shaped.profile.eleven.stability,
+            similarity_boost: 0.82,
+            style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
+            use_speaker_boost: true,
+          },
+          generation_config: { chunk_length_schedule: [20, 60, 120, 200] },
+          xi_api_key: key,
+        }));
+        // feed it in breath-sized pieces so the first chunk can be spoken early
+        const words = String(text).split(/(\s+)/);
+        let chunk = '';
+        for (const w of words) {
+          chunk += w;
+          if (chunk.length >= 80) {
+            ws.send(JSON.stringify({ text: chunk, try_trigger_generation: true }));
+            chunk = '';
+          }
+        }
+        if (chunk) ws.send(JSON.stringify({ text: chunk }));
+        ws.send(JSON.stringify({ text: '' }));
+      };
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch (e) { return; }
+        if (token !== speakToken) { finishWith(false); return; }
+        if (msg.audio) {
+          clearTimeout(guard);
+          if (!started) {
+            started = true;
+            if (api.onProvider) api.onProvider('elevenlabs');
+            startMeter();
+          }
+          const buf = pcmToBuffer(msg.audio);
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(level);
+          sources.push(src);
+          const at = Math.max(ctx.currentTime + 0.04, nextStart);
+          try { src.start(at); } catch (e) { /* ignore */ }
+          nextStart = at + buf.duration;
+          src.onended = () => { sources = sources.filter((s) => s !== src); };
+        }
+        if (msg.isFinal) {
+          const wait = Math.max(0, (nextStart - ctx.currentTime) * 1000) + 60;
+          setTimeout(() => finishWith(started), wait);
+        }
+      };
+      ws.onerror = () => finishWith(started);
+      ws.onclose = () => finishWith(started);
+    });
+  }
+
   async function speak(text, opts) {
     const cfg = { ...settings, ...(opts || {}) };
     const raw = String(text || '').trim();
@@ -835,6 +928,14 @@
 
     let provider = chain[0];
     let announced = false;
+
+    // streaming wins when it is available: the first words arrive while the rest
+    // of the reply is still being synthesised
+    if (cfg.stream !== false && chain[0] === 'elevenlabs' && api.providerReady('elevenlabs')) {
+      const ok = await streamEleven(clean, cfg, token, overall);
+      if (token !== speakToken) return;
+      if (ok) { finish(token); return; }
+    }
 
     /* The gap between sentences is what makes her feel slow. Synthesise the
        next clause while the current one is still playing. */
@@ -956,7 +1057,26 @@
     on: false,
     want: false,
     wakeOnly: true,
+    engine: 'unknown',      // local | cloud | unsupported
+    downloadable: false,
   };
+
+  /* Chrome can run speech recognition on this device (no audio leaves the
+     machine) when the language pack is present. Ask before we listen. */
+  async function detectEngine() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { rec.engine = 'unsupported'; if (api.onEngine) api.onEngine(rec.engine); return rec.engine; }
+    if (typeof SR.available !== 'function') { rec.engine = 'cloud'; if (api.onEngine) api.onEngine(rec.engine); return rec.engine; }
+    try {
+      const status = await SR.available({ langs: ['en-US'], processLocally: true });
+      if (status === 'available') { rec.engine = 'local'; rec.downloadable = false; }
+      else if (status === 'downloadable') { rec.engine = 'local'; rec.downloadable = true; }
+      else { rec.engine = 'cloud'; rec.downloadable = false; }
+    } catch (e) { rec.engine = 'cloud'; }
+    if (api.onEngine) api.onEngine(rec.engine, { downloadable: rec.downloadable });
+    return rec.engine;
+  }
+
 
   function buildRecognition() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -966,6 +1086,9 @@
     r.continuous = true;
     r.interimResults = true;
     r.maxAlternatives = 1;
+    if (rec.engine === 'local') {
+      try { r.processLocally = true; } catch (e) { rec.engine = 'cloud'; }
+    }
 
     r.onresult = (ev) => {
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -1001,6 +1124,13 @@
         rec.on = false;
         rec.want = false;
         if (api.onMicState) api.onMicState(false, 'mic blocked — allow mic permission');
+        return;
+      }
+      // a missing on-device language pack must not kill the mic: drop to the cloud engine once
+      if (rec.engine === 'local' && (ev.error === 'language-not-supported' || ev.error === 'network')) {
+        rec.engine = 'cloud';
+        rec.instance = null;
+        if (api.onEngine) api.onEngine('cloud', { fellBack: true });
       }
     };
 
@@ -1068,8 +1198,12 @@
       // unlock audio on the first gesture
       const unlock = () => { ensureAudio(); window.removeEventListener('pointerdown', unlock); };
       window.addEventListener('pointerdown', unlock, { once: true });
+      detectEngine();
       return settings;
     },
+    wakeEngine: () => rec.engine,
+    detectEngine,
+    onEngine: null,
     load,
     save,
     applyCharacter,

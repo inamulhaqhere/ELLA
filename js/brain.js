@@ -57,19 +57,70 @@
     search(query, limit) {
       const q = tokenise(query);
       if (!q.length) return [];
+      const qv = embed(query);
       return mem.all()
         .map((m) => {
           const t = tokenise(m.text);
           let hit = 0;
           for (const w of q) if (t.includes(w)) hit += w.length > 4 ? 2 : 1;
-          return { m, score: hit };
+          // embeddings catch what exact words miss: plurals, endings, reordered phrasing
+          const sim = cosine(qv, embed(m.text));
+          const sem = sim > 0.12 ? sim * 3 : 0;
+          return { m, score: hit + sem, sem };
         })
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit || 4)
         .map((x) => x.m);
     },
+    /* deterministic, local, no network: hashed word + character-trigram vectors.
+       Good at morphology and word order, not at true paraphrase — swap in a
+       neural embedder later without touching callers. */
+    embed,
+    similar(query, limit) {
+      const qv = embed(query);
+      return mem.all()
+        .map((m) => ({ m, score: cosine(qv, embed(m.text)) }))
+        .filter((x) => x.score > 0.1)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit || 5);
+    },
   };
+
+  const EMBED_DIM = 96;
+  const embedCache = new Map();
+
+  function embed(text) {
+    const key = String(text || '').slice(0, 400);
+    const cached = embedCache.get(key);
+    if (cached) return cached;
+    const v = new Float32Array(EMBED_DIM);
+    const bump = (gram, weight) => {
+      let h = 2166136261;
+      for (let i = 0; i < gram.length; i++) { h ^= gram.charCodeAt(i); h = Math.imul(h, 16777619); }
+      const idx = (h >>> 0) % EMBED_DIM;
+      v[idx] += ((h >>> 8) & 1 ? 1 : -1) * weight;
+    };
+    for (const w of tokenise(key)) {
+      bump(`w:${w}`, 1);
+      const padded = `^${w}$`;
+      for (let i = 0; i + 3 <= padded.length; i++) bump(`c:${padded.slice(i, i + 3)}`, 0.45);
+      if (w.length > 4) bump(`s:${w.slice(0, 4)}`, 0.3);
+    }
+    let norm = 0;
+    for (let i = 0; i < EMBED_DIM; i++) norm += v[i] * v[i];
+    norm = Math.sqrt(norm) || 1;
+    for (let i = 0; i < EMBED_DIM; i++) v[i] /= norm;
+    if (embedCache.size > 2000) embedCache.clear();
+    embedCache.set(key, v);
+    return v;
+  }
+
+  function cosine(a, b) {
+    let s = 0;
+    for (let i = 0; i < a.length; i++) s += a[i] * b[i];
+    return s;
+  }
 
   const STOP = new Set(['the', 'a', 'an', 'and', 'or', 'to', 'of', 'for', 'in', 'on', 'is', 'it', 'me', 'my', 'i', 'you', 'that', 'this', 'with', 'was', 'be', 'are']);
   function tokenise(text) {
