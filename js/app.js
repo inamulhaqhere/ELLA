@@ -875,6 +875,55 @@
   const ACTIONS = {
     mic: () => toggleMic(),
     speak: () => speakStatus(),
+
+    /* Internet, read only: the bridge fetches, she reads the snippets out. */
+    research: async () => {
+      const br = window.ELLA.bridge;
+      if (!br || !br.linked()) { toast('RESEARCH', 'Bridge is not linked — start it and pair first.', 'amber'); return; }
+      const q = window.prompt('Search the web for…');
+      if (!q) return;
+      toast('RESEARCH', `Looking for “${q}”…`, 'pink');
+      const r = await br.shortcuts.search(q, 6);
+      if (!r.ok) { toast('RESEARCH', r.error, 'amber'); return; }
+      const hits = (r.result && r.result.results) || [];
+      if (!hits.length) { addMsg('ella', `Nothing came back for “${q}”.`); return; }
+      addMsg('ella', `Top ${hits.length} for “${q}”:\n` + hits.map((h, i) => `${i + 1}. ${h.title} — ${h.url}\n   ${h.snippet}`).join('\n'));
+      speak(`I found ${hits.length} things about ${q}. The first is ${hits[0].title}.`);
+    },
+
+    /* Drive the user's own Chrome through its DevTools port. */
+    chrome: async () => {
+      const br = window.ELLA.bridge;
+      if (!br || !br.linked()) { toast('CHROME', 'Bridge is not linked — start it and pair first.', 'amber'); return; }
+      const r = await br.shortcuts.tabs();
+      if (!r.ok) { toast('CHROME', r.error, 'amber'); return; }
+      const tabs = (r.result && r.result.tabs) || [];
+      if (!tabs.length) { addMsg('ella', 'Chrome is reachable but no page is open.'); return; }
+      addMsg('ella', `Chrome, ${tabs.length} tab${tabs.length === 1 ? '' : 's'}:\n` + tabs.map((t) => `• ${t.title || '(untitled)'} — ${t.url}`).join('\n'));
+      toast('CHROME', `${tabs.length} tab${tabs.length === 1 ? '' : 's'} under control.`, 'pink');
+    },
+
+    /* Change her own source: preview the exact lines, then apply behind a check. */
+    selfedit: async () => {
+      const br = window.ELLA.bridge;
+      if (!br || !br.linked()) { toast('WORKSHOP', 'Bridge is not linked — start it and pair first.', 'amber'); return; }
+      const file = window.prompt('File to change, inside the bridge root (for example js/app.js)');
+      if (!file) return;
+      const find = window.prompt('Find this exact text…');
+      if (!find) return;
+      const replace = window.prompt('Replace it with…');
+      if (replace == null) return;
+      const before = await br.shortcuts.preview(file, find, replace);
+      if (!before.ok) { toast('WORKSHOP', before.error, 'amber'); return; }
+      const diff = (before.result && before.result.diff) || '';
+      addMsg('ella', `Proposed change to ${file}:\n${diff}`);
+      if (!window.confirm(`Apply this change to ${file}?`)) { toast('WORKSHOP', 'Not applied.', 'amber'); return; }
+      const after = await br.shortcuts.patchFile(file, find, replace);
+      if (!after.ok) { toast('WORKSHOP', after.error, 'amber'); return; }
+      toast('WORKSHOP', 'Applied — node --check passed. Say undo to revert.', 'pink');
+      addMsg('ella', `Done. ${file} is updated and still parses.`);
+    },
+
     cinema: () => cinema('Some nights the desk is the only warm light in the room — and I am right here in it.'),
     led: () => pushLed(),
     boot: () => runBoot(false),

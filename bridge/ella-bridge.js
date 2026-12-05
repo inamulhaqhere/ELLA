@@ -27,6 +27,9 @@ function parseArgs(argv) {
     writeAny: false,
     allowAny: false,
     open: true,
+    web: true,
+    browser: true,
+    cdpPort: 9222,
     ttlHours: 24,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -42,6 +45,9 @@ function parseArgs(argv) {
     else if (a === '--write-any') o.writeAny = true;
     else if (a === '--allow-any') o.allowAny = true;
     else if (a === '--no-open') o.open = false;
+    else if (a === '--no-web') o.web = false;
+    else if (a === '--no-browser') o.browser = false;
+    else if (a === '--cdp-port') o.cdpPort = Number(next()) || o.cdpPort;
     else if (a === '--help' || a === '-h') o.help = true;
   }
   if (!/^\d{6}$/.test(o.code)) o.code = String(Math.floor(100000 + Math.random() * 900000));
@@ -66,6 +72,9 @@ if (opt.help) {
     '  --write-any        allow writes anywhere (not recommended)',
     '  --allow-any        run any command, not just the allow-list',
     '  --no-open          disable launching apps and URLs',
+    '  --no-web           disable internet search and fetch',
+    '  --no-browser       disable driving Chrome over DevTools',
+    '  --cdp-port 9222    Chrome debug port (start chrome with --remote-debugging-port=9222)',
     '',
   ].join('\n'));
   process.exit(0);
@@ -161,14 +170,234 @@ function sh(cmd, args, timeoutMs) {
   });
 }
 
+/* ── internet, read-only and deliberately narrow ─────── */
+function publicUrl(raw) {
+  let u;
+  try { u = new URL(String(raw)); } catch (e) { throw new Error('that is not a url'); }
+  if (!/^https?:$/.test(u.protocol)) throw new Error('refused: only http(s) urls');
+  const host = u.hostname.toLowerCase();
+  if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.home.arpa')) {
+    throw new Error('refused: local addresses are not reachable through the web action');
+  }
+  if (host === '::1' || host === '[::1]' || host === '0.0.0.0') throw new Error('refused: loopback address');
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    const priv = a === 0 || a === 10 || a === 127
+      || (a === 169 && b === 254) || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31);
+    if (priv) throw new Error('refused: private address');
+  }
+  return u;
+}
+
+function fetchText(raw, opts) {
+  const o = opts || {};
+  const hops = o.hops || 0;
+  const max = o.max || 200000;
+  const u = publicUrl(raw);
+  const lib = u.protocol === 'https:' ? require('https') : http;
+  return new Promise((resolve, reject) => {
+    const req = lib.get(u, {
+      headers: {
+        'user-agent': 'Mozilla/5.0 (compatible; ELLA-bridge/1.0; local assistant)',
+        accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5',
+        'accept-language': 'en,hi;q=0.8',
+      },
+    }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops < 4) {
+        res.resume();
+        resolve(fetchText(new URL(res.headers.location, u).toString(), { ...o, hops: hops + 1 }));
+        return;
+      }
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (d) => { if (body.length < max) body += d; });
+      res.on('end', () => resolve({ url: u.toString(), status: res.statusCode, type: String(res.headers['content-type'] || ''), body: body.slice(0, max) }));
+    });
+    req.on('error', (e) => reject(new Error(`fetch failed: ${e.message}`)));
+    req.setTimeout(o.timeout || 12000, () => req.destroy(new Error('fetch timed out')));
+  });
+}
+
+function stripTags(s) {
+  return String(s)
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function htmlToText(html) {
+  return stripTags(String(html).replace(/<\/(p|div|li|h[1-6]|tr)>/gi, '\n</$1>').replace(/<br\s*\/?>/gi, '\n'));
+}
+
+function titleOf(html) {
+  const m = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(String(html));
+  return m ? stripTags(m[1]).slice(0, 200) : '';
+}
+
+function unwrap(href) {
+  const s = String(href).replace(/&amp;/g, '&');
+  const m = /[?&]uddg=([^&]+)/.exec(s);
+  if (m) { try { return decodeURIComponent(m[1]); } catch (e) { return s; } }
+  if (s.startsWith('//')) return `https:${s}`;
+  return s;
+}
+
+function parseResults(html, limit) {
+  const out = [];
+  const link = /<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const snippet = /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/a>/gi;
+  const snippets = [];
+  let sm;
+  while ((sm = snippet.exec(html))) snippets.push(stripTags(sm[1]));
+  let m;
+  while ((m = link.exec(html)) && out.length < limit) {
+    const url = unwrap(m[1]);
+    const title = stripTags(m[2]);
+    if (!url || !title) continue;
+    out.push({ title, url, snippet: snippets[out.length] || '' });
+  }
+  return out;
+}
+
+/* ── a small line diff, so a patch can be read before it lands ── */
+function lineDiff(before, after) {
+  const A = String(before).split('\n');
+  const B = String(after).split('\n');
+  let start = 0;
+  while (start < A.length && start < B.length && A[start] === B[start]) start++;
+  let tail = 0;
+  while (tail < A.length - start && tail < B.length - start && A[A.length - 1 - tail] === B[B.length - 1 - tail]) tail++;
+  const ctx = 3;
+  const from = Math.max(0, start - ctx);
+  const out = [];
+  for (let i = from; i < start; i++) out.push(`  ${A[i]}`);
+  for (let i = start; i < A.length - tail; i++) out.push(`- ${A[i]}`);
+  for (let i = start; i < B.length - tail; i++) out.push(`+ ${B[i]}`);
+  const to = Math.min(A.length, A.length - tail + ctx);
+  for (let i = A.length - tail; i < to; i++) out.push(`  ${A[i]}`);
+  return out.join('\n');
+}
+
 const actions = {
+  /* ── internet ───────────────────────────────────────── */
+  async web(args) {
+    if (!opt.web) throw new Error('refused: the web action is disabled (--no-web)');
+    const act = String(args.act || 'search');
+    if (act === 'search') {
+      const q = String(args.q || '').trim();
+      if (!q) throw new Error('search needs a query');
+      const limit = Math.min(Math.max(Number(args.limit) || 6, 1), 12);
+      const r = await fetchText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}`, { max: 400000 });
+      if (r.status !== 200) throw new Error(`search failed: HTTP ${r.status}`);
+      return { query: q, results: parseResults(r.body, limit) };
+    }
+    if (act === 'fetch') {
+      const r = await fetchText(String(args.url || ''), { max: Math.min(Math.max(Number(args.max) || 24000, 500), 120000) });
+      const text = /json/.test(r.type) ? r.body : htmlToText(r.body);
+      return { url: r.url, status: r.status, type: r.type, bytes: r.body.length, title: titleOf(r.body), text: text.slice(0, 24000) };
+    }
+    throw new Error(`unknown web act: ${act}`);
+  },
+
+  /* ── the user's own Chrome ──────────────────────────── */
+  async browser(args) {
+    if (!opt.browser) throw new Error('refused: browser control is disabled (--no-browser)');
+    const act = String(args.act || 'tabs');
+    let Devtools;
+    try { ({ Devtools } = require('./cdp')); } catch (e) { throw new Error('bridge/cdp.js is missing next to the bridge'); }
+    let d;
+    try {
+      d = await Devtools.attach(opt.host === '0.0.0.0' ? '127.0.0.1' : opt.host, opt.cdpPort);
+    } catch (e) {
+      throw new Error(`${e.message} — start Chrome with --remote-debugging-port=${opt.cdpPort} and keep a tab open`);
+    }
+    try {
+      if (act === 'tabs') return { tabs: await d.tabs() };
+      if (act === 'goto') {
+        const url = String(args.url || '');
+        if (!/^https?:\/\//i.test(url)) throw new Error('goto needs an http(s) url');
+        return await d.goto(url);
+      }
+      if (act === 'read') return { text: await d.read(args.limit) };
+      if (act === 'click') {
+        const r = await d.click(args.selector);
+        if (!r || !r.ok) throw new Error((r && r.why) || 'click failed');
+        return r;
+      }
+      if (act === 'type') {
+        const r = await d.type(args.selector, args.text, args.submit);
+        if (!r || !r.ok) throw new Error((r && r.why) || 'type failed');
+        return r;
+      }
+      if (act === 'key') return await d.key(args.key);
+      if (act === 'shot') {
+        const r = await d.shot('shot', !!args.full);
+        const dir = path.join(ROOT, 'shots');
+        fs.mkdirSync(dir, { recursive: true });
+        const file = path.join(dir, `shot-${Date.now()}.png`);
+        const bytes = Buffer.from(r.base64 || '', 'base64');
+        fs.writeFileSync(file, bytes);
+        return { path: file, bytes: bytes.length };
+      }
+      throw new Error(`unknown browser act: ${act}`);
+    } finally {
+      d.close();
+    }
+  },
+
+  /* ── her own source ─────────────────────────────────── */
+  async patch(args) {
+    if (!opt.write) throw new Error('refused: write is disabled on this bridge');
+    const p = path.resolve(String(args.path || ''));
+    if (!opt.writeAny && !inRoot(p)) throw new Error(`refused: writes stay inside ${ROOT}`);
+    if (SECRET.test(p)) throw new Error('refused: that looks like a secret file');
+    const before = fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+    let after;
+    if (args.text != null) {
+      after = String(args.text);
+    } else if (args.find != null) {
+      const find = String(args.find);
+      if (!before.includes(find)) throw new Error('that text is not in the file any more — re-read it first');
+      after = before.replace(find, String(args.replace == null ? '' : args.replace));
+    } else {
+      throw new Error('patch needs either text, or find + replace');
+    }
+    const diff = lineDiff(before, after);
+    if (String(args.act || 'preview') !== 'apply') {
+      return { path: p, changed: before !== after, willCheck: /\.(js|mjs|cjs)$/.test(p), diff };
+    }
+    if (before === after) return { path: p, changed: false, diff: '' };
+    const id = crypto.randomBytes(6).toString('hex');
+    UNDO.set(id, { kind: 'patch', path: p, before, at: Date.now() });
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, after);
+    if (/\.(js|mjs|cjs)$/.test(p)) {
+      const r = await sh(process.execPath, ['--check', p], 10000);
+      if (r.code !== 0) {
+        fs.writeFileSync(p, before);
+        UNDO.delete(id);
+        throw new Error(`refused: that change would break the syntax, so it was rolled back — ${(r.err || '').split('\n')[0]}`);
+      }
+    }
+    return { path: p, changed: true, undoId: id, diff };
+  },
+
   status() {
     return {
       host: os.hostname(),
       platform: `${os.type()} ${os.release()} ${os.arch()}`,
       uptime: Math.round(os.uptime()),
       root: ROOT,
-      capabilities: { read: true, write: opt.write, shell: opt.shell, open: opt.open },
+      capabilities: { read: true, write: opt.write, shell: opt.shell, open: opt.open, web: opt.web, browser: opt.browser },
       load: os.loadavg().map((n) => Math.round(n * 100) / 100),
       memory: { free: os.freemem(), total: os.totalmem() },
       version: VERSION,
@@ -351,7 +580,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 200, {
       ok: true, name: 'ella-bridge', version: VERSION, host: os.hostname(),
       root: ROOT, pairRequired: true,
-      capabilities: { read: true, write: opt.write, shell: opt.shell, open: opt.open },
+      capabilities: { read: true, write: opt.write, shell: opt.shell, open: opt.open, web: opt.web, browser: opt.browser },
     });
   }
 
@@ -393,6 +622,13 @@ const server = http.createServer(async (req, res) => {
 
   return send(res, 404, { ok: false, error: 'not found' });
 });
+
+/* Requiring this file (instead of running it) gives you the pure parts, so the
+   search parser and the guards can be checked without opening a port. */
+if (require.main !== module) {
+  module.exports = { parseResults, publicUrl, htmlToText, lineDiff, stripTags, titleOf };
+  return;
+}
 
 server.listen(opt.port, opt.host, () => {
   const ips = Object.values(os.networkInterfaces()).flat()

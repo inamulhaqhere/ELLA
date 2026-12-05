@@ -42,15 +42,17 @@
 
   /* The guard is the same object the HUD shows: a disabled capability blocks
      the call before it ever reaches the bridge. */
-  function allowed(action) {
+  function allowed(action, args) {
     const brain = B();
     if (!brain || !brain.guard) return { ok: true };
     const g = brain.guard.get();
     if (g.killed) return { ok: false, why: 'kill switch is on' };
-    const need = action === 'read' || action === 'list' ? 'read'
-      : action === 'write' || action === 'undo' ? 'write'
+    const need = action === 'read' || action === 'list' || action === 'web' ? 'read'
+      : action === 'write' || action === 'undo' || action === 'patch' ? 'write'
         : action === 'shell' ? 'shell'
-          : action === 'open' || action === 'notify' || action === 'screenshot' ? 'read' : null;
+          : action === 'browser'
+            ? (['click', 'type', 'key'].includes(String((args || {}).act || 'tabs')) ? 'write' : 'read')
+            : action === 'open' || action === 'notify' || action === 'screenshot' ? 'read' : null;
     if (need && g[need] === false) return { ok: false, why: `${need} is off in the guardrails` };
     return { ok: true };
   }
@@ -110,7 +112,7 @@
 
   /* act() is the single door every action goes through: guard, bridge, audit. */
   async function act(action, args) {
-    const gate = allowed(action);
+    const gate = allowed(action, args);
     if (!gate.ok) {
       audit(`bridge.${action}`, gate.why, true);
       return { ok: false, error: gate.why, blocked: true };
@@ -139,6 +141,9 @@
     if (action === 'write') return String(a.path || '').slice(0, 120);
     if (action === 'read' || action === 'list') return String(a.path || '').slice(0, 120);
     if (action === 'open') return String(a.target || '').slice(0, 120);
+    if (action === 'web') return `${a.act || 'search'} ${String(a.q || a.url || '').slice(0, 100)}`;
+    if (action === 'browser') return `${a.act || 'tabs'} ${String(a.url || a.selector || '').slice(0, 100)}`;
+    if (action === 'patch') return `${a.act || 'preview'} ${String(a.path || '').slice(0, 100)}`;
     return String(JSON.stringify(a)).slice(0, 120);
   }
 
@@ -157,6 +162,20 @@
     read: (p) => act('read', { path: p }),
     write: (p, text) => act('write', { path: p, text }),
     run: (cmd) => act('shell', { command: cmd }),
+    /* internet: read only, the bridge refuses private addresses */
+    search: (q, limit) => act('web', { act: 'search', q, limit }),
+    fetch: (url) => act('web', { act: 'fetch', url }),
+    /* the user's own Chrome */
+    tabs: () => act('browser', { act: 'tabs' }),
+    goto: (url) => act('browser', { act: 'goto', url }),
+    pageText: (limit) => act('browser', { act: 'read', limit }),
+    click: (selector) => act('browser', { act: 'click', selector }),
+    typeInto: (selector, text, submit) => act('browser', { act: 'type', selector, text, submit: !!submit }),
+    key: (name) => act('browser', { act: 'key', key: name }),
+    shot: (full) => act('browser', { act: 'shot', full: !!full }),
+    /* her own source: preview first, then apply */
+    preview: (p, find, replace) => act('patch', { path: p, find, replace }),
+    patchFile: (p, find, replace) => act('patch', { path: p, find, replace, act: 'apply' }),
     open: (target) => act('open', { target }),
     screenshot: () => act('screenshot', {}),
     notify: (title, body) => act('notify', { title, body }),
