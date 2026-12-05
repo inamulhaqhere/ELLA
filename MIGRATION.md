@@ -71,6 +71,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 15 | `js/api.js` converts the panel's pitch ratio (−1..1) into the semitones `Delivery.pitch` means, clamped to ±6 — before this every lift was a fraction of a semitone | HUD path (already semitones), direct ElevenLabs/MiniMax calls from the panel | revert this commit |
 | 16 | The classic panel locks the provider that spoke the first clause: a later failure drops to the phone's own voice instead of handing the rest of the reply to another vendor mid-answer | provider order for a new reply, prefetch, HUD (speaks clause by clause through the server) | revert this commit |
 | 17 | The HUD stops speaking the moment a word of yours is recognised (barge-in); before this she only stopped when a new line started | wake-word listening with no transcript (she keeps talking), mute/stop, classic panel's own barge-in | revert this commit |
+| 18 | HUD phone layout: labels under 12 px raised to 9.5–11 px, the source and screens buttons no longer print both their long and short label, and the top bar wraps instead of pressing into the status pill | desktop/tablet widths (labels unchanged), the classic panel | revert this commit |
 
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.

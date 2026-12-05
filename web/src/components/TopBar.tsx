@@ -57,7 +57,7 @@ export function TopBar(p: Props) {
     <header className="topbar">
       <div className="topbar-left">
         <span className={`link-dot ${p.conn === "open" ? "ok" : "bad"}`} />
-        <span className="mono text-[10px] tracking-[0.28em] text-white/40">{time}</span>
+        <span className="mono text-[11px] tracking-[0.28em] text-white/40">{time}</span>
       </div>
       <nav className="topbar-right">
         <button className={b} data-testid="btn-history" onClick={p.onHistory}>
@@ -85,8 +85,8 @@ export function TopBar(p: Props) {
         </button>
         <div className="relative">
           <button className={b} data-testid="btn-camera-source" onClick={() => setSourceOpen((v) => !v)}>
-            SOURCE <span className="lbl-long">· {p.view.camera_source.toUpperCase()}</span>
-          <span className="lbl-short">SRC · {p.view.camera_source.toUpperCase().slice(0, 4)}</span>
+            <span className="lbl-long">SOURCE · {p.view.camera_source.toUpperCase()}</span>
+            <span className="lbl-short">SRC</span>
           </button>
           {sourceOpen && (
             <div className="pop">
@@ -99,7 +99,8 @@ export function TopBar(p: Props) {
         </div>
         <div className="relative">
           <button className={b} data-testid="btn-screens" onClick={() => setScreenOpen((v) => !v)}>
-            SCREENS <span className="lbl-long">· {p.view.screen.toUpperCase()}</span>
+            <span className="lbl-long">SCREENS · {p.view.screen.toUpperCase()}</span>
+            <span className="lbl-short">SCR</span>
           </button>
           {screenOpen && (
             <div className="pop">
