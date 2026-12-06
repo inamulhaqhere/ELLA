@@ -106,13 +106,45 @@ async def _brain(timeout: float) -> dict[str, Any]:
     )
 
 
+SAMPLE = ("Boss, ek baat suno. Raat ho gayi hai — kya tum aa rahe ho? "
+          "Main tumhara intezaar kar rahi hoon.")
+
+
+def prosody() -> dict[str, Any]:
+    """The shaping of one sample reply, as numbers.
+
+    Every humanness rule lives in these values (drift, the question lift, the
+    settle at the end); when a change flattens them the voice goes back to a
+    machine and nothing said so. This names them instead.
+    """
+    parts, _cut = tts.stream_clauses(SAMPLE)
+    shaped = []
+    for index, piece in enumerate(parts):
+        p = tts.preset("night", tts.clause_delivery(piece, index, len(parts)))
+        shaped.append({"clause": piece, "pace": round(p.speed, 4), "pitch": p.pitch})
+    paces = [s["pace"] for s in shaped]
+    pitches = [s["pitch"] for s in shaped]
+    question = next((i for i, s in enumerate(shaped) if s["clause"].rstrip().endswith("?")), -1)
+    lift = question > 0 and pitches[question] > pitches[question - 1]
+    ok = len(shaped) >= 3 and len(set(paces)) >= 2 and len(set(pitches)) >= 2 and lift
+    return {"ok": ok, "shaped": shaped, "paces": paces, "pitches": pitches, "lift": lift,
+            "detail": "{0} clauses, paces {1}, pitches {2}, question lifts: {3}".format(
+                len(shaped), sorted(set(paces)), pitches, "yes" if lift else "no")}
+
+
 async def _voice(deep: bool) -> list[dict[str, Any]]:
     ready = [name for name, on in tts.providers() if on]
+    shape = prosody()
     out = [_check(
         "voice_key", bool(ready),
         ", ".join(ready) if ready else "no voice provider has a key",
         "Set ELLA_ELEVEN_KEY (elevenlabs.io, Profile, API Keys) or GEMINI_API_KEY.",
         chain=tts.status(),
+    ), _check(
+        "voice_prosody", shape["ok"], shape["detail"],
+        "The clauses are shaped alike — the drift, the question lift or the settle "
+        "was lost; the voice will read flat.",
+        shaped=shape["shaped"],
     )]
     if not (deep and ready):
         return out

@@ -167,6 +167,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 30 | Gemini's direction prompt now carries the clause lift (a question rises, a closing line settles); before, every clause of a reply got the same wording, so both were read alike. Same rule in `js/voice.js` for the panel's own Google key | Gemini request body shape, a neutral clause still sends no direction, MiniMax/ElevenLabs paths | revert this commit |
 | 31 | The provider that spoke the first clause speaks the rest of the reply (`synthesize(prefer=...)`): a hiccup mid-answer used to hand the next clause to another provider and change her voice mid-sentence | provider order when `prefer` is empty, cache (still per provider), fallback to the normal chain when the preferred one fails | revert this commit |
 | 32 | Every supported tag and inferred feeling has wording for Gemini's prompt (`GEMINI_DIRECTIONS` complete, a coverage test holds it): a feeling with no entry was silently dropped, so "[chuckles]" read flat on the Gemini voice | wording only; the prompt shape, a plain read and the other providers are unchanged | revert this commit |
+| 33 | `/api/selftest` gains `voice_prosody`: the pace and pitch of a sample three-clause reply, with a pass when the drift differs and the question lifts — the shaping rules were invisible, so a regression could flatten the voice silently | the check list gains one entry (pages that print ids), no network call and no key needed | revert this commit |
 
 ### Hands-on phase (`server/pc.py`) — current
 

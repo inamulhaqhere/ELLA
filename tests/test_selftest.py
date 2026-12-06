@@ -203,3 +203,19 @@ def test_checks_is_a_zero_argument_list_for_the_panel(monkeypatch, brain_up, voi
 def test_checks_works_with_no_keys_and_no_loop():
     got = selftest.checks()
     assert isinstance(got, list) and got
+
+
+def test_prosody_names_the_shaping_of_a_reply():
+    """A flattened voice must be visible in the self test, not only audible."""
+    got = selftest.prosody()
+    assert got["ok"] is True, got["detail"]
+    assert got["lift"] is True
+    assert len(set(got["paces"])) >= 2
+    assert "question lifts: yes" in got["detail"]
+
+
+def test_prosody_reports_flat_shaping(monkeypatch):
+    monkeypatch.setattr(tts, "clause_delivery", lambda *a, **k: tts.Delivery())
+    got = selftest.prosody()
+    assert got["ok"] is False
+    assert len(set(got["paces"])) == 1
