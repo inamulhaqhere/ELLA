@@ -69,15 +69,27 @@ fn toggle_window(app: &tauri::AppHandle) {
     }
 }
 
+// Both screens are served by the same sidecar: the panel at /, the HUD at /hud/.
+// The tray switches between them without restarting the backend.
+fn go(app: &tauri::AppHandle, path: &str) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.set_focus();
+        let _ = w.eval(&format!("location.replace('http://127.0.0.1:7317{path}')"));
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             app.manage(Sidecar(Mutex::new(start_sidecar())));
 
             let show = MenuItem::with_id(app, "show", "Show ELLA", true, None::<&str>)?;
+            let panel = MenuItem::with_id(app, "panel", "Voice panel", true, None::<&str>)?;
+            let hud = MenuItem::with_id(app, "hud", "HUD", true, None::<&str>)?;
             let hide = MenuItem::with_id(app, "hide", "Hide", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &hide, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &panel, &hud, &hide, &quit])?;
 
             TrayIconBuilder::with_id("ella-tray")
                 .icon(app.default_window_icon().unwrap().clone())
@@ -96,6 +108,8 @@ fn main() {
                             let _ = w.hide();
                         }
                     }
+                    "panel" => go(app, "/"),
+                    "hud" => go(app, "/hud/"),
                     "quit" => app.exit(0),
                     _ => {}
                 })

@@ -222,6 +222,10 @@ def is_public(method: str, path: str) -> bool:
         return True
     if path.startswith("/api/pair"):
         return True
+    # PC control guards itself: it refuses every non-loopback caller unless the
+    # paired token is present (server/app.py::_pc_refuse), so it needs no scope.
+    if path.startswith("/api/pc"):
+        return True
     if method in ("GET", "HEAD") and path.startswith(PUBLIC_PREFIXES):
         return True
     return False

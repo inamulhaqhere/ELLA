@@ -143,14 +143,25 @@
     minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
     cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
     openai: { voiceId: 'shimmer', model: 'gpt-4o-mini-tts' },
+    google: { voiceId: 'Kore', model: 'gemini-2.5-flash-preview-tts' },
     local: { voiceId: 'af_heart', model: 'kokoro' },
     browser: { voiceId: '', model: '' },
   };
 
   const LABELS = {
     server: 'Server voice', elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
-    openai: 'OpenAI TTS', local: 'Local TTS', browser: 'Browser speech',
+    openai: 'OpenAI TTS', google: 'Google AI Studio', local: 'Local TTS', browser: 'Browser speech',
   };
+
+  /* Google AI Studio prebuilt voices (Gemini TTS). The API has no list
+     endpoint, so this is the documented set; a name typed by hand is sent as is. */
+  const GOOGLE_VOICES = [
+    'Kore', 'Puck', 'Charon', 'Fenrir', 'Leda', 'Orus', 'Aoede', 'Callirrhoe',
+    'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba', 'Despina', 'Erinome',
+    'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar', 'Alnilam', 'Schedar',
+    'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi', 'Vindemiatrix',
+    'Sadachbia', 'Sadaltager', 'Sulafat', 'Zephyr',
+  ];
 
   /* ── settings ────────────────────────────────────────── */
   let settings = { ...DEFAULTS };
@@ -876,6 +887,36 @@
       return toBuffer(await res.arrayBuffer());
     }
 
+    if (provider === 'google') {
+      // Google AI Studio (Gemini TTS): returns raw PCM; wrap it in a WAV so one
+      // audio element can play it like every other provider's mp3.
+      const mdl = model() || 'gemini-2.5-flash-preview-tts';
+      const body = {
+        contents: [{ parts: [{ text: shaped.text }] }],
+        generationConfig: {
+          responseModalities: ['AUDIO'],
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId() || 'Kore' } } },
+        },
+      };
+      const res = proxy
+        ? await proxyRequest({ provider, url: `https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent`, body })
+        : await request(`https://generativelanguage.googleapis.com/v1beta/models/${mdl}:generateContent`, {
+          method: 'POST',
+          headers: { 'x-goog-api-key': key, 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      const json = await res.json();
+      const parts = (((json.candidates || [{}])[0] || {}).content || {}).parts || [];
+      for (const part of parts) {
+        const inline = part.inlineData || {};
+        if (inline.data) {
+          const rate = Number((/rate=(\d+)/.exec(String(inline.mimeType || '')) || [])[1] || 24000);
+          return pcm16ToWav(inline.data, rate);
+        }
+      }
+      throw new Error((json && json.error && json.error.message) || 'google: no audio in response');
+    }
+
     if (provider === 'local') {
       // any OpenAI-compatible local TTS: Kokoro-FastAPI, openedai-speech, Piper shim
       const base = String(settings.localTts || '').replace(/\/$/, '');
@@ -905,6 +946,32 @@
     const bytes = new Uint8Array(len);
     for (let i = 0; i < len; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
     return bytes.buffer;
+  }
+
+  /* base64 16-bit little-endian PCM → a WAV file, so a provider that answers in
+     raw samples (Gemini TTS) plays through the same audio element as mp3 ones. */
+  function pcm16ToWav(b64, rate) {
+    const bin = atob(b64);
+    const samples = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) samples[i] = bin.charCodeAt(i);
+    const out = new ArrayBuffer(44 + samples.length);
+    const view = new DataView(out);
+    const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + samples.length, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate || 24000, true);
+    view.setUint32(28, (rate || 24000) * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, samples.length, true);
+    new Uint8Array(out, 44).set(samples);
+    return out;
   }
 
   /* ── browser speech ──────────────────────────────────── */
@@ -1529,9 +1596,11 @@ registerProcessor('ella-tick', Tick);`;
       const prov = p || settings.provider;
       const key = (settings.keys && settings.keys[prov]) || '';
       try {
-        if (prov === 'browser') {
-          return browserVoices().map((v) => ({ id: v.name, name: `${v.name} (${v.lang})` }));
+        if (prov === 'google') {
+          return GOOGLE_VOICES.map((v) => ({ id: v, name: v }));
         }
+        if (prov === 'browser') {
+          return browserVoices().map((v) => ({ id: v.name, name: `${v.name} (${v.lang})` }));        }
         if (prov === 'openai') {
           return ['alloy', 'ash', 'ballad', 'coral', 'echo', 'fable', 'nova', 'onyx', 'sage', 'shimmer']
             .map((n) => ({ id: n, name: n }));

@@ -139,6 +139,21 @@
       }
     }
 
+    /* Her hands on this computer: a spoken sentence that names a machine
+       action ("awaaz tez karo", "notepad kholo") runs through /api/pc, which
+       owns the permission rules. Anything else falls through to chat. */
+    if (window.ELLA.pc && !(opts && opts.skipPc)) {
+      try {
+        if (await window.ELLA.pc.tryVoice(clean)) {
+          log('pc.intent', clean.slice(0, 70));
+          if (B()) B().pushMessage('ella', window.ELLA.pc.lastSaid || 'Ho gaya');
+          return;
+        }
+      } catch (err) {
+        log('pc.error', String(err && err.message || err));
+      }
+    }
+
     const skillAns = window.ELLA.skills ? await window.ELLA.skills.answer(clean) : null;
     if (skillAns) {
       addMsg('ella', skillAns);

@@ -161,6 +161,15 @@ def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Prese
     return _apply(PRESETS.get(key, PRESETS[DEFAULT_PRESET]), delivery)
 
 
+def google_key() -> str:
+    """Google AI Studio key under any of the names people actually paste it as."""
+    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY"):
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    return ""
+
+
 def providers() -> list[tuple[str, bool]]:
     """Every voice backend and whether its key is present, in chain order."""
     return [(name, _has(name)) for name in _chain_names()]
@@ -174,7 +183,7 @@ def _has(name: str) -> bool:
     if name == "openai":
         return bool(os.environ.get("OPENAI_API_KEY"))
     if name == "gemini":
-        return bool(os.environ.get("GEMINI_API_KEY"))
+        return bool(google_key())
     if name == "cartesia":
         return bool(os.environ.get("CARTESIA_API_KEY"))
     if name == "deepgram":
@@ -555,7 +564,7 @@ async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     }
     r = await client.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"], "content-type": "application/json"},
+        headers={"x-goog-api-key": google_key(), "content-type": "application/json"},
         json=body, timeout=30.0)
     r.raise_for_status()
     data = r.json()

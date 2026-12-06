@@ -79,6 +79,18 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 23 | `js/voice.js` KNOWN_TAGS carries all 29 tags `server/tts.py` supports (seven were missing, so `[long pause]` would be read out loud); a parity test pins panel and HUD lists to the server's set | tag injection for tag-capable models, stripping for the rest | revert this commit |
 | 24 | `/api/tts/stream` takes `emotion` (lowercased, 24 chars) like the POST route, so a streaming reply can be told how a line feels | callers that send no emotion (preset/inference still apply), frame format | revert this commit |
 
+### Hands-on phase (`server/pc.py`) — current
+
+Order: action registry and permission model → the spoken grammar → HTTP boundary →
+panel → installer bundle. Nothing here changes how chat answers; a sentence only
+becomes a computer command when `pcintent.interpret` recognises it.
+
+| Step | What changed | Preserved | Rollback |
+|---|---|---|---|
+| 25 | `server/pc.py`: 54 platform-aware actions (sound, screen, apps, windows, input, files, system, network, power, timers/notes, your AIs) with three tiers (`safe`/`confirm`/`danger`), one-use approval tokens (120 s), `always` remembering only for non-danger, and a JSONL audit; `server/pcintent.py` maps Hinglish/English speech onto them; `/api/pc/*` is loopback-only (or `x-ella-pc` with `ELLA_PC_TOKEN`) and therefore needs no pairing scope; `js/pc.js` adds the voice hook, the permission sheet and the Computer panel | chat routing (unmatched sentences still go to the brain), `/hud/`, the bridge's own actions | revert this commit |
+| 26 | Google AI Studio joins the panel's voice providers (`js/voice.js`: PCM→WAV, 30 Gemini voices), and `server/tts.py` accepts `GEMINI_API_KEY`, `GOOGLE_API_KEY` or `ELLA_GEMINI_KEY` for the same chain entry | provider order, key names already documented | revert this commit |
+| 27 | Design layer: warm espresso/sand palette, Instrument Serif headings, hairline surfaces, no grid/scanlines (classic panel and HUD share the tokens) | every token *name*, so all component rules still apply | revert this commit |
+
 Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
 every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.
 

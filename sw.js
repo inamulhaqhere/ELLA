@@ -18,6 +18,7 @@ const SHELL = [
   'js/brain.js',
   'js/recall.js',
   'js/bridge.js',
+  'js/pc.js',
   'js/hands2.js',
   'js/tasks.js',
   'js/skills.js',

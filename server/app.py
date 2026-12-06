@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, budget, chat, connectors, llm, ops, persona, providers, security, state, tools, tts, websearch
+from . import agents, budget, chat, connectors, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -1333,6 +1333,114 @@ async def agent_resume(req: ResumeIn):
     if out.get("status") == "error":
         raise HTTPException(400, out.get("error", "resume error"))
     return out
+
+
+# ── her hands on this computer ────────────────────────────────────────────
+
+def _pc_refuse(request: Request) -> None:
+    """PC control is a local privilege: loopback, or a paired token.
+
+    Without this, anyone who can reach the port could type into the machine.
+    ELLA_PC_TOKEN pairs a phone; anything else that is not 127.0.0.1 is refused.
+    """
+    token = os.environ.get("ELLA_PC_TOKEN", "").strip()
+    if token and request.headers.get("x-ella-pc") == token:
+        return
+    host = (request.client.host if request.client else "") or ""
+    if host in ("127.0.0.1", "::1", "localhost", "testclient"):
+        return
+    raise HTTPException(403, "PC control is only open to this machine (set ELLA_PC_TOKEN to pair another)")
+
+
+class PcIntentIn(BaseModel):
+    text: str = ""
+    run: bool = True
+
+
+class PcRunIn(BaseModel):
+    action: str
+    args: dict[str, Any] = {}
+    confirm: bool = False
+
+
+class PcApproveIn(BaseModel):
+    id: str
+    allow: bool = True
+    remember: bool = False
+
+
+class PcAllowIn(BaseModel):
+    action: str
+    on: bool = True
+
+
+@app.get("/api/pc/status")
+async def pc_status(request: Request):
+    _pc_refuse(request)
+    return pc.status()
+
+
+@app.get("/api/pc/capabilities")
+async def pc_capabilities(request: Request):
+    _pc_refuse(request)
+    return {"platform": pc.SYSTEM, "groups": pc.groups(), "actions": pc.catalog(),
+            "always": pc._policy().get("always") or []}
+
+
+@app.post("/api/pc/intent")
+async def pc_intent(req: PcIntentIn, request: Request):
+    _pc_refuse(request)
+    hit = pcintent.interpret(req.text)
+    if not hit:
+        return {"matched": False, "text": req.text}
+    if not req.run or hit["needsConfirm"]:
+        pending = pc.preview(hit["action"], hit["args"])
+        return {"matched": True, **hit, "pending": pending.get("id"),
+                "spoken": pending.get("spoken") or hit["spoken"]}
+    try:
+        result = await pc.run(hit["action"], hit["args"])
+    except pc.NeedsPermission as need:
+        return {"matched": True, **hit, "pending": need.pending["id"], "spoken": need.pending["spoken"]}
+    return {"matched": True, **hit, "result": result.as_dict(),
+            "spoken": result.spoken or hit["spoken"]}
+
+
+@app.post("/api/pc/run")
+async def pc_run(req: PcRunIn, request: Request):
+    _pc_refuse(request)
+    if req.action not in pc.REGISTRY:
+        raise HTTPException(404, f"unknown action {req.action}")
+    try:
+        result = await pc.run(req.action, req.args, approved=req.confirm)
+    except pc.NeedsPermission as need:
+        return {"ok": False, "needsConfirm": True, "pending": need.pending["id"],
+                "spoken": need.pending["spoken"], "action": req.action}
+    return {**result.as_dict(), "needsConfirm": False}
+
+
+@app.post("/api/pc/approve")
+async def pc_approve(req: PcApproveIn, request: Request):
+    _pc_refuse(request)
+    result = await pc.approve(req.id, req.allow, req.remember)
+    return {**result.as_dict(), "always": pc._policy().get("always") or []}
+
+
+@app.post("/api/pc/allow")
+async def pc_allow(req: PcAllowIn, request: Request):
+    _pc_refuse(request)
+    return {"always": pc.allow_always(req.action, req.on)}
+
+
+@app.get("/api/pc/audit")
+async def pc_audit(request: Request, limit: int = 40):
+    _pc_refuse(request)
+    return {"entries": pc.audit(max(1, min(200, limit)))}
+
+
+@app.get("/api/pc/timers")
+async def pc_timers(request: Request):
+    _pc_refuse(request)
+    return {"timers": pc.timers()}
 
 
 @app.get("/web")

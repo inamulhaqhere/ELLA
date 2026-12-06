@@ -1,26 +1,34 @@
-@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
-/* ─── tokens ─────────────────────────────────────────────── */
+/* ─── tokens ─────────────────────────────────────────────────────────────
+   Warm, quiet, editorial: ink on espresso paper, sand for anything alive,
+   terracotta for a warning. No neon, no grid — the glow is light, not chrome. */
 :root{
-  --bg:#05070c;
-  --bg-2:#070b13;
-  --panel:rgba(11,18,28,.72);
-  --panel-2:rgba(14,22,34,.86);
-  --line:rgba(120,180,215,.14);
-  --line-2:rgba(120,180,215,.3);
-  --ink:#dce8f6;
-  --dim:#8195ab;
-  --dim-2:#5a6c80;
-  --cyan:#6ff0ff;
-  --cyan-2:#2b93a8;
-  --pink:#ff5f9e;
-  --amber:#ffc46b;
-  --red:#ff6b6b;
-  --r:14px;
-  --r-sm:9px;
+  --bg:#14110f;
+  --bg-2:#191512;
+  --panel:rgba(31,26,22,.74);
+  --panel-2:rgba(38,32,27,.9);
+  --panel-solid:#1c1815;
+  --line:rgba(236,219,196,.13);
+  --line-2:rgba(236,219,196,.26);
+  --link-soft:rgba(236,219,196,.07);
+  --ink:#f3ece2;
+  --dim:#b3a698;
+  --dim-2:#8a7e70;
+  --muted:#a99d8f;
+  --cyan:#e6b583;
+  --cyan-2:#c39764;
+  --pink:#d98f7a;
+  --amber:#f0c987;
+  --red:#e07a6d;
+  --accent:#e6b583;
+  --r:18px;
+  --r-sm:11px;
   --mono:'JetBrains Mono',ui-monospace,'SF Mono',Menlo,monospace;
-  --disp:'Space Grotesk','Segoe UI',system-ui,-apple-system,sans-serif;
-  --glow:0 0 24px rgba(111,240,255,.16);
+  --sans:'Instrument Sans','Segoe UI',system-ui,-apple-system,sans-serif;
+  --disp:'Instrument Sans','Segoe UI',system-ui,-apple-system,sans-serif;
+  --serif:'Instrument Serif','Iowan Old Style',Georgia,serif;
+  --glow:0 18px 46px rgba(0,0,0,.34);
 }
 
 *,*::before,*::after{box-sizing:border-box}
@@ -29,13 +37,13 @@ html{-webkit-text-size-adjust:100%}
 body{
   min-height:100vh;
   background:
-    radial-gradient(1100px 620px at 18% -8%, rgba(45,120,160,.20), transparent 62%),
-    radial-gradient(900px 560px at 88% 8%, rgba(255,95,158,.10), transparent 60%),
+    radial-gradient(1200px 700px at 14% -12%, rgba(230,181,131,.13), transparent 60%),
+    radial-gradient(900px 620px at 92% 4%, rgba(217,143,122,.09), transparent 62%),
     var(--bg);
   color:var(--ink);
   font-family:var(--disp);
   font-size:14px;
-  line-height:1.5;
+  line-height:1.55;
   overflow-x:hidden;
   -webkit-font-smoothing:antialiased;
 }
@@ -43,26 +51,23 @@ body.is-booting{overflow:hidden}
 button{font-family:inherit;color:inherit;cursor:pointer}
 input,select{font-family:inherit}
 canvas{display:block;width:100%;height:100%}
-::selection{background:rgba(111,240,255,.28);color:#fff}
-:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+::selection{background:rgba(230,181,131,.26);color:#fff}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
 
 /* ─── backdrop ───────────────────────────────────────────── */
 .bg-grid,.bg-glow,.scanlines{position:fixed;inset:0;pointer-events:none;z-index:0}
+/* the old cyber grid is retired: a soft paper wash instead */
 .bg-grid{
-  background-image:
-    linear-gradient(rgba(120,180,215,.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(120,180,215,.055) 1px, transparent 1px);
-  background-size:64px 64px;
-  mask-image:radial-gradient(ellipse 90% 70% at 50% 30%, #000 30%, transparent 85%);
+  background-image:radial-gradient(rgba(236,219,196,.05) 1px, transparent 1px);
+  background-size:26px 26px;
+  mask-image:radial-gradient(ellipse 95% 75% at 50% 22%, #000 24%, transparent 88%);
+  opacity:.55;
 }
 .bg-glow{
-  background:radial-gradient(720px 420px at 50% 118%, rgba(111,240,255,.10), transparent 70%);
-  filter:blur(8px);
+  background:radial-gradient(760px 460px at 50% 116%, rgba(230,181,131,.10), transparent 72%);
+  filter:blur(14px);
 }
-.scanlines{
-  background:repeating-linear-gradient(180deg, rgba(255,255,255,.022) 0 1px, transparent 1px 3px);
-  mix-blend-mode:overlay;opacity:.5;
-}
+.scanlines{display:none}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
 }
@@ -78,11 +83,12 @@ canvas{display:block;width:100%;height:100%}
 }
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:inherit;flex:0 0 auto}
 .brand-mark{
-  display:grid;place-items:center;width:34px;height:34px;border-radius:10px;
+  display:grid;place-items:center;width:36px;height:36px;border-radius:12px;
   font-weight:700;font-size:17px;letter-spacing:-.02em;
-  color:#04121a;
-  background:linear-gradient(145deg,var(--cyan),#3fc9e0 60%,var(--pink));
-  box-shadow:0 0 22px rgba(111,240,255,.34), inset 0 1px 0 rgba(255,255,255,.6);
+  font-family:var(--serif);
+  color:#20180f;
+  background:linear-gradient(150deg,#f2d7b3,var(--cyan) 52%,#d0a074);
+  box-shadow:0 10px 24px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,255,255,.55);
 }
 .brand-text{display:flex;flex-direction:column;line-height:1.1}
 .brand-name{font-weight:700;letter-spacing:.22em;font-size:15px}
@@ -1091,3 +1097,74 @@ body:has(.deskview.is-active) .macropad{display:none}
   border: 0; background: transparent; color: #7d8aa0; font-size: 20px; cursor: pointer; }
 @media (max-width: 420px) { .wiz-card { padding: 16px 14px; } }
 @media (prefers-reduced-motion: reduce) { .wiz { animation: none; } }
+
+/* ─── design layer · warm studio (2026-12) ─────────────────────────────────
+   Headings carry a serif so the app reads like a printed page, not a console.
+   Surfaces get a hairline and a deep, soft shadow instead of a neon border. */
+.brand-name,
+.panel-head h2,
+.drawer-head h2,
+.dview h2,
+.boot-title,
+.hero-title,
+.card h3,
+.section-title{
+  font-family:var(--serif);
+  font-weight:400;
+  letter-spacing:-.005em;
+}
+.brand-name{letter-spacing:.12em;font-size:17px}
+.panel,
+.card,
+.drawer,
+.sheet,
+.modal{
+  border-color:var(--line);
+  border-radius:var(--r);
+  box-shadow:0 22px 54px rgba(0,0,0,.32);
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));
+}
+.btn,
+button.chip,
+button.pill,
+.tab,
+.prov{
+  border-radius:999px;
+  transition:background .18s ease,color .18s ease,border-color .18s ease,transform .12s ease;
+}
+.btn:hover,
+button.chip:hover,
+.prov:hover{transform:translateY(-1px)}
+.btn.primary,
+button.primary{
+  background:linear-gradient(160deg,#f2d7b3,var(--cyan));
+  color:#221a12;
+  border-color:transparent;
+  box-shadow:0 10px 26px rgba(230,181,131,.22);
+}
+.msg-b{line-height:1.62}
+.msg-ella .msg-b{color:#f7f1e7}
+.msg-who{font-family:var(--mono);letter-spacing:.18em;font-size:9px;color:var(--dim-2)}
+input,select,textarea{
+  border-radius:12px;
+  background:rgba(20,17,15,.66);
+  border-color:var(--line);
+}
+input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 0 3px rgba(230,181,131,.14)}
+.topbar{background:linear-gradient(180deg,rgba(20,17,15,.96),rgba(20,17,15,.68))}
+::selection{background:rgba(230,181,131,.24)}
+/* the computer sheet and panel inherit the same tokens as the app */
+.pc-panel,.pc-sheet-card{font-family:var(--sans)}
+
+/* phone width: the nav row gets its own line so labels never sit on each other */
+@media (max-width:560px){
+  .topbar{gap:6px 8px;row-gap:8px;align-items:center}
+  .brand{flex:1 1 auto;min-width:0}
+  .brand-name{font-size:15px}
+  .tabs{order:3;flex:1 1 100%;min-width:0;gap:2px;padding:2px}
+  .tab{flex:1 1 0;min-width:0;padding:7px 2px;font-size:9px;letter-spacing:.08em;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .status{flex:0 1 auto;gap:4px;margin-left:auto}
+  .chip{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pc-fab{bottom:78px}
+}

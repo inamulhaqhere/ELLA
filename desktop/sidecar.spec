@@ -21,6 +21,7 @@ hidden = [
     "server.app", "server.hub", "server.store", "server.protocol", "server.llm",
     "server.providers", "server.tts", "server.persona", "server.tools",
     "server.agents", "server.connectors", "server.research", "server.models",
+    "server.pc", "server.pcintent",
     "uvicorn.logging", "uvicorn.loops", "uvicorn.loops.auto",
     "uvicorn.protocols", "uvicorn.protocols.http", "uvicorn.protocols.http.auto",
     "uvicorn.protocols.http.h11_impl", "uvicorn.protocols.websockets",
@@ -33,7 +34,17 @@ a = Analysis(
     [str(ROOT / "scripts" / "ella_server.py")],
     pathex=[str(ROOT)],
     binaries=[],
-    datas=[(str(HUD), "web/dist")],
+    datas=[(str(HUD), "web/dist")]
+# The classic voice panel (index.html + js + css + icons) is the window's home;
+# without it the packaged app could only show the HUD.
+for _one in ("index.html", "sw.js", "manifest.webmanifest"):
+    _p = ROOT / _one
+    if _p.exists():
+        datas.append((str(_p), "."))
+for _sub in ("js", "css", "icons"):
+    _dir = ROOT / _sub
+    if _dir.exists():
+        datas.append((str(_dir), _sub)),
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],

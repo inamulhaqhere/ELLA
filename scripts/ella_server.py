@@ -48,7 +48,6 @@ def main() -> int:
 
     data = data_dir()
     data.mkdir(parents=True, exist_ok=True)
-    os.environ.setdefault("ELLA_SERVE_DIST", "1")
     os.environ.setdefault("ELLA_DB", str(data / "ella.db"))
 
     import uvicorn  # imported late: the frozen build resolves packages at runtime
