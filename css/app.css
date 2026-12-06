@@ -1215,6 +1215,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
 .key-note{margin:5px 0 0;font-size:11px;line-height:1.45;color:var(--dim-2);min-height:1em}
 .key-note.is-ok{color:#7fe3a8}
 .key-note.is-bad{color:#ff8f8f}
+/* which models the saved key reaches, free ones as chips */
+.key-models{margin-top:6px}
+.key-models-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.key-models-state{font-size:10.5px;line-height:1.45;color:var(--dim-2)}
+.key-model-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.key-model{
+  font-family:var(--mono);font-size:10px;padding:3px 7px;border-radius:999px;
+  border:1px solid var(--line-2);background:rgba(8,12,20,.6);color:var(--dim);cursor:pointer
+}
+.key-model.is-free{color:#7fe3a8;border-color:rgba(127,227,168,.35)}
+.key-model.is-free:hover{border-color:rgba(127,227,168,.7)}
+.key-model.is-cur{color:var(--cyan);border-color:var(--cyan);cursor:default}
 .key-foot{margin:16px 0 6px;font-size:10.5px;line-height:1.5;color:var(--dim-2)}
 .linkish{background:none;border:0;padding:0;font:inherit;color:var(--cyan);text-decoration:underline;cursor:pointer}
 

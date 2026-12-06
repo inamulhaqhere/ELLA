@@ -12,6 +12,8 @@ Node bridge). React HUD: `web/`, built by `npm run build`, served at `/hud/`.
 |---|---|---|
 | Static app | `index.html`, `js/*.js` | panel, desk, voice, hands |
 | API client | `js/api.js` | probe `/healthz`, chat + stream, `/api/state` KV, server TTS |
+| Internet (client) | `js/web.js` | key-less search (Wikipedia + DuckDuckGo, CORS-open), page read, AUTO/ALWAYS/OFF |
+| Internet (server) | `server/websearch.py` | same search/read server-side; feeds research and the `web_search` tool |
 | Chat loop | `server/chat.py` | one turn: persona, recall, facts, cache, spend, health |
 | State | `server/state.py` | `kv(ns,key,value,updated)`: desk layout, memory mirror, settings |
 | Ops | `server/ops.py` | recall, cache, ledger, health, rate limit, forecast, entities, decay, digest, secrets |
@@ -19,11 +21,34 @@ Node bridge). React HUD: `web/`, built by `npm run build`, served at `/hud/`.
 | Documents | `server/docs.py` | docx/xlsx/pptx, csv/html/md |
 | Push | `server/push.py` | P-256 VAPID, subscriptions, queue |
 | Client ops | `js/evolve.js` | TTS cache, barge-in, secret guard, offline queue, ops panel, PWA |
+| Her hands | `server/pc.py`, `server/pcintent.py`, `js/pc.js` | 54 machine actions, spoken grammar, permission tiers, audit |
+
+## Her hands (PC control)
+
+- Tiers: `safe` runs at once; `confirm`/`danger` need a one-use token (120 s) from
+  `pc.preview`/`pc.approve`. `always` (var/pc-policy.json) skips the question for
+  `confirm` only — danger always asks. Every attempt lands in var/pc-audit.jsonl.
+- `/api/pc/*` guards itself: loopback only, or `x-ella-pc: $ELLA_PC_TOKEN`. It is
+  therefore listed in `security.is_public` and needs no pairing scope.
+- A failed action is spoken as `Nahi ho paya — <reason>`, never as success.
+- `js/pc.js` runs `ELLA.pc.tryVoice(text)` from `js/app.js` before skills/hands;
+  unmatched sentences fall through to chat untouched.
+
+## Voice providers
+
+Server chain in `server/tts.py`; the panel's own-key chain in `js/voice.js`.
+Google AI Studio (Gemini TTS) is in both; the key is read from `GEMINI_API_KEY`,
+`GOOGLE_API_KEY` or `ELLA_GEMINI_KEY`. Panel-side Gemini returns raw PCM wrapped
+into WAV by `pcm16ToWav`.
 
 ## Routing (static app)
 
 - `js/brain.js`: `ELLA.api.probe()` → server up and `preferServer` (default) → `POST /api/chat/stream`;
   the server builds persona and injects recall/facts. Any failure falls through to local → cloud.
+- Before the model call `js/brain.js` asks `ELLA.web.shouldSearch(text)`; a hit runs
+  `ELLA.web.brief()` and the results are pasted into the system message with their URLs.
+  Mode lives in localStorage `ella.web.v1` (`auto` default). A failed lookup never blocks the turn.
+- History sent to a model is the last 6 turns, each clipped to 1200 chars (latency).
 - `js/voice.js` has a `server` provider via `POST /api/tts`; chain stays
   ElevenLabs → MiniMax → Cartesia → OpenAI → Local → browser.
 - `js/desk.js` mirrors layout to `desk/layout`, hydrates from it when localStorage is empty.
@@ -38,54 +63,30 @@ Node bridge). React HUD: `web/`, built by `npm run build`, served at `/hud/`.
 - `web/src/voice.ts`: clauses, per-clause gain/rate, compressor, prefetch, browser fallback.
 - `js/evolve.js` caches clauses in Cache API `ella-tts-v1`; barge-in via `ella.evolve.barge`.
 
+## Provider chain (latency)
+
+- One keep-alive `httpx.AsyncClient` for the process (`providers._client()`): no TCP/TLS
+  handshake per turn. `providers.aclose()` on shutdown.
+- `providers.fastest_first()` leads with the provider that answered fastest in the last 60
+  recorded turns; declared order stands until something is measured.
+- Every attempt is bounded by `asyncio.wait_for(..., timeout)`; a hung provider is skipped
+  and the next one answers, with the timeout named in `Reply.attempts`.
+
 ## API surface (`server/app.py`)
 
 - `/api/chat`, `/api/chat/stream` — `{text, history}` or HUD `{messages}`; persona + recall +
   cache + ledger + health; SSE `{delta}` … `{provider, cached}`, `[DONE]`
 - `/api/persona`; `/api/state`, `/api/state/{ns}`, `/api/state/{ns}/{key}` GET/PUT/DELETE (200 KB cap)
+- `/api/web/search?q=&limit=`, `/api/web/read?url=` — key-less internet, same engine as the tool
+- `/api/pc/{status,capabilities,intent,run,approve,allow,audit,timers}` — her hands (loopback only)
 - `/api/ops/{digest,spend,health,entities,cache,recall,citations,secrets}`
-- `/api/docs/ingest`; `/api/jobs` (+ toggle, DELETE), `/api/remind`, `/api/triggers` (+ `/fire`)
-- `/api/push/{key,subscribe,pending,ack,notify}`; `/api/agents/chain`, `/api/agents/resume`
+- `/api/docs/ingest`; `/api/jobs` (+ toggle, DELETE),
 
-## Bridge actions (`bridge/local.js`)
+## Windows installer
 
-`index`, `search_files`, `read_file`, `clip`, `windows`, `focus`, `keys`, `ocr`, `mcp`,
-`tokens`, `revoke`, `revoke_all`. `windows`/`focus`/`keys` are Windows-only; `ocr` needs `tesseract`.
-
-## Phases (one in flight; ships only when it builds and its smoke run passes)
-
-| Phase | Content | Done when |
-|---|---|---|
-| 0 Shell | markup, CSS, canvases | tabs switch, no 404s, 390→1440 clean |
-| 1 Face + voice | avatar core, voice chain, emotions, streaming TTS | talk → answers aloud |
-| 2 Brain | local/cloud router, streaming, memory | short ask local, memory survives reload |
-| 3 Guardrails | scopes, audit, kill switch, undo | destructive action stops, audit shows both |
-| 4 Awareness | ambient loop, nudges, screen vision | real values, nudge cap enforced |
-| 5 Everywhere | BroadcastChannel handoff, LAN pairing | session continues on phone |
-| 6 Desk | glass cards, captions, pills, 25 systems | DESK clean 390→1280 |
-| 7 HUD | FastAPI + WS + SQLite, React Bento | protocol test passes, HUD clean 390/768/1440 |
-| 8 Ops | recall, cache, ledger, scheduler, push, docs | `/api/ops/*` answer, a job runs and reschedules |
-| 9 One app (A) | `/`, `/app`, `/api/chat`, `/api/state`, `js/api.js`, server voice, desk/memory mirror | served by server, `/healthz` 200, turn streams then replays `cached: true`, desk survives cache clear |
-
-Next: B security (token, CORS, scopes, pairing), C native tool calling + critic + budget,
-D real embeddings (sqlite-vec), E server STT + wake word + VAD, F signed installer + auto-update.
-
-## Preserved behaviour
-
-Keys 1–4 / Space / S / Esc; localStorage `ella.{voice,memory,brain,audit,guard,session,bridge,desk,upgrades}.v1`,
-`ella.evolve.*`, new `ella.api.v1` (`{base, token, preferServer}`). Settings are additive.
-
-## Cutover / rollback
-
-Lands on `feat/ella-voice-and-hud`, reviewed before merge; main stays servable.
-Rollback: revert the phase commit, or turn the server path off with
-`ELLA.api.config({preferServer:false})`. `kv` is `CREATE TABLE IF NOT EXISTS`, so an older
-server ignores it; localStorage remains the fallback copy.
-
-## Verification used here
-
-`python -m pytest -q` (38 tests incl. phase A), `npm run build`, `node --check` on `js/*.js`
-and `sw.js`. `node --check bridge/*.js` fails on HEAD too (`"type": "module"` + CommonJS with a
-top-level `return`); copy to `.cjs` first. CI does this. Browser run on :3000 at 390/768/1440.
-Not verified: live provider/voice keys, push against a real service, Windows-only bridge actions.
-The chat loop was proved with a stubbed `providers.stream` (stream, then `cached: true` replay).
+- `.github/workflows/windows-installer.yml` → `ELLA_<version>_x64-setup.exe` (Tauri NSIS).
+- `desktop/sidecar.spec` bundles `server/*` plus the classic panel (`index.html`, `js`,
+  `css`, `icons`) so `/` works inside the frozen app; window opens at `/`, tray switches
+  panel/HUD. `scripts/ella_server.py` no longer sets `ELLA_SERVE_DIST=1`.
+- Not built in this workspace (no Rust toolchain or display): the first local
+  `npx tauri build` may need a version bump.

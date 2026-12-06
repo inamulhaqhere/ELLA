@@ -124,8 +124,17 @@ def _write(data: dict[str, str]) -> None:
         raise
 
 
+def _model_envs() -> dict[str, str]:
+    """`ELLA_GEMINI_MODEL` and friends: the model a brain provider is set to.
+    They are writable here (the panel's free-model picker sets one) but they are
+    not slots of their own, so the editor does not grow a row per provider."""
+    from . import providers
+
+    return {p.model_env: p.id for p in providers.REGISTRY}
+
+
 def _known(name: str) -> bool:
-    return name in names()
+    return name in names() or name in _model_envs()
 
 
 def load() -> int:
@@ -171,10 +180,12 @@ def set_value(name: str, raw: str | None) -> dict[str, Any]:
 
 
 def slot(name: str) -> dict[str, Any]:
+    from . import providers
+
     for n, label, group, secret in _catalog():
         if n == name:
             v = value(n)
-            return {
+            out: dict[str, Any] = {
                 "name": n,
                 "label": label,
                 "group": group,
@@ -183,6 +194,17 @@ def slot(name: str) -> dict[str, Any]:
                 "source": source(n),
                 "hint": (("…" + v[-4:]) if secret and len(v) >= 4 else ("" if secret else v)),
             }
+            # A brain key can say which models it reaches; the editor uses this
+            # to offer the vendor's free ones right under the field.
+            p = next((p for p in providers.REGISTRY if p.key_env == n), None)
+            if p is not None:
+                out.update({"provider": p.id, "model_env": p.model_env, "model": p.model()})
+            return out
+    for env, pid in _model_envs().items():
+        if env == name:
+            return {"name": env, "label": f"{pid} model", "group": "brain", "secret": False,
+                    "set": bool(value(env)), "source": source(env), "hint": value(env),
+                    "provider": pid, "model_env": env, "model": value(env)}
     raise KeyError(name)
 
 

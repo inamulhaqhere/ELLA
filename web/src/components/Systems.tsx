@@ -18,12 +18,20 @@ type ToolOut = { name: string; description: string; side_effect: boolean };
 type KeySlot = {
   name: string; label: string; group: "brain" | "voice" | "connectors";
   secret: boolean; set: boolean; source: string; hint: string;
+  provider?: string; model_env?: string; model?: string;
+};
+
+type KeyModels = {
+  ok: boolean; label: string; detail: string; model: string; current: string;
+  free: { id: string; note: string }[]; paid: string[]; fallback: boolean;
 };
 
 export function KeyEditor({ slot, onSaved }: { slot: KeySlot; onSaved: () => void }) {
   const [value, setValue] = useState("");
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [models, setModels] = useState<KeyModels | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const call = async (path: string, body: Record<string, unknown>) => {
     setBusy(true);
@@ -55,6 +63,35 @@ export function KeyEditor({ slot, onSaved }: { slot: KeySlot; onSaved: () => voi
     } catch (err) { setMsg(String((err as Error).message || err)); }
   };
 
+  // Which models the saved key reaches, free ones as chips. Clicking one stores
+  // it as the provider's model, so the pick is what she actually calls.
+  const listModels = useCallback(async () => {
+    setAsking(true);
+    try {
+      const r = await fetch(`/api/keys/models?name=${encodeURIComponent(slot.name)}`);
+      const j = (await r.json()) as KeyModels;
+      setModels(j);
+    } catch (err) { setMsg(String((err as Error).message || err)); }
+    finally { setAsking(false); }
+  }, [slot.name]);
+
+  const useModel = async (id: string) => {
+    try {
+      const r = await fetch("/api/keys/model", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: slot.name, value: id }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || `failed (${r.status})`);
+      setMsg(`now using ${j.model}`);
+      setModels((m) => (m ? { ...m, model: j.model } : m));
+    } catch (err) { setMsg(String((err as Error).message || err)); }
+  };
+
+  useEffect(() => {
+    if (slot.provider && slot.set) void listModels();
+  }, [slot.provider, slot.set, listModels]);
+
   return (
     <form className="key-edit" onSubmit={save}>
       <div className="key-edit-head">
@@ -75,6 +112,23 @@ export function KeyEditor({ slot, onSaved }: { slot: KeySlot; onSaved: () => voi
             .catch((err) => setMsg(String((err as Error).message || err))); }}>FORGET</button>
       </div>
       {msg && <p className="key-msg" role="status">{msg}</p>}
+      {slot.provider && (
+        <div className="key-models">
+          <button className="top-btn" type="button" disabled={asking || !slot.set} onClick={() => void listModels()}>
+            {asking ? "…" : "FREE MODELS"}
+          </button>
+          {models && <span className="key-models-state">{models.detail}</span>}
+          {(models?.free?.length || models?.model) ? (
+            <div className="key-model-list">
+              {models?.model && <span className="key-model is-cur">using {models.model}</span>}
+              {models?.free?.map((m) => (
+                <button className="key-model is-free" type="button" key={m.id} title={m.note}
+                  onClick={() => void useModel(m.id)}>{m.id}</button>
+              ))}
+            </div>
+          ) : models?.ok ? <span className="key-models-state">no free model here{models.paid.length ? ` · paid: ${models.paid.slice(0, 3).join(", ")}` : ""}</span> : null}
+        </div>
+      )}
     </form>
   );
 }

@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import advanced, agents, budget, chat, connectors, keys, llm, ops, pc, pcintent, persona, providers, security, selftest, state, tools, tts, websearch
+from . import advanced, agents, budget, chat, connectors, keys, keymodels, llm, ops, pc, pcintent, persona, providers, security, selftest, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -986,6 +986,21 @@ async def key_catalog():
 async def key_save(req: KeyWrite):
     try:
         return {"ok": True, "slot": keys.set_value(req.name, req.value), **keys.catalog()}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/keys/models")
+async def key_models(name: str = ""):
+    """What the saved key can call, free ones marked — so a pasted key shows
+    its free models instead of only "saved"."""
+    return await keymodels.models_for(name)
+
+
+@app.post("/api/keys/model")
+async def key_model_pick(req: KeyWrite):
+    try:
+        return keymodels.pick(req.name, req.value)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

@@ -46,6 +46,67 @@ browser profile and a release is a file swap.
 | `5d20d37` | Hidden-tab wake clock, punctuation-driven pauses, `intensityArc` energy curve, hash-based `wobble` instead of `Math.random`, cache key per clause | `git reset --hard 2cc6af3` |
 | `df20360` | Holographic voice-locked core replaces the photo/vector face; `voice.bins` spectrum; avatar.js, portrait.js and the portrait asset removed | `git reset --hard e9852d0` |
 | `601ef00` | Hands: `web` search/fetch, `browser` over Chrome DevTools, `patch` self-edit with a syntax gate and undo; CDP client in `bridge/cdp.js` | `git reset --hard 056cc01` |
+| (local, uncommitted) | Model ladder: a 429/404 on one model moves to the next free model instead of ending the turn, and the turn is recorded (`server/providers.py`) | `git checkout -- server/providers.py && rm tests/test_model_ladder.py` |
+| (local, uncommitted) | Free-model discovery: saved keys list their models with free ones marked, pick stores the model env (`server/keymodels.py` + `/api/keys/models`) | `git checkout -- server/app.py server/keys.py js/keys.js css/app.css web/src/components/Systems.tsx web/src/index.css && rm server/keymodels.py tests/test_keymodels.py` |
+
+### Model ladder phase (local, uncommitted)
+
+One good answer, then `429 quota` ended the turn — Google's free tier is per model
+per minute, and a retired name (404) did the same. The page then answered from its own
+browser brain, which is why the server reported "no model call has ever reached the
+server" while she was clearly talking: those turns never touched `/api`.
+
+- `server/providers.py` — `_model_ladder()`: Google tries the configured model, then
+  `GEMINI_FALLBACKS` (`gemini-flash-lite-latest`, `gemini-2.5-flash-lite`,
+  `gemini-3.1-flash-lite`), overridable with `ELLA_GEMINI_FALLBACKS=a,b`. `chat()`
+  loops models before giving up, so a 429 or a retired name moves down the ladder
+  instead of ending the turn. The model that answered is the one in the ledger.
+- Other providers keep one model: no invented fallbacks where none were verified.
+
+Preserved exactly: `Reply` shape, `attempts` reasons, `why()` normalisation,
+`RETRIES`/backoff, the empty-reply contract (the caller raises, chat() never invents
+text), and `stream()`'s fall-through to `chat()` for Gemini.
+
+Rollback: `git checkout -- server/providers.py && rm tests/test_model_ladder.py`.
+
+Verification: `pytest -q` 315 passed; live on :3000 with `ELLA_GEMINI_MODEL=gemini-2.5-flash`
+(retired) — the turn answered on `gemini-flash-lite-latest` with the 404 kept in
+`attempts`, and `/api/selftest` then reported `turns — 3 recent model call(s)`.
+
+### Free-model discovery phase (local, uncommitted) — current
+
+Saving a key used to answer only "saved", so a retired model name (`gemini-2.5-flash`
+→ 404), a paid-only pick and a working one looked identical. This phase adds one
+read-only question the panel can ask after a paste.
+
+- `server/keymodels.py` — `models_for(key_env)` asks the vendor's own listing with the
+  saved key and marks free ones: OpenRouter `pricing.prompt == pricing.completion == 0`,
+  Google flash/lite/gemma, Groq and Mistral free tier, OpenAI/Anthropic/DeepSeek listed
+  but none free, Ollama local. 5-minute in-memory cache; a dead lookup returns the
+  static fallback list with `fallback: true` and the vendor's reason in `detail`.
+- `server/app.py` — `GET /api/keys/models?name=<KEY_ENV>`; `POST /api/keys/model
+  {name, value}` stores the pick in the provider's model env, so the chip is what she
+  calls, not a decoration.
+- `server/keys.py` — provider model envs (`ELLA_GEMINI_MODEL` …) become loadable and
+  writable (`_model_envs()`) without adding an editor row per provider; `slot()` now
+  carries `provider`, `model_env`, `model`.
+- `js/keys.js`, `css/app.css`, `web/src/components/Systems.tsx`, `web/src/index.css` —
+  FREE MODELS button and chips under every brain key (and every connector sharing one).
+
+Preserved exactly: `POST /api/keys` and `/api/keys/test` shapes, the catalogue's slot
+list and groups, `var/keys.json` format (a model pick is stored like any other value),
+the existing env-precedence rules (`keys.load()` still overrides the environment).
+
+Rollback: `git checkout -- server/app.py server/keys.py js/keys.js css/app.css
+web/src/components/Systems.tsx web/src/index.css && rm server/keymodels.py
+tests/test_keymodels.py`. No schema, no data, no deploy; the old server ignores the
+extra model env values if the UI is rolled back alone.
+
+Verification: full `pytest -q` 310 passed (302 before this phase, 8 new in
+`tests/test_keymodels.py`); `npm run build` (HUD) passed; `node --check js/keys.js`;
+live `GET /api/keys/models` against the real Google key returned flash/lite/gemma as
+free and pro as paid, and `POST /api/keys/model` returned
+`{"model_env":"ELLA_GEMINI_MODEL","model":"gemini-3.5-flash"}`.
 
 ### Voice delivery phase (`eef91c9`) — current
 

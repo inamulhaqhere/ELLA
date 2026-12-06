@@ -409,6 +409,24 @@ def fastest_first(provs: list[Provider]) -> list[Provider]:
     return [p for _, p in sorted(enumerate(provs), key=rank)]
 
 
+GEMINI_FALLBACKS = ("gemini-flash-lite-latest", "gemini-2.5-flash-lite", "gemini-3.1-flash-lite")
+
+
+def _model_ladder(p: Provider, base: str) -> list[str]:
+    """Which model names to try on this provider, in order.
+
+    A rate-limited (429) or retired (404) model used to end the whole turn while
+    the same key still reached a lighter free model. Google's free quota is per
+    model per minute, so rotating is real headroom, not a retry in disguise.
+    """
+    out = [base]
+    if p.kind == "google":
+        raw = os.environ.get("ELLA_GEMINI_FALLBACKS", "").strip()
+        extra = [m.strip() for m in raw.split(",") if m.strip()] or list(GEMINI_FALLBACKS)
+        out += [m for m in extra if m != base]
+    return out
+
+
 async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
                max_tokens: int = 0, timeout: float = 45.0,
                json_mode: bool = False, only: str | None = None) -> Reply | None:
@@ -427,35 +445,36 @@ async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
         caller = _CALLERS.get(p.kind)
         if not caller:
             continue
-        model = os.environ.get("ELLA_LLM_MODEL") or p.model()
-        for attempt in range(1, RETRIES + 1):
-            t0 = time.perf_counter()
-            try:
-                text, tin, tout = await asyncio.wait_for(
-                    caller(client, p, messages, model, temperature, cap, json_mode), timeout=timeout)
-            except asyncio.TimeoutError:
-                attempts.append(f"{p.id}#{attempt}: timeout {timeout:.0f}s")
-                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
-                continue
-            except ProviderError as exc:
-                attempts.append(f"{p.id}#{attempt}: {exc}")
-                if not exc.retryable:
+        base = os.environ.get("ELLA_LLM_MODEL") or p.model()
+        for model in _model_ladder(p, base):
+            for attempt in range(1, RETRIES + 1):
+                t0 = time.perf_counter()
+                try:
+                    text, tin, tout = await asyncio.wait_for(
+                        caller(client, p, messages, model, temperature, cap, json_mode), timeout=timeout)
+                except asyncio.TimeoutError:
+                    attempts.append(f"{p.id}#{attempt}: timeout {timeout:.0f}s")
+                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                    continue
+                except ProviderError as exc:
+                    attempts.append(f"{p.id}#{attempt}: {exc}")
+                    if not exc.retryable:
+                        break
+                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                    continue
+                except Exception as exc:  # network, DNS, timeout, bad JSON
+                    attempts.append(f"{p.id}#{attempt}: {type(exc).__name__}")
+                    await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
+                    continue
+                if not text:
+                    attempts.append(f"{p.id}#{attempt}: empty reply")
                     break
-                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
-                continue
-            except Exception as exc:  # network, DNS, timeout, bad JSON
-                attempts.append(f"{p.id}#{attempt}: {type(exc).__name__}")
-                await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))
-                continue
-            if not text:
-                attempts.append(f"{p.id}#{attempt}: empty reply")
-                break
-            ms = int((time.perf_counter() - t0) * 1000)
-            usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
-            _record({"ts": time.time(), "provider": p.id, "model": model,
-                     "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
-            return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
-                         tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
+                ms = int((time.perf_counter() - t0) * 1000)
+                usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
+                _record({"ts": time.time(), "provider": p.id, "model": model,
+                         "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
+                return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
+                             tokens_out=tout, usd=usd, ms=ms, attempts=attempts)
         attempts.append(f"{p.id}: giving up")
     return Reply(attempts=attempts)
 

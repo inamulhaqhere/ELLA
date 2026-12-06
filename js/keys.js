@@ -30,6 +30,7 @@
   const drafts = {};     // name -> what is typed but not saved yet: a refresh
                          // (tab click, after a save) rebuilds the rows, and
                          // losing a pasted key there looks like the field is broken
+  const models = {};     // key env -> /api/keys/models answer (the server caches 5 min too)
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -61,6 +62,70 @@
       chip.textContent = 'not set';
     }
     return chip;
+  }
+
+  /* Which models the saved key reaches, free ones as chips. A pasted key used to
+   * answer only "saved", so a retired model name or a paid-only pick was
+   * indistinguishable from a working one. Clicking a free chip stores it as the
+   * provider's model (POST /api/keys/model), so the pick is what she calls. */
+  function modelsPanel(slot, say) {
+    const box = el('div', 'key-models');
+    const head = el('div', 'key-models-head');
+    const btn = el('button', 'btn btn-sm btn-ghost', 'FREE MODELS');
+    btn.type = 'button';
+    const state = el('span', 'key-models-state');
+    head.append(btn, state);
+    const list = el('div', 'key-model-list');
+    box.append(head, list);
+
+    const paint = (out) => {
+      list.textContent = '';
+      if (!out) return;
+      const cur = out.model || out.current || '';
+      state.textContent = out.detail || '';
+      if (cur) list.append(el('span', 'key-model is-cur', 'using ' + cur));
+      (out.free || []).forEach((m) => {
+        const chip = el('button', 'key-model is-free', m.id);
+        chip.type = 'button';
+        chip.title = m.note || 'free';
+        chip.addEventListener('click', async () => {
+          chip.disabled = true;
+          try {
+            const out2 = await postJson('/api/keys/model', { name: slot.name, value: m.id });
+            say('now using ' + ((out2 && out2.model) || m.id) + ' — ' + (m.note || 'free'), true);
+            delete models[slot.name];
+            await load(true);
+          } catch (err) {
+            say('could not switch model: ' + ((err && err.message) || err), false);
+          } finally {
+            chip.disabled = false;
+          }
+        });
+        list.append(chip);
+      });
+      if (!(out.free || []).length) {
+        const paid = (out.paid || []).slice(0, 3).join(', ');
+        if (out.ok) list.append(el('span', 'key-models-state', 'no free model here' + (paid ? ' · paid: ' + paid : '')));
+      }
+    };
+
+    const load = async (force) => {
+      if (!slot.set) return;
+      if (!force && models[slot.name]) { paint(models[slot.name]); return; }
+      state.textContent = 'asking ' + (slot.label || slot.provider) + '…';
+      btn.disabled = true;
+      try {
+        const out = await getJson('/api/keys/models?name=' + encodeURIComponent(slot.name));
+        models[slot.name] = out;
+        paint(out);
+      } catch (err) {
+        state.textContent = 'could not ask: ' + ((err && err.message) || err);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+    btn.addEventListener('click', () => load(true));
+    return { box, load, set: (on) => { box.hidden = !on; } };
   }
 
   function row(slot) {
@@ -103,6 +168,15 @@
       note.classList.toggle('is-ok', !!ok);
       note.classList.toggle('is-bad', ok === false);
     };
+
+    // A brain key (or a connector that shares one) can name its models, but
+    // only once the key is saved: an empty row stays empty.
+    if (slot.provider) {
+      const panel = modelsPanel(slot, say);
+      panel.set(!!slot.set);
+      wrap.append(panel.box);
+      if (slot.set) panel.load(false);
+    }
 
     save.addEventListener('click', async () => {
       const value = input.value.trim();
