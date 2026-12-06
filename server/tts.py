@@ -774,7 +774,7 @@ def metrics() -> dict[str, Any]:
 
 
 # ── streaming ───────────────────────────────────────────────
-CLAUSE_SPLIT = "。！？.!?…\n۔।"
+CLAUSE_SPLIT = "。！？؟.!?…\n۔।"
 
 
 def clauses(text: str, limit: int = 220) -> list[str]:
@@ -850,7 +850,7 @@ def clause_delivery(piece: str, index: int, total: int,
     """
     d = base or Delivery()
     text = (piece or "").strip()
-    question = text.endswith("?")
+    question = text.endswith(("?", "؟", "？"))
     last = index == max(0, total - 1)
     trailing = text.endswith("…") or text.endswith("...")
     short = len(text) < 26

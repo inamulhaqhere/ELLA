@@ -163,7 +163,7 @@ export function getCharacter(): Character | "auto" {
    pieces are what let the voice turn and breathe like a person. */
 function clauses(text: string): string[] {
   const out: string[] = [];
-  for (const sentence of text.replace(/\s+/g, " ").match(/[^.!?…۔।]+[.!?…۔।]*/g) ?? []) {
+  for (const sentence of text.replace(/\s+/g, " ").match(/[^.!?…۔।؟！]+[.!?…۔।؟！]*/g) ?? []) {
     const s = sentence.trim();
     if (!s) continue;
     if (s.length <= 120) { out.push(s); continue; }
@@ -225,8 +225,15 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
+/* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
+   Arabic/Gurmukhi question marks ؟ ？ and their commas ، ؛. The splitter already
+   treats these as ends, so the lift and the pause must too. */
+const QUESTION_END = /[?؟？]$/;
+const THOUGHT_END = /[.!۔।！。]$/;
+const SOFT_END = /[,;،؛]$/;
+
 function contour(index: number, total: number, clause: string, character: Character) {
-  const question = /\?$/.test(clause);
+  const question = QUESTION_END.test(clause);
   const last = index === total - 1;
   const trailing = /…$/.test(clause);
   const short = clause.length < 26;
@@ -245,7 +252,8 @@ function contour(index: number, total: number, clause: string, character: Charac
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a
      trailing thought, short after a comma. Clips butted together read as machine. */
-  const pause = /[?]$/.test(clause) ? 300 : /[.!]$/.test(clause) ? 290 : /…$/.test(clause) ? 360 : 130;
+  const pause = QUESTION_END.test(clause) ? 300 : THOUGHT_END.test(clause) ? 290
+    : /…$|\.\.\.$/.test(clause) ? 360 : SOFT_END.test(clause) ? 180 : 130;
   return { gain, rate, question, last, delivery, pause };
 }
 

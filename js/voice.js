@@ -252,7 +252,7 @@
   }
 
   function splitSentences(text) {
-    const clean = String(text).replace(/\s+/g, ' ').trim();
+    const clean = String(text).replace(/\s+/g, ' ').replace(/؟/g, '?').replace(/！/g, '!').trim();
     if (!clean) return [];
     const parts = clean.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
     const out = [];
@@ -288,7 +288,7 @@
       for (const w of words) if (s.includes(w)) score += w.length > 5 ? 2 : 1;
       if (score > bestScore) { bestScore = score; best = emo; }
     }
-    if (s.trim().endsWith('?')) {
+    if (/[?؟？]$/.test(s.trim())) {
       best = best && bestScore > 1 ? best : 'playful';
     }
     return bestScore >= 2 ? best : null;
@@ -325,14 +325,21 @@
   /* How long a human leaves before the next clause: a full stop ends a
      thought, a comma is a breath, a trailing ellipsis is her still deciding. */
   const OPENER = /^(so|now|anyway|alright|okay|well|but|then|and then|listen|look|first|honestly)\b/i;
+  /* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
+     Arabic/Gurmukhi question marks ؟ ？ and their commas ، ؛. The splitters
+     already treat these as clause ends, so the pause and the lift must too —
+     otherwise an Urdu reply runs together at the shortest gap in the list. */
+  const QUESTION_END = /[?؟？]$/;
+  const THOUGHT_END = /[.!۔।！。]$/;
+  const SOFT_END = /[,;،؛]$/;
   function pauseAfter(clause, next) {
     const s = String(clause || '').trim().replace(/[)\]"'\u2019\u201d]+$/, '');
     let ms;
-    if (/…$/.test(s)) ms = 230;
-    else if (/[.!]$/.test(s)) ms = 175;
-    else if (/\?$/.test(s)) ms = 150;
+    if (/…$|\.\.\.$/.test(s)) ms = 230;
+    else if (THOUGHT_END.test(s)) ms = 175;
+    else if (QUESTION_END.test(s)) ms = 150;
     else if (/[:—–-]$/.test(s)) ms = 120;
-    else if (/[,;]$/.test(s)) ms = 65;
+    else if (SOFT_END.test(s)) ms = 65;
     else ms = 55;
     if (OPENER.test(String(next || '').trim())) ms += 40;
     return clamp(ms, 40, 300);
@@ -345,8 +352,8 @@
      wobbles. */
   function clausePitchOffset(text, index, isLast) {
     const s = String(text || '');
-    if (/\?["'”’)]*$/.test(s)) return 0.06;
-    if (/\.["'"”’)]*$/.test(s) && isLast) return -0.05;
+    if (/[?؟？]["'”’)]*$/.test(s)) return 0.06;
+    if (/[.!۔।！。]["'"”’)]*$/.test(s) && isLast) return -0.05;
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
     return (h / 997 - 0.5) * 0.06 + (index % 2 ? 0.012 : -0.012);
@@ -377,7 +384,7 @@
         if (mid > 24) spoken = `${spoken.slice(0, mid)},${spoken.slice(mid)}`;
       }
       // trailing softener on very short lines reads as warm, not clipped
-      if (spoken.length < 26 && !/[.!?…]$/.test(spoken)) spoken += '…';
+      if (spoken.length < 26 && !/[.!?…۔।؟！]$/.test(spoken)) spoken += '…';
     }
 
     return { text: spoken, pace, pitch, breath, profile, intensity };
