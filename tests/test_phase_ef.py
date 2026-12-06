@@ -836,3 +836,29 @@ def test_panel_and_hud_know_every_tag_the_server_does():
     hud_tags = set(re.findall(r'"([^"]+)"', hud))
     assert panel_tags == set(tts.SUPPORTED_TAGS), sorted(set(tts.SUPPORTED_TAGS) ^ panel_tags)
     assert hud_tags == set(tts.SUPPORTED_TAGS), sorted(set(tts.SUPPORTED_TAGS) ^ hud_tags)
+
+
+def test_stream_endpoint_forwards_the_feeling(monkeypatch):
+    """The stream route carried pace, pitch, breath and voice but not emotion, so a
+    streaming reply could not be told how a line feels."""
+    import httpx
+    from server import app as appmod
+
+    seen = []
+
+    async def fake_stream(text, style, delivery=None):
+        seen.append(delivery)
+        yield {"clause": "a", "audio": "", "provider": "elevenlabs"}
+
+    monkeypatch.setattr(tts, "synthesize_stream", fake_stream)
+
+    async def main():
+        transport = httpx.ASGITransport(app=appmod.app)
+        async with appmod.app.router.lifespan_context(appmod.app):
+            async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+                return await c.get("/api/tts/stream",
+                                   params={"text": "a", "emotion": "Seductive", "pace": 0.95})
+
+    r = run(main())
+    assert r.status_code == 200, r.text
+    assert seen[-1].emotion == "seductive" and seen[-1].pace == 0.95

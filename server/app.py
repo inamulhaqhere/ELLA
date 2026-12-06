@@ -866,7 +866,8 @@ async def tts_status():
 
 @app.get("/api/tts/stream")
 async def tts_stream(text: str, style: str = "warm", pace: float = 1.0, pitch: float = 0.0,
-                     intensity: float | None = None, breath: float = 0.0, voice: str = ""):
+                     intensity: float | None = None, breath: float = 0.0, voice: str = "",
+                     emotion: str = ""):
     """NDJSON: one line per clause, base64 mp3, so the first words land early."""
     from fastapi.responses import StreamingResponse
     gate = await budget.allow(store.db, "tts")
@@ -875,7 +876,8 @@ async def tts_stream(text: str, style: str = "warm", pace: float = 1.0, pitch: f
                             status_code=503, headers={"X-Ella-Free": "1"})
 
     async def lines():
-        delivery = tts.Delivery(pace=pace, pitch=pitch, intensity=intensity, breath=breath, voice=voice)
+        delivery = tts.Delivery(pace=pace, pitch=pitch, intensity=intensity, breath=breath,
+                                voice=voice, emotion=(emotion or "").strip().lower()[:24])
         async for item in tts.synthesize_stream(text, style, delivery):
             yield json.dumps(item) + "\n"
     return StreamingResponse(lines(), media_type="application/x-ndjson",
