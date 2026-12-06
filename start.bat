@@ -14,14 +14,10 @@ if errorlevel 1 (
 
 if not exist ".venv\Scripts\python.exe" (
   echo [ella] creating the python environment...
-  where py >nul 2>nul
+  call :make_venv
   if errorlevel 1 (
-    python -m venv .venv
-  ) else (
-    py -3.11 -m venv .venv
-  )
-  if errorlevel 1 (
-    echo [ella] python 3.11+ is required. Install it from https://python.org
+    echo [ella] Python 3.11+ was not found.
+    echo [ella] Install it from https://python.org ^(tick "Add python.exe to PATH"^) and run this file again.
     pause
     exit /b 1
   )
@@ -55,3 +51,19 @@ if errorlevel 1 (
 echo [ella] starting on http://127.0.0.1:3000
 start "" http://127.0.0.1:3000
 call npm start
+exit /b %errorlevel%
+
+:make_venv
+rem The "py" launcher can exist with no runtime behind it (or point at the Store
+rem stub), so every candidate is checked for a real 3.11+ interpreter first.
+rem py -3.11 aborts with "No suitable Python runtime found" when 3.11 is missing;
+rem the plain "python" command covers Store and PATH installs.
+for %%C in ("py -3.13" "py -3.12" "py -3.11" "py -3" "python" "python3") do (
+  %%~C -c "import sys;raise SystemExit(0 if sys.version_info>=(3,11) else 1)" >nul 2>nul
+  if not errorlevel 1 (
+    echo [ella] using %%~C
+    %%~C -m venv "%~dp0.venv" >nul 2>nul
+    if not errorlevel 1 exit /b 0
+  )
+)
+exit /b 1
