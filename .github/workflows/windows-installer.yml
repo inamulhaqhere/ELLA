@@ -1,0 +1,98 @@
+name: Windows installer
+
+# Builds ELLA_<version>_x64-setup.exe: the frozen backend as a Tauri sidecar plus
+# the built HUD. Runs on a Windows runner because the binary must be Windows.
+#
+# Trigger: the Actions tab (Run workflow) once this file is on the default
+# branch, or any pushed tag matching v*. A tag works from any branch, which is
+# how a build is started while this file is only on a feature branch.
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Build the HUD
+        run: |
+          # ci is exact but fails when the lockfile has drifted; install is the
+          # safety net so a stale lock cannot block the installer.
+          npm --prefix web ci
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "npm ci failed (lockfile drift) - falling back to npm install"
+            npm --prefix web install --no-audit --no-fund
+          }
+          npm run build
+          if (-not (Test-Path web/dist/index.html)) { throw "web/dist/index.html missing" }
+
+      - name: Backend deps
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r server/requirements.txt pyinstaller
+
+      - name: Freeze the backend
+        run: |
+          pyinstaller --noconfirm --clean desktop/sidecar.spec
+          if (-not (Test-Path dist/ella-server.exe)) { throw "dist/ella-server.exe missing" }
+          New-Item -ItemType Directory -Force -Path desktop/src-tauri/binaries | Out-Null
+          Copy-Item dist/ella-server.exe desktop/src-tauri/binaries/ella-server-x86_64-pc-windows-msvc.exe
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri -> target
+
+      - name: Build the installer
+        working-directory: desktop/src-tauri
+        # --bundles nsis: the config also lists dmg/deb/appimage for the other
+        # platforms, and asking for those on Windows fails the whole build.
+        run: npx --yes @tauri-apps/cli@^2 build --bundles nsis
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ella-windows-installer
+          if-no-files-found: error
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*.exe
+            desktop/src-tauri/target/release/bundle/msi/*.msi
+
+      # The manifest is what the app trusts, so it is signed here and nowhere
+      # else. The private key lives in the ELLA_UPDATE_KEY secret; its public
+      # half is pinned in the app as ELLA_UPDATE_PUBKEY. Without the secret the
+      # installer is still built and uploaded, so the step is skipped rather
+      # than failing the run.
+      - name: Sign the update manifest
+        if: ${{ secrets.ELLA_UPDATE_KEY != '' }}
+        shell: bash
+        env:
+          ELLA_UPDATE_KEY: ${{ secrets.ELLA_UPDATE_KEY }}
+        run: |
+          set -euo pipefail
+          FILE=$(ls desktop/src-tauri/target/release/bundle/nsis/*.exe | head -1)
+          node scripts/sign.mjs --file "$FILE" --out dist/update.json \
+            --base "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ secrets.ELLA_UPDATE_KEY != '' }}
+        with:
+          name: ella-update-manifest
+          if-no-files-found: error
+          path: dist/update.json

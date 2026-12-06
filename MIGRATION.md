@@ -1,0 +1,163 @@
+# ELLA — migration and modernisation record
+
+What this app is, what was modernised, in what order, what must survive, and how to
+undo any single step. Phase plan and the wider product roadmap live in `PHASES.md`;
+this file is the migration ledger.
+
+## Inventory before the work started
+
+| Surface | State |
+|---|---|
+| Runtime | Browser only. Static files, no build step, no bundler, no package.json, no dependencies. |
+| Framework | None (vanilla ES2020, plain `<script>` tags). Nothing to codemod. |
+| Modules | `index.html` + `css/app.css` + `js/{widgets,voice,avatar,brain,app}.js`. |
+| Backend | None. Optional outbound calls: user's voice provider, user's model endpoint. |
+| State | Browser `localStorage` only, seven `ella.*` keys. |
+| Tests | None existed. Characterisation checks were added as pure functions were extracted. |
+
+No database, so no dual-write or backfill step applies: state is additive-only in the
+browser profile and a release is a file swap.
+
+## Migration order (one axis at a time)
+
+1. **Runtime surface** — the app was inert (`index.html` referenced three missing files).
+   Rebuilt shell first, so every later step had a working app to fall back to.
+2. **Feature surface, voice** — replaced the single browser-voice path with a provider
+   chain, then prosody, then timing. Each step ships behind the same `speak()` API.
+3. **Behaviour fidelity** — mouth shapes and pitch moved from one global value per reply
+   to per-clause and per-phoneme values, with the old behaviour still reachable
+   (`humanise: false` disables contour, inhale and jitter).
+
+## Ledger
+
+| Commit | What changed | Rollback |
+|---|---|---|
+| `f5c1963` | Shell rebuilt: HUD markup, CSS system, canvases (feeds, radar, emblem, wave, LED pad), avatar panel | `git reset --hard 5bb4045` |
+| `8c4d55b` | Stable idle waveform; honest provider badge instead of a fake "online" | revert `8c4d55b` |
+| `c0e1189` | Provider chain (ElevenLabs → MiniMax → Cartesia → OpenAI → Local TTS → browser); code-aware speech; per-sentence emotion; voice picker | revert `c0e1189` |
+| `8a7f396` | Character presets, thinking acknowledgement, room tone bed | revert `8a7f396` |
+| `8f7a185` | Sentence prefetch, clock-driven mood, replay last line | revert `8f7a185` |
+| `25087ae` | Per-emotion output level, compressor, soft barge-in | revert `25087ae` |
+| `84d7937` | This ledger, phase plan, preserved behaviour | revert `84d7937` |
+| `a8d6db5` | Vowel-driven mouth width, `progress()` from the engine, barge-in needs 2+ words | `git reset --hard 84d7937` |
+| `4d857f3` | Clause pitch contour, synthesised inhale, bilabial timing fix | `git reset --hard a8d6db5` |
+| `9a32d19` | Per-clause loudness ramp (`clauseGain`, `setClauseLevel`) | `git reset --hard 478fd6b` |
+| `ee8c989` | Portrait face, speech-to-speech, pairing, vision, recall, skills, missions, telemetry, Tauri tray | `git reset --hard 2cc6af3` |
+| `5d20d37` | Hidden-tab wake clock, punctuation-driven pauses, `intensityArc` energy curve, hash-based `wobble` instead of `Math.random`, cache key per clause | `git reset --hard 2cc6af3` |
+| `df20360` | Holographic voice-locked core replaces the photo/vector face; `voice.bins` spectrum; avatar.js, portrait.js and the portrait asset removed | `git reset --hard e9852d0` |
+| `601ef00` | Hands: `web` search/fetch, `browser` over Chrome DevTools, `patch` self-edit with a syntax gate and undo; CDP client in `bridge/cdp.js` | `git reset --hard 056cc01` |
+
+### Voice delivery phase (`eef91c9`) — current
+
+Order: confirm provider fields from vendor docs → server request shape → client tag vocabulary
+→ tests. No runtime or framework change; the browser floor and `speak()` are untouched.
+
+| Step | What changed | Preserved | Rollback |
+|---|---|---|---|
+| 1 | ElevenLabs per-clause `previous_text`/`next_text` (skipped on v3/v4, which reject them); `ELLA_ELEVEN_LANGUAGE`, `ELLA_ELEVEN_NORMALIZE` | provider order, browser speech floor | revert `eef91c9` |
+| 2 | MiniMax `voice_modify` + emotion from its real enum (`neutral` never sent); `whisper` only on speech-2.6/2.8 | same `/api/tts` contract and 503 without a key | revert `eef91c9` |
+| 3 | Audio tags kept only for v3/v4, stripped everywhere else, on both the server and the browser path | `speak()` signature, `ella.voice.v1` shape | revert `eef91c9` |
+| 4 | MiniMax interjections: bracketed tags become `(sighs)`/`(chuckle)` on speech-2.8, dropped elsewhere; `text_normalization_mode` basic by default, `ELLA_MINIMAX_NORMALIZE=quality` opt-in | `/api/tts` bytes contract, emotion enum rule from step 2 | revert `4a26804` |
+| 5 | Browser path sends and translates the same tags for its direct MiniMax call on 2.8 | browser speech floor when a key is absent | revert `4a26804` |
+| 6 | `/api/tts` takes `previous`/`next` (600 chars each) and hands them to the provider as `Context`, so the one-clause POST path conditions on its neighbours like the stream path | request shape without them: absent fields mean no context, exactly as before | revert this commit |
+| 7 | `js/api.js` + `js/voice.js` send the neighbouring clauses with every clause | per-clause prosody, provider order | revert this commit |
+| 8 | HUD `web/src/voice.ts`: per-clause delivery (pace/pitch/intensity/breath from the character and the clause's arc), neighbours sent, and a punctuation-derived pause between clauses instead of clips butted together | browser speech floor, mute/stop, prefetch | revert this commit |
+| 9 | Per-clause emotion reaches the providers: the app's own names (`seductive`, `caring`, `apologetic`…) are translated by `EMOTION_MAP` into a MiniMax emotion plus a stability/style nudge, and the clause's feeling leads the preset's list | preset mood for an unmarked clause, provider order, cache key (emotion is part of `Delivery`) | revert this commit |
+| 10 | HUD plays a generated inhale into the pause at a sentence end, scaled by the clause's `breath`, instead of a bare silence | comma pauses stay silent; the classic panel's own breath is untouched | revert this commit |
+| 11 | The audio cache key carries the clause emotion, so the same words said two ways are two takes instead of one replay | cache hits for identical deliveries, disk cache format | revert this commit |
+| 12 | `server/persona.py` teaches the voice markup the chain already implements (one tag per reply, only where a person would show it); the browser voices no longer read a tag out loud (`spokenText` in `js/voice.js`, `speaksAloud` in `web/src/voice.ts`) | prompts for models that ignore tags (they just get a short rule), server-side stripping, classic panel prosody | revert this commit |
+| 13 | A clause that arrives without a feeling gets one read from its words (`infer_emotion`): Hinglish and English cues, two-point floor; a client-sent emotion still wins | explicit emotion from a client, neutral text stays on the preset | revert this commit |
+| 14 | `synthesize_stream` shapes each clause (`clause_delivery`): question lifts, closing line settles and slows, last clause breathes more, feeling inferred per clause; same rules as the HUD's `contour()` | client-sent pace/pitch/breath as the base value, neighbour context, stream frame format | revert this commit |
+| 15 | `js/api.js` converts the panel's pitch ratio (−1..1) into the semitones `Delivery.pitch` means, clamped to ±6 — before this every lift was a fraction of a semitone | HUD path (already semitones), direct ElevenLabs/MiniMax calls from the panel | revert this commit |
+| 16 | The classic panel locks the provider that spoke the first clause: a later failure drops to the phone's own voice instead of handing the rest of the reply to another vendor mid-answer | provider order for a new reply, prefetch, HUD (speaks clause by clause through the server) | revert this commit |
+| 17 | The HUD stops speaking the moment a word of yours is recognised (barge-in); before this she only stopped when a new line started | wake-word listening with no transcript (she keeps talking), mute/stop, classic panel's own barge-in | revert this commit |
+| 18 | HUD phone layout: labels under 12 px raised to 9.5–11 px, the source and screens buttons no longer print both their long and short label, and the top bar wraps instead of pressing into the status pill | desktop/tablet widths (labels unchanged), the classic panel | revert this commit |
+| 19 | The classic panel's own-key ElevenLabs call sends `previous_text`/`next_text` like the server path (skipped for eleven_v3/v4, which reject neighbours) | server path, MiniMax direct path | revert this commit |
+| 20 | `spoken_short` cuts at a whole word (and drops trailing `, ; :`) when no sentence end is in reach; before this a long reply could end mid-syllable ("…and the repor…") | short replies (untouched), sentence-end trimming | revert this commit |
+| 21 | `js/voice.js` EMOTION_WORDS carries the same Hinglish cues as `server/tts.py`; a parity test fails if the two lists drift | English cues, scoring threshold | revert this commit |
+| 22 | Sentence splitting knows the Urdu full stop `۔` and the Devanagari danda `।` in `server/tts.py`, `js/voice.js` and `web/src/voice.ts`; before this an Urdu-script reply was one long clause with no pauses | Latin punctuation, streaming frames, chunk limits | revert this commit |
+| 23 | `js/voice.js` KNOWN_TAGS carries all 29 tags `server/tts.py` supports (seven were missing, so `[long pause]` would be read out loud); a parity test pins panel and HUD lists to the server's set | tag injection for tag-capable models, stripping for the rest | revert this commit |
+| 24 | `/api/tts/stream` takes `emotion` (lowercased, 24 chars) like the POST route, so a streaming reply can be told how a line feels | callers that send no emotion (preset/inference still apply), frame format | revert this commit |
+
+### Hands-on phase (`server/pc.py`) — current
+
+Order: action registry and permission model → the spoken grammar → HTTP boundary →
+panel → installer bundle. Nothing here changes how chat answers; a sentence only
+becomes a computer command when `pcintent.interpret` recognises it.
+
+| Step | What changed | Preserved | Rollback |
+|---|---|---|---|
+| 25 | `server/pc.py`: 54 platform-aware actions (sound, screen, apps, windows, input, files, system, network, power, timers/notes, your AIs) with three tiers (`safe`/`confirm`/`danger`), one-use approval tokens (120 s), `always` remembering only for non-danger, and a JSONL audit; `server/pcintent.py` maps Hinglish/English speech onto them; `/api/pc/*` is loopback-only (or `x-ella-pc` with `ELLA_PC_TOKEN`) and therefore needs no pairing scope; `js/pc.js` adds the voice hook, the permission sheet and the Computer panel | chat routing (unmatched sentences still go to the brain), `/hud/`, the bridge's own actions | revert this commit |
+| 26 | Google AI Studio joins the panel's voice providers (`js/voice.js`: PCM→WAV, 30 Gemini voices), and `server/tts.py` accepts `GEMINI_API_KEY`, `GOOGLE_API_KEY` or `ELLA_GEMINI_KEY` for the same chain entry | provider order, key names already documented | revert this commit |
+| 27 | Design layer: warm espresso/sand palette, Instrument Serif headings, hairline surfaces, no grid/scanlines (classic panel and HUD share the tokens) | every token *name*, so all component rules still apply | revert this commit |
+| 28 | `server/advanced.py`: 51 utilities behind one registry (`/api/adv` lists them, `/api/adv/{name}` runs one), grouped text / code / time / files / ops / plan; cron takes the classic five fields or six with seconds first; file work is fenced to the project tree, an unknown name is a 404 and bad input a 400 with a sentence; `js/advanced.js` is the panel (search, per-card argument shape, the real result), loaded from `index.html`; the model gets the same utilities as one read-only `adv` tool in `server/toolcall.py` | every existing route, the pairing model (only the GET catalogue is public), chat behaviour when the model does not call the tool | revert this commit |
+| 29 | Phone and modal layout: the status ticker wraps instead of scrolling a cut-off marquee (and is hidden under 900px, where ELLA.SYS carries the same lines), log rows wrap instead of truncating, panel headers wrap, the core card's emotion line sits on its own row and the VU is hidden on phones, and the deck is hidden while the first-run setup card owns the screen | every panel's header text, the ticker copy on desktop, the setup card's own layout | revert this commit |
+| 30 | Installer path: `desktop/sidecar.spec` is valid Python again (the `datas` list is built before `Analysis` instead of being spliced into the call, which was a `SyntaxError` and failed the PyInstaller freeze step); `desktop/src-tauri/icons/icon.ico` exists in 7 sizes because `tauri-build` refuses a Windows build with only `icon.png`; `stop_sidecar` takes the child as `mut` (it did not compile: E0596 on `child.kill()`); the shell waits up to 30 s for `127.0.0.1:7317` and then navigates instead of opening a webview error page on first launch; and `desktop/README.md` carries the Windows install walkthrough and a symptom table | the sidecar's file name, the port, the panel/HUD routes, every existing bundle target | revert this commit |
+| 31 | Urdu/Devanagari sentence marks shape the delivery, not just the split: `pauseAfter()` and `clausePitchOffset()` in `js/voice.js`, `contour()` in `web/src/voice.ts` and `clause_delivery()` in `server/tts.py` read `؟ ۔ । ！` as a sentence end, `? ؟ ？` as a question, `, ; ، ؛` as the soft pause; `CLAUSE_SPLIT` gains `؟`, and the panel folds `؟ → ?` / `！ → !` before splitting, so an Urdu question is a clause of its own instead of one run-on spoken at the 55 ms default | Latin punctuation values (unchanged), stream frame format, `/api/tts` contract, provider order, cache key | revert this commit — punctuation rules only, no data or config |
+| 32 | A refused turn now says why: `providers.why()` compresses `Reply.attempts` into one line per provider (the vendor's own `message` when the body has one, e.g. "google: API key not valid"), `providers.stream()` raises `ProviderError(502, why)` when the non-streaming fallback returns no text instead of yielding nothing, `chat.stream_answer` keeps 300 chars of that reason and names the chain when the reply is still empty, and `js/brain.js` shows a reached server's refusal ("My brain refused this turn: …") before the "paste a key" hint, so an invalid key or a retired model name no longer looks like ELLA ignoring the message | SSE frame shape (`data: {...}` then `[DONE]`), the `/api/chat` contract, provider order, the model/voice paths | revert this commit — no data, schema or config step |
+| 33 | The server speaks the words, not the markdown: `tts.speakable()` mirrors `spokenText()` from `js/voice.js` (code fences and backticks, bold/italic, headings, bullets, markdown links, URLs → "a link", emoji, `file.ext` → "file dot ext", `snake_case` → spaced, `&`/`→`/`%` spoken) and runs inside `synthesize()` and `synthesize_stream()`, so the HUD — which posts raw chat text to `/api/tts` — no longer has `**Done**`, backticks and 🎉 read aloud. Idempotent, so the panel's already-cleaned text is unchanged | every sound the panel made before (its text is cleaned twice to the same result), `[tag]` sound tags (kept, stripped only at the provider as before), Urdu/Devanagari text (left byte-for-byte), the `/api/tts` and `/api/tts/stream` contracts | revert this commit — no data, schema or config step |
+
+Step 6 is the axis that matters: the live HUD posts one clause at a time, so before it,
+every clause reached ElevenLabs from silence and the reply sounded assembled from pieces.
+
+Cutover: none — a restart of `server/app.py` picks up the new request bodies; the browser
+gets them with the next file swap. Cache keys include the neighbouring clauses, so old
+cached audio is not reused for a stitched line. Rollback is a single revert: no data, schema
+or config step.
+
+Whole-app rollback: `git reset --hard 5bb4045`.
+
+## What must be preserved exactly
+
+- Keyboard: `1`–`4` views, `Space` mic, `S` speak status, `Esc` closes drawer / cinema / speech.
+- `localStorage` keys and shape: `ella.voice.v1`, `ella.memory.v1`, `ella.brain.v1`,
+  `ella.audit.v1`, `ella.guard.v1`, `ella.nudges.v1`, `ella.session.v1`, `ella.handoff.v1`.
+  `load()` spreads saved settings over defaults, so old and new profiles both work.
+- Provider fallback order. Browser speech stays the floor: she is never mute.
+- Nothing leaves the machine except the provider calls the user configures.
+- `speak(text, opts)` keeps its signature; every voice change is internal to it.
+
+## Deprecated or replaced
+
+| Removed / replaced | By | Note |
+|---|---|---|
+| One `speechSynthesis` path | Provider chain with browser as fallback | Same public call |
+| Constant pitch per emotion | Per-clause contour (`clausePitchOffset`) | Deterministic; `humanise: false` restores flat pitch |
+| Loudness-only mouth open/close | Vowel + bilabial driven `vowelWidth` | Falls back to 0.5 on empty text |
+| Barge-in on any 2+ characters | 2+ words or 10+ characters | One-word noise no longer cuts her off |
+
+Per-clause intensity landed with `clauseGain` + `setClauseLevel`; `setLevel(emotion)` remains the
+per-reply baseline that the ramp starts from, so it stays.
+
+## Cutover
+
+Every phase lands on `feat/ella-voice-and-hud` and is reviewed before merge; `main` stays
+servable the whole time. A release is a file swap — no server state to unwind, no schema
+step, no cache to purge beyond the browser.
+
+## Verification per phase
+
+```
+for f in js/*.js; do node --check "$f"; done      # syntax, all files
+node /tmp/ella-normalise-check.js                  # speech text normaliser, 6 cases
+node /tmp/ella-character-check.js                  # 4 characters set all five prosody fields
+node /tmp/ella-mood-check.js                       # characterForHour across 9 hour boundaries
+node /tmp/ella-gain-check.js                       # per-emotion level, all 8 emotions
+node /tmp/ella-vowel-check.js                      # vowel -> mouth width, 7 cases
+node /tmp/ella-pitch-check.js                      # clause pitch contour, 8 cases
+node /tmp/ella-clause-gain-check.js                # per-clause loudness curve, 7 cases
+node /tmp/ella-prosody-check.js                    # pauses, energy arc, deterministic wobble, cache key
+node /tmp/ella-core-check.js                       # core mapping (palette, energy, ringSpec, spectrumBars) + one painted frame
+node /tmp/ella-cdp-check.js                        # devtools client against a stub server: handshake, masked frames, tabs/goto/read/click/type/key/shot
+node /tmp/ella-bridge2-check.js                    # bridge smoke: pair, web guards, patch preview/apply/syntax-rollback/undo, patch outside root refused
+```
+
+UI smoke: open `http://127.0.0.1:3000` at 390px and 1280px, switch tabs, open the voice
+drawer, send one chat message.
+
+## Known gaps
+
+- Real ElevenLabs / MiniMax / Cartesia / OpenAI calls are unverified: they need the user's key.
+- The hosted preview check (`preview-check.vercel.run:3000`) 403s from this sandbox's egress
+  proxy, so UI was verified in the local browser instead.
+- Phase 5 LAN pairing is unbuilt; only the cross-window handoff exists.
