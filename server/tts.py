@@ -143,6 +143,39 @@ def for_model(text: str, model: str) -> str:
     return text if is_tag_model(model) else strip_tags(text)
 
 
+def stability_for_model(value: float, model: str) -> float:
+    """The stability this model actually acts on.
+
+    v3/v4 are tuned around three points: 0.0 creative, 0.5 natural, 1.0 robust.
+    A number in between is accepted and read as neither, so the expressive
+    characters (night, playful, warm) landed near "natural" and lost the
+    variation the preset was chosen for. Below half is expressive on v3, so it
+    goes to creative.
+    """
+    v = float(value)
+    if not is_tag_model(model):
+        return v
+    if v >= 0.8:
+        return 1.0
+    return 0.0 if v < 0.5 else 0.5
+
+
+def eleven_settings(p: Preset, model: str) -> dict:
+    """voice_settings for one model. v3/v4 take stability and similarity and
+    ignore style and speed, so those are not sent: the expression there comes
+    from the audio tags and the punctuation instead."""
+    settings: dict[str, Any] = {
+        "stability": stability_for_model(p.stability, model),
+        "similarity_boost": p.similarity,
+    }
+    if is_tag_model(model):
+        return settings
+    settings["style"] = p.style
+    settings["speed"] = clamp(p.speed, 0.7, 1.2)
+    settings["use_speaker_boost"] = True
+    return settings
+
+
 # One character per preset. Numbers were chosen for a low, slow, close-mic feel:
 # lower stability lets the model breathe and vary, higher style pushes expression.
 PRESETS: dict[str, Preset] = {
@@ -286,6 +319,7 @@ def status() -> dict[str, Any]:
         "presets": list(PRESETS),
         "default": DEFAULT_PRESET,
         "chain": _chain_names(),
+        "eleven_voice": eleven_voice(preset(DEFAULT_PRESET)),
     }
 
 
@@ -369,20 +403,58 @@ def _cache_put(key: str, value: tuple[bytes, str]) -> None:
 
 
 # ── providers ───────────────────────────────────────────────
+DEFAULT_ELEVEN_VOICE = "21m00Tcm4TlvDq8ikWAM"
+# A free plan may not call a "library" voice through the API (402
+# paid_plan_required), and that long-standing default is one of them — so the
+# whole provider was answered 402 on every turn and the voice fell through to
+# MiniMax/Gemini. The premade set is allowed, so the same line is retried on
+# the premade voice that fits the character. Verified against the live API.
+PREMADE_VOICES = {
+    "close": "EXAVITQu4vr4xnSDxMaL",    # Sarah — mature, reassuring
+    "warm": "JBFqnCBsd6RMkjVDRZzb",     # George — warm storyteller
+    "bright": "FGY2WhTYpPnrIDTdsKH5",   # Laura — bright, quirky
+}
+_BLOCKED_VOICE: dict[str, str] = {}
+
+
+def premade_voice(p: Preset) -> str:
+    """The premade voice that carries this character, for a free plan."""
+    if p.softening >= 0.5:
+        return PREMADE_VOICES["close"]
+    if p.style <= 0.3:
+        return PREMADE_VOICES["warm"]
+    return PREMADE_VOICES["bright"]
+
+
+def eleven_voice(p: Preset) -> str:
+    """The voice to ask for: the configured one, unless this key already said
+    that one is blocked and a premade took its place."""
+    wanted = p.voice or os.environ.get("ELLA_ELEVEN_VOICE", DEFAULT_ELEVEN_VOICE)
+    return _BLOCKED_VOICE.get(wanted, wanted)
+
+
+def _retry_voice(r: httpx.Response, voice: str, p: Preset) -> str | None:
+    """The premade voice to retry on when the plan blocks this one, else None."""
+    if r.status_code != 402:
+        return None
+    try:
+        detail = r.json().get("detail") or {}
+    except ValueError:
+        return None
+    if detail.get("code") not in ("paid_plan_required", "payment_required"):
+        return None
+    alt = premade_voice(p)
+    return None if alt == voice else alt
+
+
 async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
                      ctx: Context | None = None) -> bytes:
-    voice = p.voice or os.environ.get("ELLA_ELEVEN_VOICE", "21m00Tcm4TlvDq8ikWAM")
+    voice = eleven_voice(p)
     model = os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2")
     body = {
         "text": for_model(text, model),
         "model_id": model,
-        "voice_settings": {
-            "stability": p.stability,
-            "similarity_boost": p.similarity,
-            "style": p.style,
-            "speed": clamp(p.speed, 0.7, 1.2),
-            "use_speaker_boost": True,
-        },
+        "voice_settings": eleven_settings(p, model),
         "apply_text_normalization": os.environ.get("ELLA_ELEVEN_NORMALIZE", "auto"),
     }
     # Request stitching: the model keeps the pitch and pace of the line before it.
@@ -395,13 +467,22 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
     language = os.environ.get("ELLA_ELEVEN_LANGUAGE", "")
     if language:
         body["language_code"] = language
-    r = await client.post(
-        f"https://api.elevenlabs.io/v1/text-to-speech/{voice}",
-        params={"output_format": "mp3_44100_128"},
-        headers={"xi-api-key": os.environ["ELLA_ELEVEN_KEY"], "accept": "audio/mpeg"},
-        json=body,
-        timeout=25.0,
-    )
+
+    async def speak(voice_id: str) -> httpx.Response:
+        return await client.post(
+            f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
+            params={"output_format": "mp3_44100_128"},
+            headers={"xi-api-key": os.environ["ELLA_ELEVEN_KEY"], "accept": "audio/mpeg"},
+            json=body,
+            timeout=25.0,
+        )
+
+    r = await speak(voice)
+    alt = _retry_voice(r, voice, p)
+    if alt:
+        _BLOCKED_VOICE[voice] = alt
+        voice = alt
+        r = await speak(voice)
     r.raise_for_status()
     if not r.content:
         raise RuntimeError("empty audio")
@@ -902,8 +983,14 @@ def clause_delivery(piece: str, index: int, total: int,
     shape = (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
     lift = 1.2 if question else -0.8 if last else 0.0
+    drift = clause_drift(text, index)
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
-             + clause_drift(text, index))
+             + drift)
+    # MiniMax and the Gemini direction take the note in whole semitones, so a
+    # drift under half a semitone was rounded to zero and two plain clauses
+    # arrived at exactly the same pitch. Tempo is a float on every provider, so
+    # the same drift rides there too: a reply no longer keeps one clock.
+    pace *= 1.0 + drift * 0.08
     breath = float(d.breath or 0.0) * (1.12 if last else 1.0) + (0.15 if trailing else 0.0)
     emotion = (d.emotion or "").strip() or infer_emotion(text)
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),

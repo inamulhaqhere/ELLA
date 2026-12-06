@@ -760,12 +760,19 @@
     }
 
     if (provider === 'elevenlabs') {
+      // v3/v4 are tuned around 0.0 creative / 0.5 natural / 1.0 robust and
+      // ignore style, so an in-between number was read as neither and the
+      // expressive presets lost their variation (same rule as server/tts.py).
+      const tagModel = /^eleven_(v3|v4)/.test(model());
+      const raw = shaped.profile.eleven.stability;
       const settingsBody = {
-        stability: shaped.profile.eleven.stability,
+        stability: !tagModel ? raw : raw >= 0.8 ? 1 : raw < 0.5 ? 0 : 0.5,
         similarity_boost: 0.82,
-        style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
-        use_speaker_boost: true,
       };
+      if (!tagModel) {
+        settingsBody.style = clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1);
+        settingsBody.use_speaker_boost = true;
+      }
       const body = {
         text: providerText(shaped, provider, cfg),
         model_id: model(),

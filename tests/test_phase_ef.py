@@ -8,6 +8,7 @@ import json
 import time
 
 import aiosqlite
+import httpx
 import pytest
 
 from server import crash, ops, stt, tts, update
@@ -215,6 +216,8 @@ def test_stream_conditions_each_clause_on_its_neighbours(monkeypatch):
 
 
 class _Reply:
+    status_code = 200
+
     def __init__(self, body=b"ID3audio", data=None):
         self.content = body
         self._data = data or {}
@@ -257,6 +260,99 @@ def test_elevenlabs_v3_keeps_tags_and_skips_stitching(monkeypatch):
     body = client.calls[0][1]["json"]
     assert body["text"] == "[softly] hi"
     assert "previous_text" not in body and "next_text" not in body
+
+
+def test_elevenlabs_tag_model_gets_only_the_controls_it_has(monkeypatch):
+    """v3/v4 are tuned around 0.0 creative / 0.5 natural / 1.0 robust and
+    ignore style and speed, so an in-between stability read as neither."""
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", fake_key())
+    monkeypatch.setenv("ELLA_ELEVEN_MODEL", "eleven_v3")
+    client = _Client()
+    run(tts._elevenlabs(client, "raat", tts.preset("night"), tts.Context()))
+    v3 = client.calls[0][1]["json"]["voice_settings"]
+    assert v3["stability"] == 0.0
+    assert "style" not in v3 and "speed" not in v3 and "use_speaker_boost" not in v3
+
+    night = tts.preset("night")
+    assert tts.eleven_settings(tts.preset("studio"), "eleven_v4")["stability"] == 0.5
+    v2 = tts.eleven_settings(night, "eleven_multilingual_v2")
+    assert v2["stability"] == night.stability
+    assert v2["style"] == night.style
+    assert v2["speed"] == tts.clamp(night.speed, 0.7, 1.2)
+
+
+def test_clause_drift_is_audible_as_tempo_not_just_the_note():
+    """MiniMax and the Gemini direction round the note to whole semitones, so a
+    drift under half a semitone vanished; two plain clauses must not arrive at
+    the same speed either, or a reply keeps one clock."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    first = tts.clause_delivery("Main tumhe yaad karti hoon.", 0, 3, base)
+    second = tts.clause_delivery("Aaj raat ka mausam accha hai.", 1, 3, base)
+    assert abs(first.pitch - second.pitch) < 0.5
+    a = tts.preset("night", first)
+    b = tts.preset("night", second)
+    assert round(a.pitch) == round(b.pitch)
+    assert round(a.speed, 4) != round(b.speed, 4)
+    assert 0.5 <= a.speed <= 1.5 and 0.5 <= b.speed <= 1.5
+
+
+def test_elevenlabs_free_plan_retries_on_a_premade_voice(monkeypatch):
+    """A free plan answers 402 for a library voice (the old default), which is
+    why the provider was lost on every turn; the premade set is allowed."""
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", fake_key())
+    monkeypatch.delenv("ELLA_ELEVEN_VOICE", raising=False)
+    tts._BLOCKED_VOICE.clear()
+    try:
+        class Plan:
+            def __init__(self):
+                self.calls = []
+
+            async def post(self, url, **kwargs):
+                self.calls.append(url)
+                if len(self.calls) == 1:
+                    blocked = _Reply(b"", {"detail": {"code": "paid_plan_required"}})
+                    blocked.status_code = 402
+
+                    def refuse():
+                        raise httpx.HTTPStatusError(
+                            "402 payment_required", request=httpx.Request("POST", url),
+                            response=httpx.Response(402, json={"detail": {"code": "paid_plan_required"}}))
+                    blocked.raise_for_status = refuse
+                    return blocked
+                return _Reply()
+
+        plan = Plan()
+        night = tts.preset("night")
+        run(tts._elevenlabs(plan, "raat ho gayi", night, tts.Context()))
+        assert plan.calls[0].endswith(tts.DEFAULT_ELEVEN_VOICE)
+        assert plan.calls[1].endswith(tts.PREMADE_VOICES["close"])
+        assert tts.eleven_voice(night) == tts.PREMADE_VOICES["close"]
+        run(tts._elevenlabs(plan, "aur", night, tts.Context()))
+        assert len(plan.calls) == 3 and plan.calls[2].endswith(tts.PREMADE_VOICES["close"])
+    finally:
+        tts._BLOCKED_VOICE.clear()
+
+
+def test_elevenlabs_a_blocked_voice_for_another_reason_still_fails(monkeypatch):
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", fake_key())
+    tts._BLOCKED_VOICE.clear()
+    try:
+        class Once(_Client):
+            async def post(self, url, **kwargs):
+                self.calls.append((url, kwargs))
+                reply = _Reply(b"", {"detail": {"code": "invalid_api_key"}})
+
+                def refuse():
+                    raise httpx.HTTPStatusError(
+                        "401", request=httpx.Request("POST", url), response=httpx.Response(401))
+                reply.raise_for_status = refuse
+                return reply
+
+        with pytest.raises(httpx.HTTPStatusError):
+            run(tts._elevenlabs(Once(), "hi", tts.preset("night"), tts.Context()))
+        assert tts._BLOCKED_VOICE == {}
+    finally:
+        tts._BLOCKED_VOICE.clear()
 
 
 def test_minimax_emotion_never_sends_neutral():
