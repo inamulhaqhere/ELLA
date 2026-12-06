@@ -56,6 +56,8 @@ _FAILS: dict[str, dict[str, float]] = {}   # ip -> {count, first}
 PUBLIC_PREFIXES = (
     "/app", "/hud", "/js/", "/css/", "/icons/", "/assets/",
     "/sw.js", "/manifest.webmanifest", "/favicon.ico", "/api/pair",
+    # The capability catalogue is a static list of names; running one is not.
+    "/api/adv",
 )
 PUBLIC_EXACT = {"/", "/app", "/hud", "/healthz", "/sw.js", "/manifest.webmanifest", "/favicon.ico"}
 

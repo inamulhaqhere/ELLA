@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 import httpx
 
-from . import ops, providers, push, security, websearch
+from . import advanced, ops, providers, push, security, websearch
 
 MAX_STEPS = int(os.environ.get("ELLA_TOOL_STEPS", "5") or 5)
 MAX_RESULT = 4000
@@ -95,6 +95,22 @@ TOOLS: tuple[dict[str, Any], ...] = (
         "parameters": _obj({"title": {"type": "string"}, "body": {"type": "string"}}),
         "side_effect": True, "scope": "write",
     },
+    {
+        "name": "adv",
+        "description": "Run one of ELLA's built-in utilities and get the real answer. Names: tldr, keywords, "
+                       "reading_time, sentences, text_diff, readability, slugify, redact, sentiment, "
+                       "detect_language, title_case, json_query, json_pretty, regex_test, cron_explain, "
+                       "cron_next, b64, url_codec, jwt_decode, digest, uuid_new, password_strength, "
+                       "password_make, md_toc, date_diff, business_days, tz_convert, duration_human, "
+                       "unit_convert, percent_change, compound, emi, bill_split, stats, percentile, "
+                       "histogram, csv_to_json, csv_stats, disk_usage, large_files, dup_files, secret_scan, "
+                       "url_safety, rate_limit_plan, health_score, checksum_tree, pomodoro, agenda, "
+                       "checklist, eisenhower, pert. Pass the arguments the utility expects as an object.",
+        "parameters": _obj({"name": {"type": "string", "description": "utility name, e.g. emi or tldr"},
+                            "args": {"type": "object", "description": "that utility's arguments"}},
+                           ["name"]),
+        "side_effect": False, "scope": "read",
+    },
 )
 
 BY_NAME = {t["name"]: t for t in TOOLS}
@@ -165,6 +181,13 @@ async def execute(db, name: str, args: dict[str, Any], *, session: str = "") -> 
                 limit = 5
             found = await websearch.search(str(args.get("query") or "")[:300], max(1, min(limit, 8)))
             out = found if found.get("ok") else f"no results ({'; '.join(found.get('notes') or [])})"
+        elif name == "adv":
+            try:
+                out = advanced.run(str(args.get("name") or ""), args.get("args") or {})["result"]
+            except KeyError:
+                out = "unknown utility; call one of the names in the tool description"
+            except ValueError as exc:
+                out = f"could not run that: {exc}"
         elif name == "notify":
             sent = await push.notify(db, str(args.get("title") or "ELLA")[:80], str(args.get("body") or "")[:300])
             out = {"sent": sent}

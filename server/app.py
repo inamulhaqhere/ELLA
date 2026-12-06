@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import agents, budget, chat, connectors, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
+from . import advanced, agents, budget, chat, connectors, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -1378,6 +1378,26 @@ class PcAllowIn(BaseModel):
 async def pc_status(request: Request):
     _pc_refuse(request)
     return pc.status()
+
+
+@app.get("/api/adv")
+async def adv_catalog():
+    return {"count": len(advanced.CAPS), "groups": advanced.by_group(),
+            "capabilities": advanced.catalog()}
+
+
+class AdvCall(BaseModel):
+    args: dict[str, Any] = {}
+
+
+@app.post("/api/adv/{name}")
+async def adv_run(name: str, req: AdvCall):
+    if name not in advanced.CAPS:
+        raise HTTPException(404, f"unknown capability: {name}")
+    try:
+        return advanced.run(name, req.args)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
 
 
 @app.get("/api/pc/capabilities")
