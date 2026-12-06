@@ -141,6 +141,20 @@ def test_cron_next_understands_weekday_lists():
     assert out["next"] == ["2026-12-07T09:30"]
 
 
+def test_cron_accepts_the_six_field_form_with_seconds():
+    out = advanced.run("cron_next", {"expr": "15,45 * * * * *", "count": 3,
+                                     "from": "2026-12-05T00:00"})["result"]
+    assert out["next"] == ["2026-12-05T00:00:15", "2026-12-05T00:00:45", "2026-12-05T00:01:15"]
+    explained = advanced.run("cron_explain", {"expr": "15,45 * * * * *"})["result"]
+    assert explained["seconds"] is True
+    assert explained["fields"]["second"] == "15,45"
+
+
+def test_cron_refuses_a_line_of_the_wrong_length():
+    with pytest.raises(ValueError, match="5 fields"):
+        advanced.run("cron_next", {"expr": "* * * *"})
+
+
 def test_b64_round_trips_and_refuses_junk():
     assert run("b64", action="encode", text="hi")["result"] == "aGk="
     assert run("b64", action="decode", text="aGk=")["result"] == "hi"

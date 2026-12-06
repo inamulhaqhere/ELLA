@@ -968,7 +968,7 @@
     const track = $('tickerTrack');
     if (track) {
       const html = lines.map(([k, v]) => `<span><b>${k}</b> · ${v}</span>`).join('');
-      track.innerHTML = html + html;
+      track.innerHTML = html;
     }
   }
 

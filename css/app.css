@@ -177,10 +177,11 @@ canvas{display:block;width:100%;height:100%}
   content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
   background:linear-gradient(120deg, rgba(111,240,255,.05), transparent 40%);
 }
-.panel-h{display:flex;align-items:center;gap:8px;margin-bottom:9px}
+.panel-h{display:flex;align-items:center;gap:8px;margin-bottom:9px;flex-wrap:wrap;row-gap:2px}
 .panel-h h2{
   margin:0;font-family:var(--mono);font-size:9.5px;font-weight:500;
   letter-spacing:.17em;color:var(--dim);text-transform:uppercase;
+  min-width:0;overflow-wrap:anywhere;
 }
 .panel-h .meta{
   margin-left:auto;font-family:var(--mono);font-size:8.5px;letter-spacing:.13em;
@@ -370,7 +371,7 @@ canvas{display:block;width:100%;height:100%}
   height:104px;overflow-y:auto;font-family:var(--mono);font-size:9.5px;line-height:1.75;
   color:var(--dim-2);scrollbar-width:thin;
 }
-.log div{display:flex;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log div{display:flex;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere}
 .log time{color:rgba(111,240,255,.42);flex:0 0 auto}
 .log b{color:var(--dim);font-weight:500}
 .card{
@@ -393,11 +394,13 @@ canvas{display:block;width:100%;height:100%}
 
 /* ─── ticker ─────────────────────────────────────────────── */
 .ticker{
-  position:fixed;left:0;right:0;bottom:0;z-index:30;height:26px;overflow:hidden;
+  position:fixed;left:0;right:0;bottom:0;z-index:30;min-height:26px;overflow:visible;
   background:linear-gradient(180deg, rgba(5,7,12,.6), rgba(5,7,12,.96));
   border-top:1px solid var(--line);backdrop-filter:blur(10px);
 }
-.ticker-track{display:flex;gap:26px;white-space:nowrap;animation:tick 46s linear infinite;padding:5px 0}
+/* On a phone the same facts live in ELLA.SYS; a one-line marquee would only cut them. */
+@media (max-width:900px){.ticker{display:none}}
+.ticker-track{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 26px;white-space:normal;padding:6px 16px}
 .ticker-track span{font-family:var(--mono);font-size:9px;letter-spacing:.14em;color:var(--dim-2);text-transform:uppercase}
 .ticker-track span b{color:var(--cyan);font-weight:500}
 @keyframes tick{from{transform:translateX(0)}to{transform:translateX(-50%)}}
@@ -639,7 +642,7 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #041
 }
 .boot-sub{margin:2px 0 18px;font-family:var(--mono);font-size:9px;letter-spacing:.28em;color:var(--dim-2);text-transform:uppercase}
 .boot-log{list-style:none;margin:0 auto;padding:0;text-align:left;width:min(330px,84vw);font-family:var(--mono);font-size:9.5px;color:var(--dim-2);min-height:110px}
-.boot-log li{display:flex;gap:8px;opacity:0;animation:bootLine .3s forwards}
+.boot-log li{display:flex;gap:8px;flex-wrap:wrap;overflow-wrap:anywhere;opacity:0;animation:bootLine .3s forwards}
 .boot-log li::before{content:'▸';color:var(--cyan-2)}
 .boot-log li b{color:var(--ink);font-weight:500;margin-left:auto}
 @keyframes bootLine{to{opacity:1}}
@@ -661,6 +664,10 @@ input[type=range]::-moz-range-thumb{width:11px;height:11px;border:2px solid #041
   .deck{padding:10px 10px 108px;gap:10px}
   .panel{padding:9px 10px 10px;border-radius:12px}
   .avatar-body{aspect-ratio:4/3;max-height:none}
+  .avatar-bottom{inset:auto 10px 8px;gap:8px;flex-wrap:wrap;align-items:center}
+  .core-emotion{flex:1 1 100%;text-align:left;margin:0;font-size:8px}
+  .avatar-acts{width:100%;justify-content:flex-start;flex-wrap:nowrap}
+  .avatar-bottom .vu{display:none}
   .avatar-acts .btn{padding:5px 7px;font-size:8.5px}
   .core-body{grid-template-columns:minmax(0,96px) minmax(0,1fr)}
   .core-actions .btn{flex:1;text-align:center}
@@ -1065,6 +1072,9 @@ body:has(.deskview.is-active) .macropad{display:none}
 .wiz { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
   background: color-mix(in srgb, #05070c 82%, transparent); backdrop-filter: blur(6px);
   padding: 16px; animation: wiz-in .25s ease; }
+/* A modal owns the screen: the panel under it is decoration, so it is not shown
+   (or measured) until the card closes. */
+body.is-setup .deck, body.is-setup .topbar, body.is-setup .ticker { visibility: hidden; }
 @keyframes wiz-in { from { opacity: 0 } to { opacity: 1 } }
 .wiz-card { position: relative; width: min(440px, 100%); max-height: 90vh; overflow: auto;
   border-radius: 18px; padding: 20px 18px 16px;

@@ -40,6 +40,7 @@
   function close(done) {
     if (root) root.remove();
     root = null;
+    document.body.classList.remove('is-setup');
     save({ finished: !!done, at: Date.now() });
     try { localStorage.setItem('ella.firstRun', done ? '0' : '1'); } catch (_) {}
   }
@@ -187,6 +188,7 @@
       ]),
     ]);
     document.body.appendChild(root);
+    document.body.classList.add('is-setup');
     show(s.step || 1);
     return state();
   }
