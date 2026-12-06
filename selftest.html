@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ELLA · self test</title>
+<style>
+  :root {
+    --bg: #0b0d12; --card: #141821; --line: #232936; --ink: #e8ecf4;
+    --dim: #8b95a7; --ok: #35d08a; --bad: #ff5f6d; --wait: #f0b429; --accent: #7aa2ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.5 ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+    padding: 18px; max-width: 720px; margin-inline: auto;
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; letter-spacing: .2px; }
+  .sub { color: var(--dim); font-size: 13px; margin-bottom: 16px; }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px; margin-bottom: 12px;
+  }
+  .card h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+  .row {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 7px 0; border-top: 1px solid var(--line); font-size: 13px;
+  }
+  .row:first-of-type { border-top: 0; }
+  .dot {
+    flex: 0 0 10px; width: 10px; height: 10px; border-radius: 50%;
+    margin-top: 5px; background: var(--wait);
+  }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  .dot.wait { background: var(--wait); animation: pulse 1s infinite alternate; }
+  @keyframes pulse { to { opacity: .35; } }
+  .body { min-width: 0; flex: 1; }
+  .name { font-weight: 600; }
+  .detail { color: var(--dim); word-break: break-word; overflow-wrap: anywhere; }
+  .detail.bad { color: var(--bad); }
+  .hint {
+    margin-top: 5px; padding: 7px 9px; border-left: 2px solid var(--accent);
+    background: #101521; color: #c9d4ea; font-size: 12.5px; border-radius: 0 6px 6px 0;
+    max-width: 100%; overflow-wrap: anywhere;
+  }
+  button {
+    appearance: none; border: 1px solid var(--line); background: #1c2230;
+    color: var(--ink); padding: 9px 14px; border-radius: 10px; font-size: 13px;
+    font-weight: 600; cursor: pointer; margin: 6px 6px 0 0;
+  }
+  button:hover { background: #232b3c; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #08101f; }
+  #heard {
+    margin-top: 8px; min-height: 34px; font-size: 13px; color: var(--dim);
+    background: #0e121b; border: 1px dashed var(--line); border-radius: 9px; padding: 8px 10px;
+  }
+  #heard b { color: var(--ink); }
+  pre {
+    white-space: pre-wrap; word-break: break-word; font-size: 11.5px;
+    background: #0e121b; border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px; max-height: 260px; overflow: auto; color: #b9c4d6; margin: 8px 0 0;
+  }
+  .verdict { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<h1>ELLA · self test</h1>
+<div class="sub">Run the same steps her voice uses, one at a time. Red tells you what to fix; the last card is what you can paste back to me.</div>
+
+<div class="card">
+  <h2>1 · Server, key, brain, voice</h2>
+  <div id="server-rows"></div>
+  <button class="primary" id="btn-server">Run server check</button>
+  <button id="btn-voice">Also test the voice call (~10 s)</button>
+</div>
+
+<div class="card">
+  <h2>2 · Microphone (this is the step that decides it)</h2>
+  <div id="mic-rows"></div>
+  <div id="heard">Nothing heard yet.</div>
+  <button class="primary" id="btn-mic">Test microphone (8 s)</button>
+</div>
+
+<div class="card">
+  <h2>3 · One full turn, exactly like a spoken one</h2>
+  <div id="turn-rows"></div>
+  <button class="primary" id="btn-turn">Ask her something</button>
+</div>
+
+<div class="card">
+  <h2>Report</h2>
+  <button id="btn-copy">Copy report</button>
+  <pre id="report">not run yet</pre>
+</div>
+
+<audio id="player" playsinline></audio>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var log = [];
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  function row(host, name, detail, state) {
+    var wrap = document.createElement('div');
+    wrap.className = 'row';
+    var dot = document.createElement('div');
+    dot.className = 'dot ' + (state || 'wait');
+    var body = document.createElement('div');
+    body.className = 'body';
+    var n = document.createElement('div');
+    n.className = 'name';
+    n.textContent = name;
+    var d = document.createElement('div');
+    d.className = 'detail' + (state === 'bad' ? ' bad' : '');
+    d.textContent = detail || '';
+    body.appendChild(n);
+    body.appendChild(d);
+    wrap.appendChild(dot);
+    wrap.appendChild(body);
+    host.appendChild(wrap);
+    return { dot: dot, detail: d, body: body, hint: null };
+  }
+
+  /* A hint is only ever shown for a red row: it is the fix, not decoration. */
+  function hint(r, text) {
+    if (!text || r.hint) return;
+    var h = document.createElement('div');
+    h.className = 'hint';
+    h.textContent = text;
+    r.body.appendChild(h);
+    r.hint = h;
+  }
+
+  function say(text) {
+    log.push(text);
+    $('report').textContent = log.join('\n');
+  }
+
+  function set(host, name, detail, state, fix) {
+    var r = row(host, name, detail, state);
+    if (state === 'bad') hint(r, fix);
+    say('[' + (state === 'ok' ? 'ok' : state === 'bad' ? 'FAIL' : '..') + '] ' + name + ' — ' + detail);
+    return r;
+  }
+
+  /* ── 1. server ─────────────────────────────────────────── */
+  var busy = false;
+  async function serverCheck(voice) {
+    if (busy) return null;
+    busy = true;
+    var host = $('server-rows');
+    host.textContent = '';
+    var r = set(host, 'server', 'asking http://' + location.host + ' …', 'wait');
+    var res, data;
+    try {
+      res = await fetch('/api/selftest?voice=' + (voice ? 1 : 0) + '&timeout=45', { cache: 'no-store' });
+      var type = res.headers.get('content-type') || '';
+      if (!res.ok || type.indexOf('json') < 0) {
+        throw new Error(res.status === 404
+          ? 'this port answers with files but has no /api — the Python server is not running here'
+          : 'HTTP ' + res.status);
+      }
+      data = await res.json();
+    } catch (e) {
+      r.dot.className = 'dot bad';
+      r.detail.textContent = e.message;
+      hint(r, 'ELLA is not running as a server on this port. Start her with start.bat, then open ' +
+              'http://127.0.0.1:3000/selftest in Chrome — not the file, and not another port.');
+      say('[FAIL] server — ' + e.message);
+      busy = false;
+      return null;
+    }
+    host.textContent = '';
+    var labels = {
+      server: 'server process', any_key: 'a brain key exists', brain: 'brain answers',
+      voice_key: 'a voice key exists', voice_call: 'voice makes audio', turns: 'turns that reached the server'
+    };
+    data.checks.forEach(function (c) {
+      set(host, labels[c.id] || c.id, c.detail + (c.ms ? '  (' + c.ms + ' ms)' : ''),
+          c.ok ? 'ok' : 'bad', c.hint);
+    });
+    if (data.fix) {
+      var v = document.createElement('div');
+      v.className = 'verdict';
+      v.style.color = 'var(--bad)';
+      v.textContent = 'First thing to fix: ' + data.fix;
+      host.appendChild(v);
+    }
+    busy = false;
+    return data;
+  }
+
+  /* ── 2. microphone ─────────────────────────────────────── */
+  async function micCheck() {
+    var host = $('mic-rows');
+    host.textContent = '';
+    $('btn-mic').disabled = true;
+
+    if (!window.isSecureContext) {
+      var s = set(host, 'secure context', 'this page is not a secure context: ' + location.origin, 'bad',
+        'Open exactly http://127.0.0.1:3000/selftest or http://localhost:3000/selftest — a LAN IP such as ' +
+        'http://192.168.x.x:3000 blocks the microphone in Chrome.');
+      s.dot.className = 'dot bad';
+      $('btn-mic').disabled = false;
+      return;
+    }
+    set(host, 'secure context', 'ok (' + location.origin + ')', 'ok');
+
+    try {
+      var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      var track = stream.getAudioTracks()[0];
+      var label = (track && track.label) || 'default input';
+      set(host, 'microphone permission', 'granted · ' + label, 'ok');
+      stream.getTracks().forEach(function (t) { t.stop(); });
+    } catch (e) {
+      var r = set(host, 'microphone permission', e.name + ': ' + e.message, 'bad',
+        'Chrome is blocking the mic. Click the padlock next to the address, set Microphone to Allow, ' +
+        'then reload this page. Also check Windows Settings, Privacy, Microphone is On for Chrome.');
+      r.dot.className = 'dot bad';
+      say('[FAIL] mic permission — ' + e.name);
+      $('btn-mic').disabled = false;
+      return;
+    }
+
+    if (!SR) {
+      set(host, 'speech recognition', 'this browser has no SpeechRecognition (Chrome or Edge only)', 'bad',
+        'Open this page in Chrome or Edge, not Firefox.');
+      $('btn-mic').disabled = false;
+      return;
+    }
+
+    var rec = new SR();
+    rec.lang = 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    var finals = [];
+    var errored = false;
+    var engine = 'cloud';
+    try {
+      if (typeof SR.available === 'function') {
+        engine = await SR.available({ langs: ['en-US'], processLocally: true }) ? 'on-device' : 'cloud';
+      }
+    } catch (e) { /* the flag is optional */ }
+    set(host, 'speech engine', engine + ' recognition', 'ok');
+
+    var done = new Promise(function (resolve) {
+      var timer = setTimeout(function () { try { rec.stop(); } catch (e) {} }, 8000);
+      rec.onresult = function (ev) {
+        var live = '', finalNow = '';
+        for (var i = ev.resultIndex; i < ev.results.length; i++) {
+          var t = ev.results[i][0].transcript;
+          if (ev.results[i].isFinal) finalNow += t; else live += t;
+        }
+        if (finalNow) finals.push(finalNow.trim());
+        $('heard').innerHTML = '<b>' + (finals.join(' ') + ' ' + live).replace(/</g, '&lt;') + '</b>' +
+          (live ? ' <span style="opacity:.6">(listening…)</span>' : '');
+      };
+      rec.onerror = function (ev) {
+        errored = ev.error;
+        clearTimeout(timer);
+        try { rec.stop(); } catch (e) {}
+        resolve('error');
+      };
+      rec.onend = function () { clearTimeout(timer); resolve('end'); };
+      try { rec.start(); } catch (e) { errored = e.name; resolve('error'); }
+    });
+
+    set(host, 'listening', 'speak one sentence now, in the language you normally use', 'wait');
+    await done;
+
+    if (errored && errored !== 'no-speech') {
+      var fixes = {
+        'network': 'Chrome cannot reach its speech service from this network. That is exactly why she ' +
+          'never hears you: recognition dies on every sentence and nothing is ever sent. Fix the network ' +
+          '(VPN/proxy/DNS, or a firewall blocking Google), or switch her to on-device recognition.',
+        'not-allowed': 'Microphone permission is off for speech recognition specifically. Padlock, ' +
+          'Site settings, Microphone: Allow, reload.',
+        'service-not-allowed': 'This browser or profile blocks the speech service. Try a normal Chrome ' +
+          'window without extensions.',
+        'audio-capture': 'Windows sees no working microphone. Check it in Windows Settings, Sound, Input.',
+        'language-not-supported': 'This language is not available. Set her language to en-US or hi-IN.'
+      };
+      set(host, 'result', 'recognition failed: ' + errored, 'bad', fixes[errored] || ('Chrome said: ' + errored));
+    } else if (finals.length) {
+      set(host, 'result', 'heard: "' + finals.join(' ') + '"', 'ok');
+    } else {
+      set(host, 'result', 'silence — the mic opened but no words were recognised', 'bad',
+        'If you did speak: the wrong input device is selected, or the level is too low. ' +
+        'Windows Settings, Sound, Input, pick the right mic and speak closer.');
+    }
+    $('btn-mic').disabled = false;
+    return finals.join(' ');
+  }
+
+  /* ── 3. one full turn ──────────────────────────────────── */
+  function playAudio(bytes, type) {
+    return new Promise(function (resolve) {
+      var url = URL.createObjectURL(new Blob([bytes], { type: type || 'audio/mpeg' }));
+      var a = $('player');
+      var finished = function (ok) { URL.revokeObjectURL(url); resolve(ok); };
+      a.onended = function () { finished(true); };
+      a.onerror = function () { finished(false); };
+      a.src = url;
+      a.play().catch(function () { finished(false); });
+      setTimeout(function () { finished(true); }, 15000);
+    });
+  }
+
+  async function turnCheck(text) {
+    var host = $('turn-rows');
+    host.textContent = '';
+    $('btn-turn').disabled = true;
+    var line = text || 'Ella, ek line mein batao tum kaun ho.';
+    set(host, 'sending', line, 'ok');
+
+    var body, provider = '', out = '', err = '';
+    try {
+      var res = await fetch('/api/chat/stream', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: line })
+      });
+      if (!res.ok) { err = 'HTTP ' + res.status; }
+      else {
+        var reader = res.body.getReader();
+        var dec = new TextDecoder();
+        var buf = '';
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          buf += dec.decode(chunk.value, { stream: true });
+          var parts = buf.split('\n\n');
+          buf = parts.pop();
+          parts.forEach(function (p) {
+            var m = /^data: (.*)$/m.exec(p);
+            if (!m) return;
+            var ev;
+            try { ev = JSON.parse(m[1]); } catch (e) { return; }
+            if (ev.delta) out += ev.delta;
+            if (ev.error) err = ev.error;
+            if (ev.provider) provider = ev.provider;
+          });
+        }
+      }
+    } catch (e) { err = e.message; }
+
+    if (err) {
+      set(host, 'brain', err.slice(0, 260), 'bad',
+        'This is the server refusing, not the browser. Read the message: 404 means the model name is ' +
+        'retired, 400/403 means the key.');
+    } else if (!out.trim()) {
+      set(host, 'brain', 'the stream ended with no words', 'bad',
+        'Run card 1 again; if the brain row is green here and empty there, she is being cut off mid-turn.');
+    } else {
+      set(host, 'brain', (provider || 'server') + ': ' + out.trim().slice(0, 180), 'ok');
+      var r = set(host, 'voice', 'asking /api/tts …', 'wait');
+      try {
+        var tts = await fetch('/api/tts', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ text: out.trim().slice(0, 400), style: 'warm' })
+        });
+        var which = tts.headers.get('X-Ella-Provider') || '';
+        if (!tts.ok) {
+          r.dot.className = 'dot bad';
+          r.detail.textContent = 'HTTP ' + tts.status + (which ? ' via ' + which : '');
+          hint(r, 'No voice provider answered. Set ELLA_ELEVEN_KEY or the Google key in gear, KEYS.');
+        } else {
+          var bytes = await tts.arrayBuffer();
+          var played = await playAudio(bytes);
+          r.dot.className = 'dot ' + (played ? 'ok' : 'bad');
+          r.detail.textContent = (which || 'voice') + ' · ' + bytes.byteLength + ' bytes · ' +
+            (played ? 'played through this device' : 'audio did not play');
+          if (!played) hint(r, 'The audio arrived but the browser refused to play it. Click the page ' +
+            'once first (Chrome blocks autoplay), then run this again. Also check Windows output device.');
+        }
+      } catch (e) {
+        r.dot.className = 'dot bad';
+        r.detail.textContent = e.message;
+      }
+    }
+    $('btn-turn').disabled = false;
+  }
+
+  /* ── wiring ────────────────────────────────────────────── */
+  $('btn-server').onclick = function () { serverCheck(false); };
+  $('btn-voice').onclick = function () { serverCheck(true); };
+  $('btn-mic').onclick = micCheck;
+  $('btn-turn').onclick = function () { turnCheck(); };
+  $('btn-copy').onclick = function () {
+    var text = log.join('\n');
+    if (navigator.clipboard) navigator.clipboard.writeText(text);
+    $('btn-copy').textContent = 'copied';
+  };
+
+  serverCheck(false);
+  say('');
+  say('URL: ' + location.href);
+  say('Browser: ' + navigator.userAgent);
+  $('report').textContent = log.join('\n');
+})();
+</script>
+</body>
+</html>

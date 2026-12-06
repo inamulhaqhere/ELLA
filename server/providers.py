@@ -95,10 +95,10 @@ REGISTRY: tuple[Provider, ...] = (
         id="google", label="Gemini", kind="google",
         base_url="https://generativelanguage.googleapis.com/v1beta",
         key_env="GEMINI_API_KEY", model_env="ELLA_GEMINI_MODEL",
-        default_model="gemini-2.5-flash",
-        models=("gemini-2.5-pro", "gemini-2.5-flash"),
+        default_model="gemini-flash-latest",
+        models=("gemini-flash-latest", "gemini-3.5-flash"),
         price_in=0.3, price_out=2.5,
-        note="Very large context; good for long transcripts.",
+        note="Very large context; good for long transcripts. flash-latest follows Google's current model.",
     ),
     Provider(
         id="openrouter", label="OpenRouter", kind="openai",

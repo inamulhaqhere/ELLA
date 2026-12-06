@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import advanced, agents, budget, chat, connectors, keys, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
+from . import advanced, agents, budget, chat, connectors, keys, llm, ops, pc, pcintent, persona, providers, security, selftest, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -964,6 +964,14 @@ async def provider_ledger():
     return providers.ledger()
 
 
+@app.get("/api/selftest")
+async def selftest_run(voice: int = 0, timeout: float = 30.0):
+    """Walk key → brain → voice and report the one thing that is broken.
+
+    ``?voice=1`` also synthesizes a real line (a few seconds, one cent at most)."""
+    return await selftest.run(deep_voice=bool(voice), timeout=timeout)
+
+
 class KeyWrite(BaseModel):
     name: str
     value: str = ""
@@ -1613,6 +1621,15 @@ async def service_worker():
 @app.get("/manifest.webmanifest")
 async def manifest():
     return FileResponse(ROOT / "manifest.webmanifest", media_type="application/manifest+json")
+
+
+@app.get("/selftest")
+async def selftest_page():
+    """The microphone half of the diagnosis, which only a browser can run."""
+    page = ROOT / "selftest.html"
+    if not page.exists():
+        raise HTTPException(404, "selftest.html missing")
+    return FileResponse(page, media_type="text/html")
 
 
 for _sub in ("js", "css", "icons", "assets"):

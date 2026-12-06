@@ -1,0 +1,142 @@
+"""The self test must name the one broken step, and never say "fine" wrongly."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+from fastapi.testclient import TestClient
+
+from server import app as app_module
+from server import keys, providers, selftest, tts
+
+
+def run(coro):
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(coro)
+    finally:
+        loop.close()
+
+
+class Answer:
+    provider = "google"
+    model = "gemini-flash-latest"
+    text = "ready"
+
+    def as_dict(self):
+        return {"provider": self.provider, "model": self.model, "text": self.text}
+
+
+@pytest.fixture()
+def brain_up(monkeypatch):
+    async def chat(*a, **k):
+        return Answer()
+
+    monkeypatch.setattr(providers, "chat", chat)
+
+
+@pytest.fixture()
+def voice_up(monkeypatch):
+    monkeypatch.setattr(tts, "providers", lambda: [("gemini", True)])
+
+
+def test_google_default_is_a_model_google_still_serves():
+    """The retired names cost every new key its whole brain; never list them again."""
+    google = next(p for p in providers.REGISTRY if p.id == "google")
+    for dead in ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"):
+        assert dead not in google.models
+        assert google.default_model != dead
+    assert "latest" in google.default_model or "3.5" in google.default_model
+
+
+def test_model_override_is_honoured(monkeypatch):
+    google = next(p for p in providers.REGISTRY if p.id == "google")
+    monkeypatch.setenv("ELLA_GEMINI_MODEL", "gemini-flash-latest")
+    assert google.model() == "gemini-flash-latest"
+
+
+def test_a_refused_brain_is_reported_with_the_fix(monkeypatch):
+    async def bad(*a, **k):
+        raise providers.ProviderError(
+            404,
+            "google: 404: This model models/gemini-2.5-flash is no longer available to new users"
+        )
+
+    monkeypatch.setattr(providers, "chat", bad)
+    monkeypatch.setattr(tts, "providers", lambda: [("gemini", True)])
+    out = run(selftest.run())
+    brain = next(c for c in out["checks"] if c["id"] == "brain")
+    assert brain["ok"] is False
+    assert "404" in brain["detail"]
+    assert "ELLA_GEMINI_MODEL" in brain["hint"]
+    assert out["ok"] is False
+    assert out["fix"] == brain["hint"]
+
+
+def test_a_working_brain_and_voice_is_green(monkeypatch, brain_up, voice_up):
+    out = run(selftest.run())
+    assert out["brain"] is True
+    assert out["voice"] is True
+    assert out["ok"] is True
+    assert out["fix"] == ""
+
+
+def test_no_key_at_all_says_so(monkeypatch):
+    async def none(*a, **k):
+        return None
+
+    monkeypatch.setattr(providers, "chat", none)
+    monkeypatch.setattr(tts, "providers", lambda: [])
+    out = run(selftest.run())
+    brain = next(c for c in out["checks"] if c["id"] == "brain")
+    assert brain["ok"] is False
+    assert "no provider has a key" in brain["detail"]
+    assert "KEYS" in brain["hint"] or "set-keys" in brain["hint"]
+
+
+def test_empty_ledger_explains_that_nothing_ever_arrived(monkeypatch):
+    monkeypatch.setattr(providers, "ledger", lambda: {"recent": [], "totals": {}})
+    check = selftest._turns()
+    assert check["ok"] is False
+    assert "/selftest" in check["hint"]
+
+
+def test_a_browser_key_that_shadows_windows_is_flagged(monkeypatch):
+    monkeypatch.setattr(keys, "source", lambda name: "browser")
+    monkeypatch.setattr(keys, "value", lambda name: "x")
+    monkeypatch.setenv("GEMINI_API_KEY", "from-windows")
+    row = next(r for r in selftest._keys() if r["id"] == "google")
+    assert row["source"] == "browser"
+    assert row["shadows_windows"] is True
+    assert row["configured"] is True
+
+
+def test_deep_voice_reports_a_real_mp3(monkeypatch):
+    async def synth(text, style):
+        return (b"0" * 9000, "gemini")
+
+    monkeypatch.setattr(tts, "providers", lambda: [("gemini", True)])
+    monkeypatch.setattr(tts, "synthesize", synth)
+    checks = run(selftest._voice(deep=True))
+    call = next(c for c in checks if c["id"] == "voice_call")
+    assert call["ok"] is True
+    assert "gemini" in call["detail"]
+
+
+def test_the_routes_exist_and_the_page_is_served():
+    client = TestClient(app_module.app, client=("127.0.0.1", 50000))
+    page = client.get("/selftest")
+    assert page.status_code == 200
+    assert "self test" in page.text
+    assert "SpeechRecognition" in page.text
+
+
+def test_api_selftest_returns_a_verdict_shape(monkeypatch):
+    async def fake(**kw):
+        return {"ok": True, "brain": True, "voice": True, "checks": [], "keys": [], "fix": ""}
+
+    monkeypatch.setattr(selftest, "run", fake)
+    client = TestClient(app_module.app, client=("127.0.0.1", 50000))
+    body = client.get("/api/selftest?voice=1").json()
+    assert body["ok"] is True

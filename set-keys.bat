@@ -30,6 +30,8 @@ echo   Gemini  -  https://aistudio.google.com  (Get API key)
 set /p VAL="   GEMINI_API_KEY     : "
 if defined VAL setx GEMINI_API_KEY "%VAL%" >nul
 if defined VAL echo     saved.
+setx ELLA_GEMINI_MODEL "gemini-flash-latest" >nul
+echo     model pinned to gemini-flash-latest (older names are retired by Google).
 echo.
 
 set "VAL="
@@ -55,7 +57,7 @@ echo.
 
 echo   ------------------------------------------------
 echo   Done. Now: close ELLA's black window, start start.bat again.
-echo   Then open  http://127.0.0.1:3000/api/providers  in Chrome
-echo   and look for "configured": true.
+echo   Then open  http://127.0.0.1:3000/selftest  in Chrome
+echo   and press Run server check, then Test microphone.
 echo.
 pause
