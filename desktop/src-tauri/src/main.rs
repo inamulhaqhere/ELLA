@@ -3,8 +3,10 @@
 // origin for /api, /ws and the static build - the same app the browser gets.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::net::{SocketAddr, TcpStream};
 use std::process::{Child, Command};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -69,13 +71,34 @@ fn toggle_window(app: &tauri::AppHandle) {
     }
 }
 
+// The window is configured to open the panel, but the frozen backend needs a
+// moment to boot: without this wait the first launch lands on the webview's
+// "cannot reach 127.0.0.1" page and never retries on its own.
+fn backend_ready(port: &str, budget: Duration) -> bool {
+    let addr: SocketAddr = match format!("127.0.0.1:{port}").parse() {
+        Ok(addr) => addr,
+        Err(_) => return false,
+    };
+    let deadline = Instant::now() + budget;
+    while Instant::now() < deadline {
+        if TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    false
+}
+
 // Both screens are served by the same sidecar: the panel at /, the HUD at /hud/.
 // The tray switches between them without restarting the backend.
 fn go(app: &tauri::AppHandle, path: &str) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.set_focus();
-        let _ = w.eval(&format!("location.replace('http://127.0.0.1:7317{path}')"));
+        if let Ok(url) = format!("http://127.0.0.1:{HUD_PORT}{path}").parse::<tauri::Url>() {
+            // A real navigation, not eval: eval cannot run on an error page.
+            let _ = w.navigate(url);
+        }
     }
 }
 
@@ -83,6 +106,15 @@ fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
             app.manage(Sidecar(Mutex::new(start_sidecar())));
+
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    if backend_ready(HUD_PORT, Duration::from_secs(30)) {
+                        go(&handle, "/");
+                    }
+                });
+            }
 
             let show = MenuItem::with_id(app, "show", "Show ELLA", true, None::<&str>)?;
             let panel = MenuItem::with_id(app, "panel", "Voice panel", true, None::<&str>)?;

@@ -30,11 +30,7 @@ hidden = [
     "h11", "websockets", "anyio", "httpx", "pydantic", "aiosqlite",
 ]
 
-a = Analysis(
-    [str(ROOT / "scripts" / "ella_server.py")],
-    pathex=[str(ROOT)],
-    binaries=[],
-    datas=[(str(HUD), "web/dist")]
+datas = [(str(HUD), "web/dist")]
 # The classic voice panel (index.html + js + css + icons) is the window's home;
 # without it the packaged app could only show the HUD.
 for _one in ("index.html", "sw.js", "manifest.webmanifest"):
@@ -44,7 +40,13 @@ for _one in ("index.html", "sw.js", "manifest.webmanifest"):
 for _sub in ("js", "css", "icons"):
     _dir = ROOT / _sub
     if _dir.exists():
-        datas.append((str(_dir), _sub)),
+        datas.append((str(_dir), _sub))
+
+a = Analysis(
+    [str(ROOT / "scripts" / "ella_server.py")],
+    pathex=[str(ROOT)],
+    binaries=[],
+    datas=datas,
     hiddenimports=hidden,
     hookspath=[],
     runtime_hooks=[],
