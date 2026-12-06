@@ -1113,6 +1113,15 @@ def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
     assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
 
 
+def test_the_hud_retries_the_server_voice_after_a_failed_clause():
+    """One 429 used to latch the browser's robotic voice on for the session."""
+    src = (Path(__file__).resolve().parents[1] / "web" / "src" / "voice.ts").read_text()
+    assert "let serverVoice = true;" not in src
+    assert "serverDownUntil" in src and "function serverUsable" in src
+    assert "serverFails = Math.min(serverFails + 1, 5);" in src
+    assert "serverFailed();" in src and "serverSpoke();" in src
+
+
 def test_the_hud_does_not_slow_server_audio_twice():
     """The server speaks a clause at its own pace; playing that audio again at
     rate slowed it twice and dragged the pitch down with it."""

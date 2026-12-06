@@ -399,7 +399,26 @@ async function gap(c: ReturnType<typeof contour>): Promise<void> {
   await new Promise<void>((r) => setTimeout(r, c.pause));
 }
 
-let serverVoice = true;
+/* A clause that fails does not silence the server voice for the rest of the
+   session: one 429 or one dropped request used to leave her on the browser's
+   robotic voice until the page was reloaded. The wait grows on repeat
+   failures and resets as soon as the server speaks again. */
+let serverDownUntil = 0;
+let serverFails = 0;
+
+function serverUsable(): boolean {
+  return performance.now() >= serverDownUntil;
+}
+
+function serverFailed(): void {
+  serverFails = Math.min(serverFails + 1, 5);
+  serverDownUntil = performance.now() + Math.min(30_000 * (2 ** (serverFails - 1)), 300_000);
+}
+
+function serverSpoke(): void {
+  serverFails = 0;
+  serverDownUntil = 0;
+}
 
 export async function speak(text: string, style: string) {
   stopSpeaking();
@@ -417,7 +436,7 @@ export async function speak(text: string, style: string) {
     const c = contour(i, parts.length, parts[i], character);
     const previous = parts[i - 1] ?? "";
     const next = parts[i + 1] ?? "";
-    if (serverVoice) {
+    if (serverUsable()) {
       try {
         const audio = await (prefetch ?? fetchClause(parts[i], character, c.delivery, previous, next));
         if (i + 1 < parts.length) {
@@ -427,6 +446,7 @@ export async function speak(text: string, style: string) {
           prefetch = null;
         }
         if (audio) {
+          serverSpoke();
           // The server already spoke this clause at c.delivery.pace; playing it
           // at c.rate again slowed it twice and dragged the pitch down with it.
           await play(audio, c.gain, 1);
@@ -435,7 +455,7 @@ export async function speak(text: string, style: string) {
         }
       } catch {
         /* server has no key, no quota, or the network is down: the browser speaks */
-        serverVoice = false;
+        serverFailed();
       }
     }
     if (mine !== stopFlag) return;
