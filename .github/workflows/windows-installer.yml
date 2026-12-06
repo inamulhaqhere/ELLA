@@ -2,6 +2,10 @@ name: Windows installer
 
 # Builds ELLA_<version>_x64-setup.exe: the frozen backend as a Tauri sidecar plus
 # the built HUD. Runs on a Windows runner because the binary must be Windows.
+#
+# Trigger: the Actions tab (Run workflow) once this file is on the default
+# branch, or any pushed tag matching v*. A tag works from any branch, which is
+# how a build is started while this file is only on a feature branch.
 on:
   workflow_dispatch:
   push:
@@ -28,8 +32,15 @@ jobs:
 
       - name: Build the HUD
         run: |
+          # ci is exact but fails when the lockfile has drifted; install is the
+          # safety net so a stale lock cannot block the installer.
           npm --prefix web ci
+          if ($LASTEXITCODE -ne 0) {
+            Write-Host "npm ci failed (lockfile drift) - falling back to npm install"
+            npm --prefix web install --no-audit --no-fund
+          }
           npm run build
+          if (-not (Test-Path web/dist/index.html)) { throw "web/dist/index.html missing" }
 
       - name: Backend deps
         run: |
@@ -39,6 +50,7 @@ jobs:
       - name: Freeze the backend
         run: |
           pyinstaller --noconfirm --clean desktop/sidecar.spec
+          if (-not (Test-Path dist/ella-server.exe)) { throw "dist/ella-server.exe missing" }
           New-Item -ItemType Directory -Force -Path desktop/src-tauri/binaries | Out-Null
           Copy-Item dist/ella-server.exe desktop/src-tauri/binaries/ella-server-x86_64-pc-windows-msvc.exe
 
@@ -50,7 +62,9 @@ jobs:
 
       - name: Build the installer
         working-directory: desktop/src-tauri
-        run: npx --yes @tauri-apps/cli@^2 build
+        # --bundles nsis: the config also lists dmg/deb/appimage for the other
+        # platforms, and asking for those on Windows fails the whole build.
+        run: npx --yes @tauri-apps/cli@^2 build --bundles nsis
 
       - uses: actions/upload-artifact@v4
         with:
@@ -62,8 +76,11 @@ jobs:
 
       # The manifest is what the app trusts, so it is signed here and nowhere
       # else. The private key lives in the ELLA_UPDATE_KEY secret; its public
-      # half is pinned in the app as ELLA_UPDATE_PUBKEY.
+      # half is pinned in the app as ELLA_UPDATE_PUBKEY. Without the secret the
+      # installer is still built and uploaded, so the step is skipped rather
+      # than failing the run.
       - name: Sign the update manifest
+        if: ${{ secrets.ELLA_UPDATE_KEY != '' }}
         shell: bash
         env:
           ELLA_UPDATE_KEY: ${{ secrets.ELLA_UPDATE_KEY }}
@@ -74,6 +91,7 @@ jobs:
             --base "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
 
       - uses: actions/upload-artifact@v4
+        if: ${{ secrets.ELLA_UPDATE_KEY != '' }}
         with:
           name: ella-update-manifest
           if-no-files-found: error

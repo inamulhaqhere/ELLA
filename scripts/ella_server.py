@@ -42,6 +42,13 @@ def data_dir() -> Path:
 
 
 def main() -> int:
+    # A windowed freeze has no console, so sys.stdout/stderr are None and the
+    # first print (or uvicorn's log handler writing to stderr) would raise and
+    # the backend would die before the window could reach it.
+    for name in ("stdout", "stderr"):
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))
+
     root = bundle_root()
     if str(root) not in sys.path:
         sys.path.insert(0, str(root))
