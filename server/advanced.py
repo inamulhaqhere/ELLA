@@ -335,23 +335,36 @@ def regex_test(args: dict[str, Any]) -> dict[str, Any]:
 
 
 CRON_NAMES = ["minute", "hour", "day of month", "month", "weekday"]
+# Fields that may sit in front of the classic set, innermost last (cron-style).
+CRON_LEADING = ["second"]
 
 
-def _cron_parts(expr: str) -> tuple[list[str], bool]:
-    """Split a cron line. Five fields is the classic form; six adds seconds first."""
+def _cron_names(count: int) -> list[str]:
+    """Name the fields of a cron line of `count` fields, or say what is allowed.
+
+    The classic five are always the last five; anything in front of them is an
+    optional leading field (seconds). The counts come from the two tables, so a
+    line of any other length is refused with a sentence built from them.
+    """
+    extra = count - len(CRON_NAMES)
+    if not 0 <= extra <= len(CRON_LEADING):
+        allowed = f"{len(CRON_NAMES)} fields ({' '.join(CRON_NAMES)})"
+        if CRON_LEADING:
+            allowed += f", optionally led by {' '.join(CRON_LEADING)}"
+        raise ValueError(f"a cron line has {allowed}")
+    return CRON_LEADING[-extra:] + CRON_NAMES if extra else list(CRON_NAMES)
+
+
+def _cron_parts(expr: str) -> tuple[list[str], list[str]]:
+    """Split a cron line into its raw fields and the name of each field."""
     fields = expr.split()
-    if len(fields) == 5:
-        return fields, False
-    if len(fields) == 6:
-        return fields, True
-    raise ValueError("a cron line has 5 fields (minute hour day month weekday) "
-                     "or 6 with seconds first")
+    names = _cron_names(len(fields))
+    return fields, names
 
 
 @cap("cron_explain", "code", "Explain cron", "{expr}", "say in words when a cron line fires")
 def cron_explain(args: dict[str, Any]) -> dict[str, Any]:
-    fields, has_seconds = _cron_parts(_text(args, "expr"))
-    names = (["second"] if has_seconds else []) + CRON_NAMES
+    fields, names = _cron_parts(_text(args, "expr"))
     parts = []
     for field, label in zip(fields, names):
         if field == "*":
@@ -365,7 +378,7 @@ def cron_explain(args: dict[str, Any]) -> dict[str, Any]:
         else:
             parts.append(f"{label} {field}")
     return {"explain": " · ".join(parts), "fields": dict(zip(names, fields)),
-            "seconds": has_seconds}
+            "seconds": "second" in names}
 
 
 def _cron_field(field: str, low: int, high: int) -> set[int]:
@@ -392,10 +405,11 @@ def _cron_field(field: str, low: int, high: int) -> set[int]:
 
 @cap("cron_next", "code", "Next cron runs", "{expr, count?, from?}", "the next times a schedule will fire")
 def cron_next(args: dict[str, Any]) -> dict[str, Any]:
-    fields, has_seconds = _cron_parts(_text(args, "expr"))
+    fields, names = _cron_parts(_text(args, "expr"))
     count = max(1, min(int(_num(args, "count", 5)), 50))
-    offset = 1 if has_seconds else 0
-    seconds = sorted(_cron_field(fields[0], 0, 59)) if has_seconds else [0]
+    # Whatever the leading fields are, they narrow the times inside a minute.
+    offset = len(names) - len(CRON_NAMES)
+    seconds = sorted(_cron_field(fields[0], 0, 59)) if offset else [0]
     minutes = _cron_field(fields[offset], 0, 59)
     hours = _cron_field(fields[offset + 1], 0, 23)
     days = _cron_field(fields[offset + 2], 1, 31)
@@ -412,8 +426,8 @@ def cron_next(args: dict[str, Any]) -> dict[str, Any]:
         if (cursor.minute in minutes and cursor.hour in hours and cursor.day in days
                 and cursor.month in months and (cursor.weekday() + 1) % 7 in weekdays):
             for second in seconds:
-                found.append(cursor.replace(second=second).isoformat(timespec="seconds"
-                                                                    if has_seconds else "minutes"))
+                found.append(cursor.replace(second=second).isoformat(
+                    timespec="seconds" if offset else "minutes"))
                 if len(found) >= count:
                     break
         cursor += timedelta(minutes=1)

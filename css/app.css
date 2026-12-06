@@ -1074,7 +1074,7 @@ body:has(.deskview.is-active) .macropad{display:none}
   padding: 16px; animation: wiz-in .25s ease; }
 /* A modal owns the screen: the panel under it is decoration, so it is not shown
    (or measured) until the card closes. */
-body.is-setup .deck, body.is-setup .topbar, body.is-setup .ticker { visibility: hidden; }
+body.is-setup .deck, body.is-setup .topbar, body.is-setup .ticker { display: none; }
 @keyframes wiz-in { from { opacity: 0 } to { opacity: 1 } }
 .wiz-card { position: relative; width: min(440px, 100%); max-height: 90vh; overflow: auto;
   border-radius: 18px; padding: 20px 18px 16px;
