@@ -79,3 +79,13 @@ def test_sidecar_name_matches_the_bundle():
     assert external == ["binaries/ella-server"]
     assert 'dir.join(name)' in MAIN.read_text()
     assert 'if cfg!(windows) { "ella-server.exe" } else { "ella-server" }' in MAIN.read_text()
+
+
+def test_windows_icon_exists_and_is_listed():
+    conf = json.loads(CONF.read_text())
+    ico = ROOT / "desktop" / "src-tauri" / "icons" / "icon.ico"
+    assert "icons/icon.ico" in conf["bundle"]["icon"]
+    assert ico.exists(), "tauri-build refuses the Windows build without icon.ico"
+    head = ico.read_bytes()[:4]
+    assert head == b"\x00\x00\x01\x00", "not an ICO file"
+    assert ico.stat().st_size > 1024

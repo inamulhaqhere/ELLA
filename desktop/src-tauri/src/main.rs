@@ -52,7 +52,7 @@ fn start_sidecar() -> Option<Child> {
 fn stop_sidecar(app: &tauri::AppHandle) {
     if let Some(state) = app.try_state::<Sidecar>() {
         if let Ok(mut guard) = state.0.lock() {
-            if let Some(child) = guard.take() {
+            if let Some(mut child) = guard.take() {
                 let _ = child.kill();
             }
         }

@@ -9,6 +9,9 @@ removes both — a tray app that keeps the HUD alive.
 - `src-tauri/tauri.conf.json` — window + tray. The window points at the sidecar's
   `http://127.0.0.1:7317/` (the voice panel); `frontendDist: "../../web/dist"` is
   only the bundled fallback asset set.
+- `src-tauri/icons/icon.ico` — 7 sizes from `icons/icon-512.png`. `tauri-build` refuses a
+  Windows build that only has `icon.png` ("`icons/icon.ico` not found"), so this file is
+  part of the build, not decoration.
 - `src-tauri/src/main.rs` — starts the frozen backend, waits for its port and then
   loads the panel; tray menu (show / hide / quit); clicking the tray toggles the
   window, and closing the window hides her instead of quitting.
