@@ -166,6 +166,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 29 | The speech cache key carries the model and voice that will say the line (`voice_signature`): keyed on the provider name alone, switching `ELLA_ELEVEN_MODEL`/voice or moving to a premade voice replayed an old recording in the old voice | delivery values already in the key, disk and memory cache layout (keys are opaque hashes), provider order | revert this commit |
 | 30 | Gemini's direction prompt now carries the clause lift (a question rises, a closing line settles); before, every clause of a reply got the same wording, so both were read alike. Same rule in `js/voice.js` for the panel's own Google key | Gemini request body shape, a neutral clause still sends no direction, MiniMax/ElevenLabs paths | revert this commit |
 | 31 | The provider that spoke the first clause speaks the rest of the reply (`synthesize(prefer=...)`): a hiccup mid-answer used to hand the next clause to another provider and change her voice mid-sentence | provider order when `prefer` is empty, cache (still per provider), fallback to the normal chain when the preferred one fails | revert this commit |
+| 32 | Every supported tag and inferred feeling has wording for Gemini's prompt (`GEMINI_DIRECTIONS` complete, a coverage test holds it): a feeling with no entry was silently dropped, so "[chuckles]" read flat on the Gemini voice | wording only; the prompt shape, a plain read and the other providers are unchanged | revert this commit |
 
 ### Hands-on phase (`server/pc.py`) — current
 

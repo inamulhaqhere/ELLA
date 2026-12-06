@@ -730,8 +730,34 @@ GEMINI_DIRECTIONS = {
     "focused": "calmly and precisely, level and clear",
     "happy": "warmly, with a light smile",
     "sad": "softly and sadly",
+    "curious": "with a rising, curious lilt, as if asking along with them",
+    "mischievously": "with a sly, teasing smile in the voice",
+    "surprised": "with a small, genuine start of surprise",
+    "thoughtful": "slowly, as if thinking while speaking",
+    "drawn out": "unhurried, savouring the words",
     "calm": "calmly and evenly",
     "whisper": "in a whisper, close to the microphone",
+    "softly": "softly, leaning in",
+    "rushed": "quickly, as if the thought cannot wait",
+    "shouts": "louder, but with control",
+    "sighs": "with a soft sigh before the words",
+    "gasps": "with a small gasp of surprise",
+    "laughs": "with a laugh breaking through",
+    "angry": "low and sharp, controlled anger",
+    "crying": "with a cracked, tearful edge",
+    "sarcastic": "dry and flat, clearly teasing",
+    "clears throat": "with a small throat-clear before the words",
+    "snorts": "with a sharp little snort of a laugh",
+    "wheezing": "laughing so hard the breath runs out",
+    "exhales": "letting the breath out slowly",
+    "starts laughing": "starting to laugh mid-sentence",
+    "pause": "letting the silence sit for a moment",
+    "short pause": "with a short beat of silence",
+    "long pause": "with a long silence before going on",
+    "exhales sharply": "letting the breath out sharply",
+    "whispers": "in a whisper, close to the microphone",
+    "laughs harder": "laughing harder, losing composure for a moment",
+    "chuckles": "with a quiet chuckle under the words",
 }
 
 
@@ -743,7 +769,8 @@ def gemini_direction(p: Preset) -> str:
     """
     said = ""
     for name in [p.said, *(p.emotion or [])]:
-        said = GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
+        said = GEMINI_DIRECTIONS.get((name or "").strip().lower().rstrip("s"), "") \
+            or GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
         if said:
             break
     bits = [said] if said else []

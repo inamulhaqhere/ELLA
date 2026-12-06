@@ -1112,6 +1112,13 @@ def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
     assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
 
 
+def test_every_supported_feeling_has_a_gemini_direction():
+    """A feeling with no wording was silently dropped from Gemini's prompt."""
+    for name in tts.SUPPORTED_TAGS | set(tts.EMOTION_CUES):
+        said = tts.GEMINI_DIRECTIONS.get(name) or tts.GEMINI_DIRECTIONS.get(name.rstrip("s"))
+        assert said, f"no Gemini direction for {name!r}"
+
+
 def test_a_question_lifts_and_a_close_settles_for_gemini_too():
     """Every clause used to get the same direction wording, so Gemini read a
     question and a trailing close exactly alike."""
