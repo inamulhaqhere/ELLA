@@ -1076,6 +1076,16 @@ def test_gemini_keeps_the_feeling_the_client_used_not_the_vendor_copy():
     assert "playfully" in tts.gemini_direction(playful)
 
 
+def test_a_question_lifts_and_a_close_settles_for_gemini_too():
+    """Every clause used to get the same direction wording, so Gemini read a
+    question and a trailing close exactly alike."""
+    lift = tts.gemini_direction(tts.preset("warm", tts.Delivery(pitch=2)))
+    settle = tts.gemini_direction(tts.preset("warm", tts.Delivery(pitch=-1)))
+    assert "lifting at the end" in lift
+    assert "settling at the end" in settle
+    assert lift != settle
+
+
 def test_a_plain_read_is_not_steered():
     """Steering every clause would colour a neutral read; a preset with no feeling,
     normal pace and no breath must send the words themselves."""

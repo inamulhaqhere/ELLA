@@ -964,6 +964,10 @@
     if (mood) bits.push(mood.charAt(0).toLowerCase() + mood.slice(1));
     if (shaped.pace < 0.95) bits.push('a little slower than normal');
     else if (shaped.pace > 1.05) bits.push('a little faster than normal');
+    // Same rule as server/tts.py: the clause lift and the settle were never
+    // told to Gemini, so a question and a closing line were read alike.
+    if (shaped.pitch >= 0.15) bits.push('lifting at the end, as a question');
+    else if (shaped.pitch <= -0.15) bits.push('settling at the end, unhurried');
     if (shaped.breath > 0.6) bits.push('breathy');
     if (!bits.length) return '';
     return `Say the following ${bits.join(', ')}:`;

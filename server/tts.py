@@ -747,6 +747,13 @@ def gemini_direction(p: Preset) -> str:
         if said:
             break
     bits = [said] if said else []
+    # The pitch lift and the breath are the two things Gemini was never told:
+    # every clause of a reply got the same wording, so a question and a
+    # trailing close were read alike.
+    if p.pitch >= 1:
+        bits.append("lifting at the end, as a question")
+    elif p.pitch <= -1:
+        bits.append("settling at the end, unhurried")
     if p.speed < 0.95:
         bits.append("a little slower than normal")
     elif p.speed > 1.05:
