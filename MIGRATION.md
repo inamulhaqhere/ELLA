@@ -170,6 +170,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 33 | `/api/selftest` gains `voice_prosody`: the pace and pitch of a sample three-clause reply, with a pass when the drift differs and the question lifts — the shaping rules were invisible, so a regression could flatten the voice silently | the check list gains one entry (pages that print ids), no network call and no key needed | revert this commit |
 | 34 | The HUD plays server audio at its own rate (1): `/api/tts` already synthesises the clause at `delivery.pace`, so playing it again at `c.rate` slowed every clause twice and dragged the pitch down with it — the browser voice still shapes itself from `c.rate` | pause/gain contour, the browser fallback path, the panel (it never used playbackRate) | revert this commit |
 | 35 | A failed clause backs the HUD off the server voice for 30 s (doubling to 5 min) instead of latching the browser's robotic voice on for the whole session; one successful clause resets it | first-word latency when no server runs (one failed request per back-off window), `serverSpoke`/`serverFailed` states | revert this commit |
+| 36 | The in-memory speech cache evicts the least-used line: the `_CACHE[key] = hit` touch reinserted at the end, but eviction took the first *inserted* key, so the cold line that just came off disk pushed the warm line she says every night out of memory | cache size, disk cache and keys, spoken output | revert this commit |
 
 ### Hands-on phase (`server/pc.py`) — current
 

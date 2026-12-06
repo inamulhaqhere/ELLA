@@ -1113,6 +1113,22 @@ def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
     assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
 
 
+def test_the_memory_cache_evicts_the_least_used_line():
+    """First-inserted eviction pushed the line she says every night out of the
+    memory cache the moment 60 cold lines went by; a touched line is kept."""
+    tts._CACHE.clear()
+    try:
+        for i in range(tts._CACHE_MAX):
+            tts._cache_put(f"k{i}", (b"a", "local"))
+        assert tts._cache_get("k0") is not None
+        tts._cache_put("k-new", (b"b", "local"))
+        assert len(tts._CACHE) == tts._CACHE_MAX
+        assert "k0" in tts._CACHE, "a touched line was evicted while a colder one stayed"
+        assert "k1" not in tts._CACHE
+    finally:
+        tts._CACHE.clear()
+
+
 def test_the_hud_retries_the_server_voice_after_a_failed_clause():
     """One 429 used to latch the browser's robotic voice on for the session."""
     src = (Path(__file__).resolve().parents[1] / "web" / "src" / "voice.ts").read_text()

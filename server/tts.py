@@ -325,6 +325,9 @@ def status() -> dict[str, Any]:
 
 # ── cache ───────────────────────────────────────────────────
 # A line repeated inside one answer ("yes", "okay") costs nothing twice.
+# Insertion order evicts the oldest *inserted* line, not the least *used* one,
+# so the cold line that just came off disk pushed the warm line she says every
+# night out of memory; a touched entry moves to the end instead.
 _CACHE: dict[str, tuple[bytes, str]] = {}
 _CACHE_MAX = 60
 DISK_DIR = "var/tts"
@@ -428,7 +431,7 @@ def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None =
 def _cache_get(key: str) -> tuple[bytes, str] | None:
     hit = _CACHE.get(key)
     if hit:
-        _CACHE[key] = hit  # touch: keep hot lines
+        _CACHE[key] = _CACHE.pop(key)  # touch: move to the end, keep hot lines
     return hit
 
 
