@@ -86,6 +86,10 @@ _BOLD = re.compile(r"\*\*([^*]+)\*\*")
 _STAR_EM = re.compile(r"(^|\s)[*_]{1,2}([^*_]+)[*_]{1,2}(?=\s|$)")
 _HEADING = re.compile(r"^#{1,6}\s+", re.M)
 _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+", re.M)
+# A markdown table read aloud is "pipe Naam pipe Kaam pipe": the separator row
+# becomes silence and a data row becomes its cells, comma-separated.
+_TABLE_RULE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$", re.M)
+_TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$", re.M)
 _URL = re.compile(r"https?://\S+")
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 _FILE = re.compile(
@@ -104,6 +108,8 @@ def speakable(text: str) -> str:
     """
     s = str(text or "")
     s = _FENCE.sub(" ", s)
+    s = _TABLE_RULE.sub(" ", s)
+    s = _TABLE_ROW.sub(lambda m: ", ".join(c.strip() for c in m.group(1).split("|") if c.strip()), s)
     s = _CODE.sub(r"\1", s)
     s = _MD_LINK.sub(r"\1", s)
     s = _BOLD.sub(r"\1", s)

@@ -6,6 +6,7 @@ same cleaning the chosen model reads "**Done**", `backticks` and emoji aloud.
 """
 import base64
 import asyncio
+from pathlib import Path
 
 import pytest
 
@@ -83,3 +84,18 @@ def test_stream_hands_each_clause_cleaned(monkeypatch):
     items = run(go())
     assert items and all("**" not in it["clause"] and "🎉" not in it["clause"] for it in items)
     assert base64.b64decode(items[0]["audio"]).startswith(b"\xff\xfb")
+
+
+def test_a_markdown_table_is_spoken_as_rows_not_pipes():
+    """`| Naam | Kaam |` was read out loud as "pipe Naam pipe Kaam pipe"."""
+    table = "Yeh dekho:\n| Naam | Kaam |\n|---|---|\n| ELLA | voice |"
+    said = tts.speakable(table)
+    assert "|" not in said
+    assert "Naam, Kaam" in said and "ELLA, voice" in said
+    assert "Yeh dekho:" in said
+
+
+def test_the_panel_strips_tables_the_same_way():
+    src = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "cells.split('|')" in src
+    assert ".filter(Boolean).join(', ')" in src

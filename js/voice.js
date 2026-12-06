@@ -209,6 +209,10 @@
     s = s.replace(/(^|\s)[*_]{1,2}([^*_]+)[*_]{1,2}(?=\s|$)/g, '$1$2');
     s = s.replace(/^#{1,6}\s+/gm, '');
     s = s.replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, '');
+    // a markdown table read aloud is "pipe Naam pipe Kaam pipe": the separator
+    // row goes silent and a data row becomes its cells (mirrors _TABLE_ROW)
+    s = s.replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$/gm, ' ');
+    s = s.replace(/^\s*\|(.+)\|\s*$/gm, (m, cells) => cells.split('|').map((c) => c.trim()).filter(Boolean).join(', '));
     s = s.replace(/https?:\/\/\S+/g, 'a link');
     s = s.replace(/~\/[\w./-]*/g, 'your project folder');
     s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ');
