@@ -130,6 +130,35 @@ def test_disk_cache_prunes_to_the_cap(tmp_path, monkeypatch):
     assert tts.disk_stats()["files"] == 2
 
 
+def test_stream_speaks_a_long_answer_to_the_end_and_reports_a_cut(monkeypatch):
+    """It used to stop after twelve clauses with no sign, so the end of a long
+    answer was never spoken; the cap is on characters and is reported."""
+    async def fake_synth(piece, style, delivery=None, context=None):
+        return b"\xff\xfb" + piece.encode()[:8], "minimax"
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    twenty = " ".join(f"Jumla {i} hai." for i in range(20))
+    kept, cut = tts.stream_clauses(twenty)
+    assert len(kept) == 20 and cut is False
+
+    every = " ".join(f"Jumla {i} hai." for i in range(20))
+    long_text = " ".join([every] * 10)
+    kept, cut = tts.stream_clauses(long_text)
+    assert cut is True and 0 < sum(len(k) for k in kept) <= tts.STREAM_CHARS
+
+    async def go():
+        return [item async for item in tts.synthesize_stream(long_text, "night")]
+    items = run(go())
+    assert len(items) == len(kept)
+    assert items[-1].get("cut") is True
+    assert not any(i.get("cut") for i in items[:-1])
+
+    async def short():
+        return [item async for item in tts.synthesize_stream(twenty, "night")]
+    frames = run(short())
+    assert len(frames) == 20 and not any(f.get("cut") for f in frames)
+
+
 def test_stream_yields_one_line_per_clause(monkeypatch):
     async def fake_synth(piece, style, delivery=None, context=None):
         return b"\xff\xfb" + piece.encode()[:8], "minimax"

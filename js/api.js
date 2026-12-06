@@ -266,6 +266,7 @@
           const bytes = Uint8Array.from(atob(item.audio), (c) => c.charCodeAt(0));
           const blob = new Blob([bytes], { type: item.mime || 'audio/mpeg' });
           out.push({ blob, provider: item.provider, clause: item.clause });
+          if (item.cut) out.cut = true;
           if (onClause) { try { onClause(out[out.length - 1]); } catch (_) {} }
         }
       }

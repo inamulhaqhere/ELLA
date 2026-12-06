@@ -997,6 +997,27 @@ def clause_delivery(piece: str, index: int, total: int,
                    breath=clamp(breath, 0.0, 1.0), emotion=emotion)
 
 
+STREAM_CHARS = 1600
+
+
+def stream_clauses(text: str) -> tuple[list[str], bool]:
+    """Every clause the streamed voice will say, and whether it was cut.
+
+    The stream stopped after twelve clauses with no sign of it, so the end of a
+    long answer simply was not spoken. The cap is on characters now (a long
+    answer still finishes) and it is reported back as `cut`.
+    """
+    parts = clauses(speakable(text))
+    kept: list[str] = []
+    used = 0
+    for piece in parts:
+        if kept and used + len(piece) > STREAM_CHARS:
+            return kept, True
+        kept.append(piece)
+        used += len(piece)
+    return kept, False
+
+
 async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
                             delivery: Delivery | None = None):
     """Yield one mp3 per clause, as soon as it is ready.
@@ -1004,7 +1025,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
     The first clause is spoken while the second is still synthesising, which is
     the difference between a voice that answers and a voice that waits.
     """
-    parts = clauses(speakable(text))[:12]
+    parts, cut = stream_clauses(text)
     for index, piece in enumerate(parts):
         # Each clause is conditioned on its neighbours so the answer keeps one
         # breath from the first word to the last.
@@ -1019,5 +1040,8 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
             return
-        yield {"audio": base64.b64encode(audio).decode(), "provider": provider, "clause": piece,
-               "mime": "audio/mpeg"}
+        frame = {"audio": base64.b64encode(audio).decode(), "provider": provider,
+                 "clause": piece, "mime": "audio/mpeg"}
+        if cut and index == len(parts) - 1:
+            frame["cut"] = True
+        yield frame
