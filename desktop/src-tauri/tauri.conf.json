@@ -31,7 +31,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "app", "dmg", "deb", "appimage"],
+    "targets": "all",
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "externalBin": ["binaries/ella-server"],
     "publisher": "ML AI",

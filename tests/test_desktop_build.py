@@ -89,3 +89,11 @@ def test_windows_icon_exists_and_is_listed():
     head = ico.read_bytes()[:4]
     assert head == b"\x00\x00\x01\x00", "not an ICO file"
     assert ico.stat().st_size > 1024
+
+
+def test_bundle_targets_are_host_valid():
+    # A fixed list of dmg/deb/appimage/nsi makes `tauri build` ask for bundles
+    # the host cannot make, which fails the whole build; "all" means the ones
+    # this platform supports (nsis on Windows, dmg on macOS, deb on Linux).
+    conf = json.loads(CONF.read_text())
+    assert conf["bundle"]["targets"] == "all"
