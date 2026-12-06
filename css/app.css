@@ -1168,3 +1168,13 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
   .chip{max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .pc-fab{bottom:78px}
 }
+
+/* measurement-tight boxes: nothing in the boot log or the status strip may overflow */
+.boot-log{width:min(360px,86vw)}
+.boot-log li{min-width:0;gap:8px}
+.boot-log li>span:first-child{flex:0 0 auto;color:var(--cyan-2)}
+.boot-log li>span:nth-child(2){flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.boot-log li>b{flex:0 0 auto;margin-left:6px}
+.status{flex-wrap:wrap;row-gap:6px;justify-content:flex-end;max-width:62%}
+.status .chip{flex:0 0 auto}
+@media (max-width:960px){.status{max-width:100%;justify-content:flex-start}}
