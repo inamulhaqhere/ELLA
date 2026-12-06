@@ -702,6 +702,37 @@ def test_clause_delivery_keeps_a_told_feeling():
     assert tts.clause_delivery("Sorry yaar, meri ghalti thi", 0, 1).emotion == "apologetic"
 
 
+def test_no_two_clauses_sit_on_the_same_note():
+    """Every plain clause used to arrive at exactly the base pitch, so a three
+    line answer was recited on one note instead of spoken."""
+    a = tts.clause_delivery("Main theek hoon yaar", 0, 3)
+    b = tts.clause_delivery("Aaj mausam acha hai", 0, 3)
+    assert a.pitch != b.pitch
+    assert a.pitch == tts.clause_delivery("Main theek hoon yaar", 0, 3).pitch
+    assert abs(a.pitch) < 0.5 and abs(b.pitch) < 0.5
+
+
+def test_the_reply_leans_in_then_settles():
+    """The arc scales the server's own lift, so a question asked mid-reply is
+    more alive than the same question in a two-line answer."""
+    assert tts.clause_arc(0, 5) < tts.clause_arc(1, 5)
+    assert tts.clause_arc(4, 5) < tts.clause_arc(3, 5) < tts.clause_arc(1, 5)
+    assert tts.clause_arc(0, 1) == 0.98
+    assert (tts.clause_delivery("Kya tum sun rahi ho?", 1, 4).pitch
+            > tts.clause_delivery("Kya tum sun rahi ho?", 0, 2).pitch)
+
+
+def test_a_long_clause_gets_a_breath_not_a_cut():
+    long = ("Main aapko batana chahti hoon ki aaj ka din kaisa raha aur kya kya hua "
+            "sab theek hai na")
+    got = tts.clause_breath(long)
+    assert got != long and got.count(",") == 1
+    assert got.replace(",", "").replace(" ", "") == long.replace(" ", "")
+    assert tts.clause_breath("Chhota line hai") == "Chhota line hai"
+    told = "Haan, sab theek hai aur aaj mausam bhi bahut acha hai to soche bata doon"
+    assert tts.clause_breath(told) == told
+
+
 def run_collect(agen):
     """Collect every frame an async generator yields."""
     async def go():

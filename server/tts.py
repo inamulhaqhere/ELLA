@@ -749,13 +749,58 @@ def clauses(text: str, limit: int = 220) -> list[str]:
     return out
 
 
+def clause_drift(text: str, index: int) -> float:
+    """A small pitch drift for one clause, the same every time it is said.
+
+    A person never holds one note across a reply. Without this, every plain
+    clause is read at exactly the base pitch and the answer sounds recited.
+    Kept under a quarter tone so a question still sits above a closing line.
+    """
+    h = 0
+    for ch in (text or "")[:120]:
+        h = (h * 31 + ord(ch)) % 997
+    return (h / 997 - 0.5) * 0.36 + (0.05 if index % 2 else -0.05)
+
+
+def clause_arc(index: int, total: int) -> float:
+    """How much energy a clause carries: gathered, leaning in, then settling.
+
+    Mirrors intensityArc() in js/voice.js. It scales the server's own shaping
+    (the lift, the settle), never the client's pitch, which arrives already
+    shaped by the same curve.
+    """
+    n = max(1, total)
+    if n == 1:
+        return 0.98
+    x = clamp(index / (n - 1), 0.0, 1.0)
+    peak = 0.3
+    if x <= peak:
+        return 0.94 + 0.12 * (x / peak)
+    return 1.06 - 0.2 * ((x - peak) / (1.0 - peak))
+
+
+def clause_breath(text: str) -> str:
+    """A comma where a person would draw breath in a long run-on clause.
+
+    Same rule as shape() in js/voice.js: only for a clause with no punctuation
+    of its own, and only at a word boundary well inside the line.
+    """
+    spoken = text or ""
+    if len(spoken) > 70 and not any(p in spoken for p in ",;:—-"):
+        mid = spoken.find(" ", int(len(spoken) * 0.55))
+        if mid > 24:
+            spoken = f"{spoken[:mid]},{spoken[mid:]}"
+    return spoken
+
+
 def clause_delivery(piece: str, index: int, total: int,
                     base: Delivery | None = None) -> Delivery:
     """How one clause of a reply is said, from its place in the reply.
 
-    The HUD shapes the same way client-side (contour() in web/src/voice.ts) so a
-    stream from this server and a stream from the browser sound alike: a question
-    lifts, the closing line settles and slows, a short line is said softer.
+    The HUD shapes the same way client-side (shape() in js/voice.js) so a stream
+    from this server and a stream from the browser sound alike: a question lifts,
+    the closing line settles and slows, a short line is said softer, the middle
+    of the reply leans in, and no two clauses sit on the same note.
     """
     d = base or Delivery()
     text = (piece or "").strip()
@@ -763,8 +808,12 @@ def clause_delivery(piece: str, index: int, total: int,
     last = index == max(0, total - 1)
     trailing = text.endswith("…") or text.endswith("...")
     short = len(text) < 26
-    pace = float(d.pace or 1.0) * (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
-    pitch = float(d.pitch or 0.0) + (1.2 if question else -0.8 if last else 0.0) + (0.4 if trailing else 0.0)
+    arc = clause_arc(index, total)
+    shape = (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
+    pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
+    lift = 1.2 if question else -0.8 if last else 0.0
+    pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
+             + clause_drift(text, index))
     breath = float(d.breath or 0.0) * (1.12 if last else 1.0) + (0.15 if trailing else 0.0)
     emotion = (d.emotion or "").strip() or infer_emotion(text)
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),
@@ -784,8 +833,11 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         # breath from the first word to the last.
         ctx = Context(previous=parts[index - 1] if index else "",
                       next=parts[index + 1] if index + 1 < len(parts) else "")
+        # A long clause with no punctuation of its own gets one breath inside it,
+        # spoken but not echoed back: the client shows the words she wrote.
+        spoken = clause_breath(piece)
         try:
-            audio, provider = await synthesize(piece, style,
+            audio, provider = await synthesize(spoken, style,
                                                clause_delivery(piece, index, len(parts), delivery), ctx)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
