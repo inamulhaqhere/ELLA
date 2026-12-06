@@ -123,6 +123,18 @@
       miniEmotion: 'surprised', cartesia: ['surprise', 'anger'], eleven: { stability: 0.38, style: 0.5 },
       pace: 1.14, pitch: 0.04, breath: 0.15,
     },
+    sad: {
+      tags: ['[sighs]', '[softly]'],
+      instructions: 'Quiet, slow and low, with a little space around the words. Nothing bright in it.',
+      miniEmotion: 'sad', cartesia: ['sadness', 'calm'], eleven: { stability: 0.62, style: 0.35 },
+      pace: 0.9, pitch: -0.09, breath: 0.6,
+    },
+    happy: {
+      tags: ['[happy]', '[laughs]'],
+      instructions: 'Warm and bright, a real smile behind it, quickening slightly towards the end.',
+      miniEmotion: 'happy', cartesia: ['positivity'], eleven: { stability: 0.45, style: 0.55 },
+      pace: 1.04, pitch: 0.07, breath: 0.3,
+    },
   };
 
   // Same vocabulary as server/tts.py EMOTION_CUES: she speaks Hinglish, so the
@@ -135,6 +147,8 @@
     apologetic: ['sorry', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
+    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad'],
+    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'good news'],
   };
 
   const DEFAULTS_BY_PROVIDER = {

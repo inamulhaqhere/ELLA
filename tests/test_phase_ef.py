@@ -1164,6 +1164,19 @@ def test_the_hud_does_not_slow_server_audio_twice():
     assert "u.rate = slow * c.rate;" in src
 
 
+def test_a_sad_or_glad_hinglish_line_reaches_the_providers():
+    """Neither feeling had a cue, so a condolence was read in her ordinary voice."""
+    sad = tts.infer_emotion("Boss, aaj mujhe bahut udaasi ho rahi hai.")
+    glad = tts.infer_emotion("Khushkhabri hai — tumhara kaam ho gaya.")
+    assert sad == "sad" and glad == "happy"
+    for name in (sad, glad):
+        p = tts.preset("night", tts.Delivery(emotion=name))
+        assert name in tts.gemini_direction(p).lower() or tts.GEMINI_DIRECTIONS[name] in tts.gemini_direction(p)
+        assert tts.minimax_emotion(p, "speech-02-hd") == name
+    # a plain line is still neutral
+    assert tts.infer_emotion("File save ho gayi.") == ""
+
+
 def test_every_supported_feeling_has_a_gemini_direction():
     """A feeling with no wording was silently dropped from Gemini's prompt."""
     for name in tts.SUPPORTED_TAGS | set(tts.EMOTION_CUES):

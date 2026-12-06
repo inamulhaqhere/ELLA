@@ -547,6 +547,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
     "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
     "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now"),
     "focused": ("code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"),
+    # A sad or glad line used to stay neutral: neither feeling had a single cue,
+    # so a Hinglish condolence was read in the ordinary voice.
+    "sad": ("udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta", "feel sad", "so sad"),
+    "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri"),
 }
 
 
@@ -580,6 +584,8 @@ EMOTION_MAP: dict[str, dict[str, Any]] = {
     "apologetic": {"minimax": "sad",     "style": -0.05, "stability": 0.05},
     "urgent":     {"minimax": "calm",    "style": 0.08, "stability": -0.04},
     "focused":    {"minimax": "calm",    "style": -0.10, "stability": 0.08},
+    "sad":        {"minimax": "sad",     "style": -0.10, "stability": 0.10},
+    "happy":      {"minimax": "happy",   "style": 0.10, "stability": -0.04},
 }
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
