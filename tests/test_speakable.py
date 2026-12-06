@@ -71,7 +71,7 @@ def test_synthesize_speaks_the_cleaned_line(monkeypatch):
 def test_stream_hands_each_clause_cleaned(monkeypatch):
     seen = []
 
-    async def fake_synth(piece, style, delivery=None, context=None):
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
         seen.append(piece)
         return b"\xff\xfb", "minimax"
 

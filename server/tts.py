@@ -897,8 +897,13 @@ _CTX_AWARE = ("elevenlabs", "minimax")
 
 async def synthesize(text: str, style: str = DEFAULT_PRESET,
                      delivery: Delivery | None = None,
-                     context: Context | None = None) -> tuple[bytes, str]:
-    """First provider that answers wins. Raises LookupError when none is configured."""
+                     context: Context | None = None,
+                     prefer: str = "") -> tuple[bytes, str]:
+    """First provider that answers wins. Raises LookupError when none is configured.
+
+    `prefer` names the provider that spoke the start of this reply: it is tried
+    first so a hiccup later in the answer does not swap her voice mid-sentence.
+    """
     text = speakable((text or "").strip())[:1200]
     if not text or not strip_tags(text):
         raise ValueError("nothing to say")
@@ -906,6 +911,8 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
     tried: list[str] = []
     configured = False
     order = [(n, _BY_NAME[n]) for n in _chain_names() if n in _BY_NAME]
+    if prefer:
+        order.sort(key=lambda pair: pair[0] != prefer)
     async with httpx.AsyncClient() as client:
         for name, fn in order:
             if not _has(name):
@@ -1068,6 +1075,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
     the difference between a voice that answers and a voice that waits.
     """
     parts, cut = stream_clauses(text)
+    speaker = ""
     for index, piece in enumerate(parts):
         # Each clause is conditioned on its neighbours so the answer keeps one
         # breath from the first word to the last.
@@ -1078,10 +1086,13 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         spoken = clause_breath(piece)
         try:
             audio, provider = await synthesize(spoken, style,
-                                               clause_delivery(piece, index, len(parts), delivery), ctx)
+                                               clause_delivery(piece, index, len(parts), delivery), ctx,
+                                               prefer=speaker)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
             return
+        # The voice that spoke the first word speaks the rest of the answer.
+        speaker = speaker or provider
         frame = {"audio": base64.b64encode(audio).decode(), "provider": provider,
                  "clause": piece, "mime": "audio/mpeg"}
         if cut and index == len(parts) - 1:

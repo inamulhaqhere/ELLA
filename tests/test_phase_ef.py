@@ -133,7 +133,7 @@ def test_disk_cache_prunes_to_the_cap(tmp_path, monkeypatch):
 def test_stream_speaks_a_long_answer_to_the_end_and_reports_a_cut(monkeypatch):
     """It used to stop after twelve clauses with no sign, so the end of a long
     answer was never spoken; the cap is on characters and is reported."""
-    async def fake_synth(piece, style, delivery=None, context=None):
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
 
@@ -160,7 +160,7 @@ def test_stream_speaks_a_long_answer_to_the_end_and_reports_a_cut(monkeypatch):
 
 
 def test_stream_yields_one_line_per_clause(monkeypatch):
-    async def fake_synth(piece, style, delivery=None, context=None):
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
 
@@ -236,7 +236,7 @@ def test_cache_key_follows_the_model_and_voice(monkeypatch):
 def test_stream_passes_delivery_to_each_clause(monkeypatch):
     seen = []
 
-    async def fake_synth(piece, style, delivery=None, context=None):
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
         seen.append(delivery)
         return b"\xff\xfb" + piece.encode()[:8], "minimax"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
@@ -256,7 +256,7 @@ def test_stream_passes_delivery_to_each_clause(monkeypatch):
 def test_stream_conditions_each_clause_on_its_neighbours(monkeypatch):
     seen = []
 
-    async def fake_synth(piece, style, delivery=None, context=None):
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
         seen.append(context)
         return b"\xff\xfb" + piece.encode()[:8], "elevenlabs"
     monkeypatch.setattr(tts, "synthesize", fake_synth)
@@ -822,7 +822,7 @@ def test_stream_gives_each_clause_its_own_delivery(monkeypatch):
     and the closing line were read in exactly the same metre."""
     seen = []
 
-    async def fake_synth(text, style, delivery=None, context=None):
+    async def fake_synth(text, style, delivery=None, context=None, prefer=""):
         seen.append((text, delivery))
         return b"ID3x", "elevenlabs"
 
@@ -1074,6 +1074,42 @@ def test_gemini_keeps_the_feeling_the_client_used_not_the_vendor_copy():
         .startswith("Say the following in a low, breathy, intimate voice")
     playful = tts.preset("day", tts.Delivery(emotion="playful"))
     assert "playfully" in tts.gemini_direction(playful)
+
+
+def test_stream_keeps_the_voice_that_spoke_first(monkeypatch):
+    """A provider hiccup in the middle of an answer used to swap her voice
+    between clauses; the first speaker is asked for the rest of the reply."""
+    seen = []
+
+    async def fake_synth(piece, style, delivery=None, context=None, prefer=""):
+        seen.append(prefer)
+        return b"\xff\xfb", "primeira"
+
+    monkeypatch.setattr(tts, "synthesize", fake_synth)
+
+    async def go():
+        return [item async for item in tts.synthesize_stream("Ek. Do. Teen.", "night")]
+    run(go())
+    assert seen == ["", "primeira", "primeira"]
+
+
+def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
+    calls = []
+
+    async def fake_a(client, text, p, ctx=None):
+        calls.append("a")
+        return b"ID3a"
+
+    async def fake_b(client, text, p, ctx=None):
+        calls.append("b")
+        return b"ID3b"
+
+    monkeypatch.setitem(tts._BY_NAME, "a", fake_a)
+    monkeypatch.setitem(tts._BY_NAME, "b", fake_b)
+    monkeypatch.setattr(tts, "_chain_names", lambda: ["b", "a"])
+    monkeypatch.setattr(tts, "_has", lambda name: True)
+    audio, name = run(tts.synthesize("pin the speaker test", "night", None, None, prefer="a"))
+    assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
 
 
 def test_a_question_lifts_and_a_close_settles_for_gemini_too():
