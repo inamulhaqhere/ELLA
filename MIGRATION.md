@@ -172,6 +172,7 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 | 35 | A failed clause backs the HUD off the server voice for 30 s (doubling to 5 min) instead of latching the browser's robotic voice on for the whole session; one successful clause resets it | first-word latency when no server runs (one failed request per back-off window), `serverSpoke`/`serverFailed` states | revert this commit |
 | 36 | The in-memory speech cache evicts the least-used line: the `_CACHE[key] = hit` touch reinserted at the end, but eviction took the first *inserted* key, so the cold line that just came off disk pushed the warm line she says every night out of memory | cache size, disk cache and keys, spoken output | revert this commit |
 | 37 | A question closed by a quote or bracket (`"Aa jao?"`, `(Aa jao?)`) keeps its lift and its pause: the mark checks read the last character, saw `"`, and spoke it flat. `spoken_tail` in `server/tts.py` and the same strip in `web/src/voice.ts`; the panel already stripped | mark detection only; clause splitting, pauses for plain clauses, the panel | revert this commit |
+| 38 | Measured, no change: the Gemini direction really carries pace. Same sentence, live key — pace 1.0 took 3.93 s, 0.75 took 4.53 s (asked 1.33×, got 1.15×), 1.3 took 3.13 s (asked 0.77×, got 0.80×); a stronger "stretching the vowels" wording overshot to 1.59×, so the existing wording stays | the direction wording, provider order | revert this commit |
 
 ### Hands-on phase (`server/pc.py`) — current
 
