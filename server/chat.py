@@ -190,12 +190,13 @@ async def stream_answer(
             parts.append(piece)
             yield {"delta": piece}
     except Exception as exc:
-        yield {"error": str(exc)[:200]}
+        yield {"error": str(exc)[:300] or "the brain did not answer"}
         return
 
     full = "".join(parts).strip()
     if not full:
-        yield {"error": "empty reply"}
+        chain = ",".join(p.id for p in providers.chain()) or "no provider"
+        yield {"error": f"empty reply from {chain}"}
         return
     provider = (providers.chain() or [None])[0]
     name = provider.id if provider else "chain"

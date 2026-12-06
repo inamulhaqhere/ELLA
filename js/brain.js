@@ -741,7 +741,15 @@
 
       if (!full) {
         const anyModel = (cfg.localUrl && cfg.localModel) || (cfg.cloudUrl && cfg.cloudKey);
-        if (!anyModel) {
+        // A reached server answered with a reason (bad key, model gone, no key at
+        // all). That reason is what the person needs; the generic hint hides it.
+        const refused = !!serverWhy
+          && !/failed to fetch|load failed|network ?error|aborterror|timeout|timed out|offline/i.test(serverWhy);
+        if (refused) {
+          const said = serverWhy.replace(/\s+/g, ' ').replace(/[.\s]+$/, '').slice(0, 220);
+          full = `My brain refused this turn: ${said}. `
+            + 'Open the gear → KEYS, press Test on that key and check the model name is one your key can actually use.';
+        } else if (!anyModel) {
           full = 'No model is connected yet, so I am running on intent rules only. '
             + (serverWhy ? `The server said: ${serverWhy}. ` : '')
             + 'Open the gear → KEYS and paste a brain key (Claude, OpenAI or Gemini) — it is saved on this machine and works at once.';

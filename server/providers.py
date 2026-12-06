@@ -25,6 +25,7 @@ import asyncio
 import json
 import os
 import random
+import re
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -174,6 +175,27 @@ class ProviderError(RuntimeError):
     @property
     def retryable(self) -> bool:
         return self.status in (408, 409, 425, 429, 500, 502, 503, 504, 529)
+
+
+def _short(detail: str) -> str:
+    """One line a person can act on: the vendor's own message when it sent one."""
+    m = re.search(r'"message"\s*:\s*"([^"]{1,150})"', detail)
+    if m:
+        return m.group(1)
+    return " ".join(detail.split())[:150]
+
+
+def why(attempts: list[str]) -> str:
+    """Why the chain gave up, per provider, in the order they were tried."""
+    tried: dict[str, str] = {}
+    for row in attempts:
+        pid, _, rest = row.partition("#")
+        detail = rest.partition(": ")[2] if "#" in row else rest[1:]
+        detail = detail.strip()
+        if not detail or detail.lower().startswith("giving up"):
+            continue
+        tried[pid] = _short(detail)
+    return " · ".join(f"{pid}: {reason}" for pid, reason in tried.items())[:300]
 
 
 def _price(p: Provider, which: str) -> float:
@@ -509,6 +531,10 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
     reply = await chat(messages, temperature=temperature, max_tokens=cap, timeout=timeout)
     if reply and reply.text:
         yield reply.text
+        return
+    if reply and reply.attempts:
+        # Silence here reads on the panel as "she ignored me". Say who refused.
+        raise ProviderError(502, why(reply.attempts) or "every provider failed")
 
 
 def status() -> dict[str, Any]:
