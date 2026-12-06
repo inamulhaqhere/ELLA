@@ -819,3 +819,20 @@ def test_both_clients_split_the_same_way():
     panel = (root / "js" / "voice.js").read_text()
     hud = (root / "web" / "src" / "voice.ts").read_text()
     assert "۔।" in panel and "۔।" in hud
+
+
+def test_panel_and_hud_know_every_tag_the_server_does():
+    """A tag the clients do not know is read out loud by a browser voice ("long
+    pause" as words). Both client lists must be exactly the server's set."""
+    import pathlib
+    import re
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    panel = re.search(r"const KNOWN_TAGS = new Set\(\[(.*?)\]\);",
+                      (root / "js" / "voice.js").read_text(), re.S).group(1)
+    hud = re.search(r"const SOUNDABLE.*?\]\.map",
+                    (root / "web" / "src" / "voice.ts").read_text(), re.S).group(0)
+    panel_tags = {t.strip().strip("'") for t in panel.split(",") if t.strip()}
+    hud_tags = set(re.findall(r'"([^"]+)"', hud))
+    assert panel_tags == set(tts.SUPPORTED_TAGS), sorted(set(tts.SUPPORTED_TAGS) ^ panel_tags)
+    assert hud_tags == set(tts.SUPPORTED_TAGS), sorted(set(tts.SUPPORTED_TAGS) ^ hud_tags)

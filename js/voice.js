@@ -51,7 +51,8 @@
     'laughs', 'whispers', 'sighs', 'exhales', 'gasps', 'clears throat', 'shouts',
     'sarcastic', 'curious', 'excited', 'happy', 'sad', 'angry', 'crying',
     'mischievously', 'softly', 'rushed', 'drawn out', 'thoughtful', 'surprised',
-    'chuckles', 'snorts',
+    'chuckles', 'snorts', 'laughs harder', 'starts laughing', 'wheezing',
+    'exhales sharply', 'pause', 'short pause', 'long pause',
   ]);
   const isKnownTag = (t) => KNOWN_TAGS.has(String(t || '').replace(/[\[\]]/g, '').trim().toLowerCase());
 
