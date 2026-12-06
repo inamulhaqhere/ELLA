@@ -10,6 +10,7 @@ when asked, so running it from the panel costs a fraction of a cent.
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from typing import Any
@@ -190,3 +191,24 @@ async def run(deep_voice: bool = False, timeout: float = 30.0) -> dict[str, Any]
         "fix": fix,
         "next": "Open http://127.0.0.1:3000/selftest for the microphone step.",
     }
+
+
+def checks() -> list[dict[str, Any]]:
+    """The bare list, for a caller that just wants to show what is broken.
+
+    Zero arguments on purpose: a panel, a script or a test can ask for the
+    state of the chain without knowing about asyncio or the deep-voice flag.
+    """
+    return _sync(run())["checks"]
+
+
+def _sync(coro):
+    """Run a coroutine from sync code, including when a loop is already running."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(coro)
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        return pool.submit(asyncio.run, coro).result()

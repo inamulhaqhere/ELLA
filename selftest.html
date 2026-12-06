@@ -165,10 +165,10 @@
       data = await res.json();
     } catch (e) {
       r.dot.className = 'dot bad';
-      r.detail.textContent = e.message;
+      r.detail.textContent = 'could not reach /api/selftest — ' + e.message;
       hint(r, 'ELLA is not running as a server on this port. Start her with start.bat, then open ' +
               'http://127.0.0.1:3000/selftest in Chrome — not the file, and not another port.');
-      say('[FAIL] server — ' + e.message);
+      say('[FAIL] server — could not reach /api/selftest — ' + e.message);
       busy = false;
       return null;
     }

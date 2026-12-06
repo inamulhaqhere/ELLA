@@ -140,3 +140,20 @@ def test_api_selftest_returns_a_verdict_shape(monkeypatch):
     client = TestClient(app_module.app, client=("127.0.0.1", 50000))
     body = client.get("/api/selftest?voice=1").json()
     assert body["ok"] is True
+
+
+def test_checks_is_a_zero_argument_list_for_the_panel(monkeypatch, brain_up, voice_up):
+    """A panel, a script or a test asks once and gets the list, no arguments."""
+    got = selftest.checks()
+    assert isinstance(got, list)
+    ids = [c["id"] for c in got]
+    assert "brain" in ids and "voice_key" in ids
+    for c in got:
+        assert set(("id", "ok", "detail", "hint")) <= set(c)
+        if not c["ok"]:
+            assert c["hint"], c["id"] + " is red but says nothing to do"
+
+
+def test_checks_works_with_no_keys_and_no_loop():
+    got = selftest.checks()
+    assert isinstance(got, list) and got
