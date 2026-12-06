@@ -97,3 +97,22 @@ def test_bundle_targets_are_host_valid():
     # this platform supports (nsis on Windows, dmg on macOS, deb on Linux).
     conf = json.loads(CONF.read_text())
     assert conf["bundle"]["targets"] == "all"
+
+
+HUD_VITE = ROOT / "web" / "vite.config.ts"
+
+
+def test_hud_vite_root_is_the_resolved_real_path():
+    # On Windows a folder reached through a subst drive, a junction or an
+    # OneDrive redirect has two names. Vite reads index.html under the real one
+    # and compares it to the name it was started with, then tries to emit
+    # "../../../index.html" and the build dies with
+    #   [vite:build-html] The "fileName" or "name" properties ... received "../../../index.html"
+    # Pinning root to realpathSync.native(.) collapses the two names.
+    src = HUD_VITE.read_text()
+    assert "realpathSync.native" in src, "root must be resolved through realpathSync.native"
+    root_line = re.search(r"root\s*=\s*realpathSync\.native\((.+?)\)", src)
+    assert root_line, "root is not assigned from realpathSync.native"
+    assert re.search(r"^\s*root,\s*$", src, re.M), "the resolved root is never passed to defineConfig"
+    assert re.findall(r'outDir:\s*"dist"', src), "outDir must stay relative ('dist') so it lands inside root"
+    assert re.search(r'base:\s*"\./"', src), "base './' keeps /hud assets loadable under any mount point"
