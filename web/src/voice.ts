@@ -233,10 +233,13 @@ const THOUGHT_END = /[.!۔।！。]$/;
 const SOFT_END = /[,;،؛]$/;
 
 function contour(index: number, total: number, clause: string, character: Character) {
-  const question = QUESTION_END.test(clause);
+  /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
+     question was read as a statement (same rule as spoken_tail in server/tts.py). */
+  const said = clause.trim().replace(/[)\]"'”’»]+$/, "");
+  const question = QUESTION_END.test(said);
   const last = index === total - 1;
-  const trailing = /…$/.test(clause);
-  const short = clause.length < 26;
+  const trailing = /…$/.test(said);
+  const short = said.length < 26;
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const gain = question ? 1.06 : last ? 0.86 : index === 0 ? 1 : 0.94;
   const rate = question ? 1.03 : last ? 0.9 : 1;
@@ -252,8 +255,8 @@ function contour(index: number, total: number, clause: string, character: Charac
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a
      trailing thought, short after a comma. Clips butted together read as machine. */
-  const pause = QUESTION_END.test(clause) ? 300 : THOUGHT_END.test(clause) ? 290
-    : /…$|\.\.\.$/.test(clause) ? 360 : SOFT_END.test(clause) ? 180 : 130;
+  const pause = QUESTION_END.test(said) ? 300 : THOUGHT_END.test(said) ? 290
+    : /…$|\.\.\.$/.test(said) ? 360 : SOFT_END.test(said) ? 180 : 130;
   return { gain, rate, question, last, delivery, pause };
 }
 

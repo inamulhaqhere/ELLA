@@ -1113,6 +1113,22 @@ def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
     assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
 
 
+def test_a_quoted_question_still_lifts():
+    """`"Aa jao?"` ends on the quote, not the mark, so it was read as a statement."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    plain = tts.clause_delivery("Kya tum aa rahe ho?", 0, 2, base)
+    quoted = tts.clause_delivery('"Kya tum aa rahe ho?"', 0, 2, base)
+    stated = tts.clause_delivery("Main aa rahi hoon.", 0, 2, base)
+    assert abs(quoted.pitch - plain.pitch) < 0.02  # drift aside, same lift
+    assert quoted.pitch > stated.pitch
+    assert tts.spoken_tail('"Aa jao?"').endswith("?")
+    assert tts.spoken_tail("(Aa jao?)").endswith("?")
+
+    hud = (Path(__file__).resolve().parents[1] / "web" / "src" / "voice.ts").read_text()
+    assert 'const said = clause.trim().replace(/[)\\]"\'”’»]+$/, "");' in hud
+    assert "QUESTION_END.test(said)" in hud
+
+
 def test_the_memory_cache_evicts_the_least_used_line():
     """First-inserted eviction pushed the line she says every night out of the
     memory cache the moment 60 cold lines went by; a touched line is kept."""

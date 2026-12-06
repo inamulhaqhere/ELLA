@@ -1043,6 +1043,19 @@ def clause_breath(text: str) -> str:
     return spoken
 
 
+TAIL_MARKS = "\"'”’»)]}」』）】"
+
+
+def spoken_tail(text: str) -> str:
+    """The clause without the quotes or brackets that close it.
+
+    `"Aa jao?"` ends on the quote, not the question mark, so every mark check
+    read it as a statement: a quoted question was spoken flat. The same strip
+    is in js/voice.js and web/src/voice.ts.
+    """
+    return (text or "").strip().rstrip(TAIL_MARKS).rstrip()
+
+
 def clause_delivery(piece: str, index: int, total: int,
                     base: Delivery | None = None) -> Delivery:
     """How one clause of a reply is said, from its place in the reply.
@@ -1054,10 +1067,11 @@ def clause_delivery(piece: str, index: int, total: int,
     """
     d = base or Delivery()
     text = (piece or "").strip()
-    question = text.endswith(("?", "؟", "？"))
+    tail = spoken_tail(text)
+    question = tail.endswith(("?", "؟", "？"))
     last = index == max(0, total - 1)
-    trailing = text.endswith("…") or text.endswith("...")
-    short = len(text) < 26
+    trailing = tail.endswith("…") or tail.endswith("...")
+    short = len(tail) < 26
     arc = clause_arc(index, total)
     shape = (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
