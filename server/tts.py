@@ -79,6 +79,50 @@ SUPPORTED_TAGS = frozenset({
 _TAG = re.compile(r"\[([^\[\]]{1,40})\]")
 
 
+_FENCE = re.compile(r"```[\s\S]*?```")
+_CODE = re.compile(r"`([^`]+)`")
+_MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_BOLD = re.compile(r"\*\*([^*]+)\*\*")
+_STAR_EM = re.compile(r"(^|\s)[*_]{1,2}([^*_]+)[*_]{1,2}(?=\s|$)")
+_HEADING = re.compile(r"^#{1,6}\s+", re.M)
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+", re.M)
+_URL = re.compile(r"https?://\S+")
+_EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
+_FILE = re.compile(
+    r"\b([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b",
+    re.I)
+_SNAKE = re.compile(r"([A-Za-z0-9])_+([A-Za-z0-9])")
+
+
+def speakable(text: str) -> str:
+    """What a voice should say out loud, not what a screen should show.
+
+    A panel turn is spoken through js/voice.js, which strips markdown before it
+    asks for audio; the HUD and any other caller hand this server the raw text.
+    Without the same cleaning a model reads "**Done**", `backticks` and emoji
+    out loud. Mirrors spokenText() so both paths sound alike, and is idempotent.
+    """
+    s = str(text or "")
+    s = _FENCE.sub(" ", s)
+    s = _CODE.sub(r"\1", s)
+    s = _MD_LINK.sub(r"\1", s)
+    s = _BOLD.sub(r"\1", s)
+    s = _STAR_EM.sub(r"\1\2", s)
+    s = _HEADING.sub("", s)
+    s = _BULLET.sub("", s)
+    s = _URL.sub("a link", s)
+    s = _EMOJI.sub(" ", s)
+    s = _FILE.sub(r"\1 dot \2", s)
+    s = _SNAKE.sub(r"\1 \2", s)
+    s = _SNAKE.sub(r"\1 \2", s)
+    s = re.sub(r"\s*&\s*", " and ", s)
+    s = s.replace("→", " to ").replace("->", " to ")
+    s = s.replace("≥", " at least ").replace("≤", " at most ").replace("≈", " about ")
+    s = re.sub(r"(\d)\s*%", r"\1 percent", s)
+    s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
 def strip_tags(text: str) -> str:
     """Drop bracketed tags and the space they leave behind."""
     out = _TAG.sub(" ", text or "")
@@ -732,7 +776,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
                      delivery: Delivery | None = None,
                      context: Context | None = None) -> tuple[bytes, str]:
     """First provider that answers wins. Raises LookupError when none is configured."""
-    text = (text or "").strip()[:1200]
+    text = speakable((text or "").strip())[:1200]
     if not text or not strip_tags(text):
         raise ValueError("nothing to say")
     p = preset(style, delivery, text)
@@ -873,7 +917,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
     The first clause is spoken while the second is still synthesising, which is
     the difference between a voice that answers and a voice that waits.
     """
-    parts = clauses(text)[:12]
+    parts = clauses(speakable(text))[:12]
     for index, piece in enumerate(parts):
         # Each clause is conditioned on its neighbours so the answer keeps one
         # breath from the first word to the last.
