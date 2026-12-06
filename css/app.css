@@ -234,6 +234,13 @@ canvas{display:block;width:100%;height:100%}
   width:100%;
 }
 @media (min-width:900px){ .avatar-body{aspect-ratio:16/11;max-height:min(54vh,460px)} }
+/* Short desktop screens: keep the mini cards clear of the fixed status strip. */
+@media (min-width:900px) and (max-height:980px){
+  .deck{gap:10px}
+  .col{gap:10px}
+  .panel{padding:10px 12px 10px}
+  .avatar-body{max-height:min(44vh,376px)}
+}
 #ellaCore{position:absolute;inset:0;width:100%;height:100%;background:transparent;display:block}
 .avatar-hud{position:absolute;inset:0;pointer-events:none}
 .corner{position:absolute;width:16px;height:16px;border:1px solid rgba(111,240,255,.4)}
@@ -1188,3 +1195,32 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
 .status{flex-wrap:wrap;row-gap:6px;justify-content:flex-end;max-width:62%}
 .status .chip{flex:0 0 auto}
 @media (max-width:960px){.status{max-width:100%;justify-content:flex-start}}
+
+/* KEYS tab: one row per credential, readable on a phone without zooming */
+.key-actions{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+.keys-list{margin-top:6px}
+.key-group{margin:14px 0 4px;padding-top:8px;border-top:1px solid var(--line)}
+.key-row{margin:9px 0 12px}
+.key-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.key-head b{font-size:12px;font-weight:600;color:var(--ink)}
+.key-state{font-family:var(--mono);font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim-2);font-style:normal}
+.key-state.is-on{color:#7fe3a8}
+.key-env{display:block;margin:2px 0 6px;font-family:var(--mono);font-size:10px;color:var(--dim-2);word-break:break-all}
+.key-line{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.key-line input{
+  flex:1 1 180px;min-width:0;background:rgba(8,12,20,.72);border:1px solid var(--line-2);
+  border-radius:8px;padding:8px 10px;font:inherit;font-size:12px;color:var(--ink)
+}
+.key-line input:focus{border-color:var(--cyan);outline:0}
+.key-note{margin:5px 0 0;font-size:11px;line-height:1.45;color:var(--dim-2);min-height:1em}
+.key-note.is-ok{color:#7fe3a8}
+.key-note.is-bad{color:#ff8f8f}
+.key-foot{margin:16px 0 6px;font-size:10.5px;line-height:1.5;color:var(--dim-2)}
+.linkish{background:none;border:0;padding:0;font:inherit;color:var(--cyan);text-decoration:underline;cursor:pointer}
+
+/* phone width: 16px stops iOS Safari from zooming the page on focus, which is
+   what made typing feel broken on the phone */
+@media (max-width:560px){
+  .chat-form input,.key-line input,.drawer-body input,.drawer-body select,
+  .field input,.test-line input,.mem-add input{font-size:16px}
+}

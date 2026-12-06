@@ -90,6 +90,12 @@
 .adv-out.bad{color:#f0a48a}
 .adv-empty{color:var(--muted,#a89f93);font-size:13px}
 @media (max-width:760px){.adv-fab{bottom:78px;left:14px;padding:9px 12px}}
+.adv-fab.is-docked{position:static;flex:none;padding:6px 11px;border-radius:999px;
+  font-family:var(--mono,ui-monospace,monospace);font-size:9.5px;letter-spacing:.13em;
+  background:rgba(9,15,24,.72);color:var(--dim,#8b9bb4);border-color:var(--line,rgba(255,255,255,.14));
+  box-shadow:none}
+.adv-fab.is-docked:hover{background:rgba(20,30,45,.9)}
+@media (max-width:760px){.adv-fab.is-docked{padding:5px 9px;font-size:9px;bottom:auto;left:auto}}
 `;
     document.head.appendChild(css);
   }
@@ -104,7 +110,16 @@
     btn.innerHTML = '<i></i><span>Tools</span>';
     btn.setAttribute('aria-label', 'Advanced tools');
     btn.onclick = () => (state.open ? closePanel() : openPanel());
-    document.body.appendChild(btn);
+    dock(btn);
+  }
+
+  /* A floating button ends up sitting on a card on small screens, so it lives in
+   * the command strip with the other pills; it only floats if that strip is gone. */
+  function dock(btn) {
+    const bar = document.querySelector('.cmdbar');
+    if (!bar) { document.body.appendChild(btn); return; }
+    btn.classList.add('is-docked');
+    bar.appendChild(btn);
   }
 
   function closePanel() {

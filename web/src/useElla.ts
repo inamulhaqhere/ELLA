@@ -55,6 +55,7 @@ export function useElla() {
   const retry = useRef(0);
   const closedByUs = useRef(false);
   const pending = useRef<string[]>([]);
+  const lastQueuedNote = useRef(0);
   const listeners = useRef<((s: State) => void)[]>([]);
   const stateRef = useRef<State>(initial);
 
@@ -157,9 +158,18 @@ export function useElla() {
   const send = useCallback((f: { type: string; payload?: Record<string, unknown>; id?: string }) => {
     const msg = JSON.stringify({ v: 1, id: f.id ?? uid(8), type: f.type, payload: f.payload ?? {} });
     const sock = ws.current;
-    if (sock?.readyState === WebSocket.OPEN) sock.send(msg);
-    else pending.current.push(msg);
-  }, []);
+    if (sock?.readyState === WebSocket.OPEN) {
+      sock.send(msg);
+      return;
+    }
+    pending.current.push(msg);
+    /* A message typed while the socket is down used to vanish without a word —
+       which reads exactly like "she ignored me". Say it, once. */
+    if (f.type === "user_message" && Date.now() - lastQueuedNote.current > 6000) {
+      lastQueuedNote.current = Date.now();
+      note("not connected to the server — your message is queued and goes the moment it reconnects", "warn");
+    }
+  }, [note]);
 
   const connect = useCallback(() => {
     if (closedByUs.current) return;

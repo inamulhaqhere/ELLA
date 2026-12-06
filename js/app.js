@@ -837,27 +837,29 @@
     overlay.classList.remove('is-done');
     list.innerHTML = '';
     let i = 0;
+    let timer = 0;
+    let finished = false;
+    const finish = (greet) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      overlay.classList.add('is-done');
+      document.body.classList.remove('is-booting');
+      if (greet && !fast) speak('Online. I can see the desk, hear you, and I am listening for my name.', { voiceOpts: { autoEmotion: false } });
+    };
     const step = () => {
       if (i >= BOOT_LINES.length) {
-        setTimeout(() => {
-          overlay.classList.add('is-done');
-          document.body.classList.remove('is-booting');
-          if (!fast) speak('Online. I can see the desk, hear you, and I am listening for my name.', { voiceOpts: { autoEmotion: false } });
-        }, fast ? 120 : 520);
+        timer = setTimeout(() => finish(true), fast ? 120 : 520);
         return;
       }
       const [tag, text] = BOOT_LINES[i++];
       const li = document.createElement('li');
       li.innerHTML = `<span>${esc(tag)}</span><span>${esc(text)}</span><b>ok</b>`;
       list.appendChild(li);
-      setTimeout(step, fast ? 110 : 240);
+      timer = setTimeout(step, fast ? 110 : 240);
     };
     step();
-    overlay.onclick = () => {
-      if (i < BOOT_LINES.length) return;
-      overlay.classList.add('is-done');
-      document.body.classList.remove('is-booting');
-    };
+    overlay.onclick = () => finish(false);
   }
 
   /* ── LED ─────────────────────────────────────────────── */

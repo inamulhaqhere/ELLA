@@ -156,8 +156,8 @@ export default function App() {
         ))}
         {state.llm === false && layout === "idle" && (
           <div className="notice info">
-            no brain key set — add ANTHROPIC_API_KEY, OPENAI_API_KEY or GEMINI_API_KEY
-            (or point ELLA_CUSTOM_LLM_URL at your own) · research and tools run live
+            no brain key yet — open SYSTEMS › KEYS and paste one (Claude, OpenAI or Gemini);
+            it is saved on this machine and live at once · research and tools run without it
           </div>
         )}
       </div>

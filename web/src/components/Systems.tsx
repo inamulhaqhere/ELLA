@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 
 type Provider = {
   id: string; label: string; kind: string; configured: boolean;
@@ -13,6 +14,70 @@ type Connector = {
 };
 
 type ToolOut = { name: string; description: string; side_effect: boolean };
+
+type KeySlot = {
+  name: string; label: string; group: "brain" | "voice" | "connectors";
+  secret: boolean; set: boolean; source: string; hint: string;
+};
+
+export function KeyEditor({ slot, onSaved }: { slot: KeySlot; onSaved: () => void }) {
+  const [value, setValue] = useState("");
+  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const call = async (path: string, body: Record<string, unknown>) => {
+    setBusy(true);
+    setMsg("");
+    try {
+      const r = await fetch(path, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || `failed (${r.status})`);
+      return j;
+    } finally { setBusy(false); }
+  };
+
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      await call("/api/keys", { name: slot.name, value });
+      setMsg(value.trim() ? "saved — she can use it now" : "forgotten");
+      setValue("");
+      onSaved();
+    } catch (err) { setMsg(String((err as Error).message || err)); }
+  };
+
+  const test = async () => {
+    try {
+      const j = await call("/api/keys/test", { name: slot.name });
+      setMsg(String(j.detail ?? (j.ok ? "works" : "failed")));
+    } catch (err) { setMsg(String((err as Error).message || err)); }
+  };
+
+  return (
+    <form className="key-edit" onSubmit={save}>
+      <div className="key-edit-head">
+        <span className={`link-dot ${slot.set ? "ok" : "bad"}`} />
+        <span className="mono dim">{slot.name}</span>
+        <span className="key-edit-state">{slot.set ? `set${slot.source === "env" ? " · env" : ""} ${slot.hint}` : "not set"}</span>
+      </div>
+      <div className="key-edit-line">
+        <input className="key-input" type={slot.secret ? "password" : "text"} value={value}
+          aria-label={`${slot.label} value`} autoComplete="off" spellCheck={false}
+          placeholder={slot.set ? "replace with a new value" : "paste here"}
+          onChange={(e) => setValue(e.target.value)} />
+        <button className="top-btn" type="submit" disabled={busy}>{busy ? "…" : "SAVE"}</button>
+        <button className="top-btn" type="button" disabled={busy || !slot.set} onClick={() => void test()}>TEST</button>
+        <button className="top-btn" type="button" disabled={busy || !slot.set}
+          onClick={() => { setValue(""); void call("/api/keys", { name: slot.name, value: "" })
+            .then(() => { setMsg("forgotten"); onSaved(); })
+            .catch((err) => setMsg(String((err as Error).message || err))); }}>FORGET</button>
+      </div>
+      {msg && <p className="key-msg" role="status">{msg}</p>}
+    </form>
+  );
+}
 
 type Helper = {
   id: string; label: string; emoji: string; role: string; mode: string;
@@ -34,10 +99,12 @@ type RunResult = {
 const usd = (v: number) => `$${v.toFixed(4)}`;
 
 export function Systems({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [tab, setTab] = useState<"brain" | "connect" | "helpers">("brain");
+  const [tab, setTab] = useState<"brain" | "key" | "connect" | "helpers">("brain");
   const [providers, setProviders] = useState<Provider[]>([]);
   const [chain, setChain] = useState<string[]>([]);
   const [spend, setSpend] = useState(0);
+  const [keySlots, setKeySlots] = useState<KeySlot[]>([]);
+  const [keyReady, setKeyReady] = useState<Record<string, boolean>>({});
   const [connectors, setConnectors] = useState<Connector[]>([]);
   const [helpers, setHelpers] = useState<Helper[]>([]);
   const [busy, setBusy] = useState("");
@@ -50,16 +117,19 @@ export function Systems({ open, onClose }: { open: boolean; onClose: () => void 
 
   const load = useCallback(async () => {
     try {
-      const [p, c, a] = await Promise.all([
+      const [p, c, a, k] = await Promise.all([
         fetch("/api/providers").then((r) => r.json()),
         fetch("/api/connectors").then((r) => r.json()),
         fetch("/api/agents").then((r) => r.json()),
+        fetch("/api/keys").then((r) => r.json()).catch(() => ({ slots: [], ready: {} })),
       ]);
       setProviders(p.providers ?? []);
       setChain(p.chain ?? []);
       setSpend(p.usd_all ?? 0);
       setConnectors(c.connectors ?? []);
       setHelpers(a.agents ?? []);
+      setKeySlots(k.slots ?? []);
+      setKeyReady(k.ready ?? {});
     } catch {
       setResult((r) => ({ ...r, _: "backend unreachable — start the FastAPI server (npm start)" }));
     }
@@ -135,6 +205,7 @@ export function Systems({ open, onClose }: { open: boolean; onClose: () => void 
   };
 
   const activeHelper = useMemo(() => helpers.find((h) => h.id === agent), [helpers, agent]);
+  const slotFor = (name: string) => keySlots.find((s) => s.name === name);
 
   if (!open) return null;
 
@@ -155,13 +226,38 @@ export function Systems({ open, onClose }: { open: boolean; onClose: () => void 
         </div>
 
         <div className="sys-tabs">
-          {(["brain", "connect", "helpers"] as const).map((t) => (
+          {(["brain", "key", "connect", "helpers"] as const).map((t) => (
             <button key={t} className={`sys-tab ${tab === t ? "on" : ""}`} data-testid={`tab-${t}`}
               onClick={() => setTab(t)}>
-              {t === "brain" ? "BRAIN" : t === "connect" ? "CONNECTORS" : "HELPERS"}
+              {t === "brain" ? "BRAIN" : t === "key" ? "KEYS" : t === "connect" ? "CONNECTORS" : "HELPERS"}
             </button>
           ))}
         </div>
+
+        {tab === "key" && (
+          <div className="sys-keys" data-testid="key-editor">
+            <p className="sys-note">
+              Keys typed here are saved on this machine (var/keys.json) and are live at
+              once — no restart. One brain key is enough; voice and connectors take
+              whichever account you actually have.
+            </p>
+            {(["brain", "voice", "connectors"] as const).map((group) => {
+              const slots = keySlots.filter((s) => s.group === group);
+              if (!slots.length) return null;
+              return (
+                <section key={group} className="sys-key-group">
+                  <header className="sys-key-head">
+                    <strong>{group.toUpperCase()}</strong>
+                    <span className={`link-dot ${keyReady[group] ? "ok" : "bad"}`} />
+                    <span className="mono dim">{keyReady[group] ? "ready" : "needs a key"}</span>
+                  </header>
+                  {slots.map((s) => <KeyEditor key={s.name} slot={s} onSaved={() => void load()} />)}
+                </section>
+              );
+            })}
+            {!keySlots.length && <p className="sys-note">The server did not return a key list — is it running?</p>}
+          </div>
+        )}
 
         {tab === "brain" && (
           <div className="sys-grid">
@@ -175,6 +271,7 @@ export function Systems({ open, onClose }: { open: boolean; onClose: () => void 
                 <p className="sys-line mono">{p.model}</p>
                 <p className="sys-note">{p.note || `${p.price_in}/${p.price_out} per 1M tokens`}</p>
                 <p className="sys-line mono dim">key: {p.key_env}</p>
+                {slotFor(p.key_env) && <KeyEditor slot={slotFor(p.key_env)!} onSaved={() => void load()} />}
                 <div className="sys-actions">
                   <button className="top-btn" disabled={!p.configured || busy === p.id}
                     onClick={() => void testProvider(p.id)} data-testid={`test-${p.id}`}>
@@ -197,6 +294,7 @@ export function Systems({ open, onClose }: { open: boolean; onClose: () => void 
                   <span className="mono dim">{c.actions.join(" · ")}</span>
                 </header>
                 <p className="sys-line mono dim">credential: {c.env}</p>
+                {slotFor(c.env) && <KeyEditor slot={slotFor(c.env)!} onSaved={() => void load()} />}
                 {c.last && (
                   <p className={`sys-line mono ${c.last.ok ? "ok-text" : "bad-text"}`}>
                     last: {c.last.detail}

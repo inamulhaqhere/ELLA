@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import advanced, agents, budget, chat, connectors, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
+from . import advanced, agents, budget, chat, connectors, keys, llm, ops, pc, pcintent, persona, providers, security, state, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -47,6 +47,9 @@ TELEMETRY: dict[str, dict[str, Any]] = {}
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global research
+    from . import keys
+
+    keys.load()
     Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
     await store.open()
 
@@ -110,7 +113,7 @@ def _with_cors(response: Response, origin: str | None) -> Response:
 @app.middleware("http")
 async def security_layer(request, call_next):
     origin = request.headers.get("origin")
-    allowed_origin = security.cors_origin(origin)
+    allowed_origin = security.cors_origin(origin, request.headers.get("host"))
     if origin and not allowed_origin:
         return JSONResponse({"ok": False, "error": "origin not allowed"}, status_code=403,
                             headers={"Vary": "Origin"})
@@ -959,6 +962,52 @@ async def provider_test(req: ProviderTest):
 @app.get("/api/providers/ledger")
 async def provider_ledger():
     return providers.ledger()
+
+
+class KeyWrite(BaseModel):
+    name: str
+    value: str = ""
+
+
+@app.get("/api/keys")
+async def key_catalog():
+    return keys.catalog()
+
+
+@app.post("/api/keys")
+async def key_save(req: KeyWrite):
+    try:
+        return {"ok": True, "slot": keys.set_value(req.name, req.value), **keys.catalog()}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/keys/test")
+async def key_test(req: KeyWrite):
+    """Try the slot's own service so the panel can say "works" only when it
+    does, instead of "saved" (a typo also saves)."""
+    name = (req.name or "").strip()
+    if name not in keys.names():
+        raise HTTPException(400, f"{name or '(blank)'} is not a key ELLA uses")
+    if not keys.value(name):
+        raise HTTPException(400, f"{name} is empty")
+    if name in {p.key_env for p in providers.REGISTRY}:
+        p = next(p for p in providers.REGISTRY if p.key_env == name)
+        answer = await providers.chat(
+            [{"role": "user", "content": "Reply with the single word: ready"}],
+            only=p.id, max_tokens=16, timeout=25.0,
+        )
+        return {"ok": bool(answer and answer.text), "detail": (answer.text if answer else "no answer"), "id": p.id}
+    if name.startswith(("ELLA_ELEVEN", "ELLA_MINIMAX")):
+        reach = {p["name"]: p["configured"] for p in tts.status()["providers"]}
+        which = "eleven" if name.startswith("ELLA_ELEVEN") else "minimax"
+        return {"ok": bool(reach.get(which)),
+                "detail": f"{which} key present — speak a line in the VOICE panel to hear it"}
+    for c in connectors.CONNECTORS:
+        if c.env == name:
+            out = await connectors.test(c.id)
+            return {"ok": bool(out.get("ok")), "detail": str(out.get("detail") or ""), "id": c.id}
+    return {"ok": True, "detail": "saved; this slot has no test"}
 
 
 @app.get("/api/connectors")

@@ -1662,6 +1662,16 @@ registerProcessor('ella-tick', Tick);`;
     listenOff,
     toggleListen,
     stop,
+    /* What the panel's own chain is set to, read-only — the KEYS tab uses it to
+       copy the pasted provider key into the server's voice slot. */
+    settings: () => ({
+      provider: settings.provider,
+      keys: { ...(settings.keys || {}) },
+      group: settings.group,
+      localTts: settings.localTts,
+      proxy: settings.proxy,
+      voice: voiceId(),
+    }),
     isSpeaking: () => speaking,
     isListening: () => rec.on,
     recSupported: rec.supported,

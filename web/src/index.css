@@ -203,6 +203,19 @@ body { color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: anti
 }
 .caption-input { flex: 1; background: transparent; border: 0; outline: none; color: #fff; font-size: 11.5px; padding: 2px 0; }
 .caption-input::placeholder { color: rgba(255, 255, 255, 0.3); }
+.caption-close {
+  background: none; border: 0; color: rgba(255, 255, 255, 0.45); font-size: 15px;
+  line-height: 1; padding: 2px 4px; cursor: pointer;
+}
+.caption-close:hover { color: #fff; }
+/* her last answer in full: it used to be cut to 44 characters, which made a
+   real reply look like silence */
+.caption-answer {
+  margin: 6px 0 0; padding: 7px 9px; max-height: 22vh; overflow-y: auto;
+  background: rgba(6, 10, 18, 0.72); border: 1px solid rgba(142, 246, 255, 0.16);
+  border-radius: 6px; color: rgba(255, 255, 255, 0.88); font-size: 11.5px;
+  line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+}
 
 /* ── drawer ──────────────────────────────── */
 /* Starts under the top bar so the HUD controls stay visible and clickable. */
@@ -321,4 +334,27 @@ body { color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: anti
   .sys-helpers { grid-template-columns: 1fr; }
   .sys-grid { grid-template-columns: 1fr; }
   .sys-tab { font-size: 9px; letter-spacing: 0.16em; }
+}
+
+/* KEYS editor (Systems → KEYS, and inline on every provider/connector card) */
+.sys-keys { display: flex; flex-direction: column; gap: 14px; padding: 12px 2px; overflow-y: auto; }
+.sys-key-group { display: flex; flex-direction: column; gap: 8px; }
+.sys-key-head { display: flex; align-items: center; gap: 8px; }
+.sys-key-head strong { font-size: 11px; letter-spacing: 0.18em; color: rgba(255, 255, 255, 0.8); }
+.key-edit { display: flex; flex-direction: column; gap: 5px; margin: 6px 0 2px; }
+.key-edit-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.key-edit-state { font-size: 9.5px; color: rgba(255, 255, 255, 0.45); }
+.key-edit-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.key-input {
+  flex: 1 1 150px; min-width: 0; background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 4px; padding: 7px 9px;
+  color: #fff; font-size: 12px; outline: none;
+}
+.key-input:focus { border-color: var(--cyan); }
+.key-msg { font-size: 10px; color: rgba(142, 246, 255, 0.85); margin: 0; }
+
+/* phone: 16px keeps iOS from zooming the page when the field is focused, which
+   made the caption bar jump and swallow typing */
+@media (max-width: 560px) {
+  .caption-input, .key-input, .drawer-search, .key-input::placeholder { font-size: 16px; }
 }

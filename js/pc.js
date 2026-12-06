@@ -286,6 +286,12 @@
 .pc-btn.primary{background:var(--accent,#d9a05b);border-color:var(--accent,#d9a05b);color:#1a1510}
 .pc-btn.ghost{color:var(--muted,#a89f93)}
 @media(max-width:700px){.pc-fab{bottom:84px;right:12px;padding:9px 12px;font-size:11px}}
+.pc-fab.is-docked{position:static;flex:none;padding:6px 11px;border-radius:999px;
+  font-family:var(--mono,ui-monospace,monospace);font-size:9.5px;letter-spacing:.13em;
+  background:rgba(9,15,24,.72);color:var(--dim,#8b9bb4);border-color:var(--line,rgba(255,255,255,.14));
+  box-shadow:none}
+.pc-fab.is-docked:hover{background:rgba(20,30,45,.9)}
+@media(max-width:700px){.pc-fab.is-docked{padding:5px 9px;font-size:9px;bottom:auto;right:auto}}
 `;
     document.head.appendChild(css);
   }
@@ -406,7 +412,10 @@
     btn.className = 'pc-fab';
     btn.innerHTML = '<i></i><span>Computer</span>';
     btn.onclick = () => (state.open ? closePanel() : openPanel());
-    document.body.appendChild(btn);
+    /* Floating over the desk covered card text, so it sits in the command strip. */
+    const bar = document.querySelector('.cmdbar');
+    if (bar) { btn.classList.add('is-docked'); bar.appendChild(btn); }
+    else document.body.appendChild(btn);
     probe().then((ok) => { btn.dataset.state = ok ? 'on' : 'off'; btn.title = ok ? 'she can drive this PC' : 'start the ELLA app on this PC'; });
   }
 

@@ -942,3 +942,168 @@ def test_panel_google_path_steers_the_same_way():
     assert "geminiDirection(shaped, cfg)" in src
     assert "text: said ? `${said} ${shaped.text}` : shaped.text" in src
     assert "function geminiDirection(" in src
+
+
+# ── keys typed in the browser ─────────────────────────────────────────────
+def test_a_key_typed_in_the_browser_reaches_every_reader(tmp_path, monkeypatch):
+    """The whole complaint: the panel could list providers, voice chains and
+    connectors but there was no field to put a key in — every reader only looked
+    at os.environ, so a browser edit was impossible without `setx` and a restart.
+    A saved key must land in the environment at once, so providers, tts and
+    connectors see it on the next request."""
+    from server import keys, providers
+
+    monkeypatch.setattr(keys, "PATH", tmp_path / "keys.json")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+
+    slot = keys.set_value("GROQ_API_KEY", "gsk_" + "x" * 20)
+    assert slot["set"] is True and slot["source"] == "browser"
+    assert slot["hint"] == "…" + "x" * 4
+    assert keys.value("GROQ_API_KEY").startswith("gsk_")
+    assert next(p for p in providers.REGISTRY if p.id == "groq").configured() is True
+
+    keys.set_value("GROQ_API_KEY", "")
+    assert keys.value("GROQ_API_KEY") == ""
+    assert next(p for p in providers.REGISTRY if p.id == "groq").configured() is False
+    assert (tmp_path / "keys.json").read_text().strip() == "{}"
+
+
+def test_the_key_file_is_owner_only_and_a_restart_is_not_needed(tmp_path, monkeypatch):
+    import os
+
+    from server import keys
+
+    monkeypatch.setattr(keys, "PATH", tmp_path / "keys.json")
+    keys.set_value("ELLA_ELEVEN_KEY", "el-" + "k" * 12)
+    assert (os.stat(tmp_path / "keys.json").st_mode & 0o777) == 0o600
+    # a fresh import with the same file puts it back into the environment
+    monkeypatch.delenv("ELLA_ELEVEN_KEY", raising=False)
+    assert keys.load() >= 1 and keys.value("ELLA_ELEVEN_KEY").startswith("el-")
+
+
+def test_a_browser_key_wins_over_the_environment(tmp_path, monkeypatch):
+    """Typing a key into the panel is the newer, explicit act: a stale `setx`
+    value must not shadow it, or the fix looks broken to the person who just
+    pasted a working key."""
+    from server import keys
+
+    monkeypatch.setattr(keys, "PATH", tmp_path / "keys.json")
+    monkeypatch.setenv("GEMINI_API_KEY", "old-env-key")
+    keys.set_value("GEMINI_API_KEY", "new-browser-key")
+    assert keys.value("GEMINI_API_KEY") == "new-browser-key"
+
+
+def test_the_key_endpoint_saves_lists_and_refuses_arbitrary_names(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from server import keys, security
+    from server.app import app
+
+    monkeypatch.setattr(keys, "PATH", tmp_path / "keys.json")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(security, "MODE", "off")
+
+    with TestClient(app) as client:
+        catalog = client.get("/api/keys").json()
+        names = {s["name"] for s in catalog["slots"]}
+        assert {"ANTHROPIC_API_KEY", "ELLA_ELEVEN_KEY", "OPENAI_API_KEY"} <= names
+        assert any(s["group"] == "connectors" for s in catalog["slots"])
+
+        saved = client.post("/api/keys", json={"name": "ANTHROPIC_API_KEY", "value": "sk-ant-" + "a" * 30})
+        assert saved.status_code == 200 and saved.json()["slot"]["set"] is True
+        assert saved.json()["ready"]["brain"] is True
+
+        # a page must not be able to write just any environment variable
+        assert client.post("/api/keys", json={"name": "PATH", "value": "/evil"}).status_code == 400
+        assert client.post("/api/keys", json={"name": "LD_PRELOAD", "value": "/x.so"}).status_code == 400
+
+        cleared = client.post("/api/keys", json={"name": "ANTHROPIC_API_KEY", "value": ""})
+        assert cleared.status_code == 200 and cleared.json()["slot"]["set"] is False
+
+
+def test_the_panel_and_the_hud_both_have_a_key_editor():
+    """A field the user cannot find is the bug: the panel's drawer needs a KEYS
+    tab wired to /api/keys, and the HUD's systems panel needs the same editor on
+    its provider and connector cards."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    html = (root / "index.html").read_text()
+    assert 'data-dtab="keys"' in html and 'id="keysList"' in html
+    assert 'js/keys.js' in html
+    panel = (root / "js" / "keys.js").read_text()
+    assert "/api/keys" in panel and "/api/keys/test" in panel
+
+    hud = (root / "web" / "src" / "components" / "Systems.tsx").read_text()
+    assert "/api/keys" in hud and "KeyEditor" in hud
+
+
+def test_typing_does_not_lose_the_draft_or_steal_the_focus():
+    """Two real typing faults in the HUD: the caption bar closed on blur, which
+    dropped focus to <body> so the next space opened the mic instead of typing,
+    and `/` opened the bar while the owner was typing in another field."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    tel = (root / "web" / "src" / "components" / "Telemetry.tsx").read_text()
+    assert "onBlur" not in tel, "the caption bar must not close when it loses focus"
+    assert "input.current?.focus()" in tel, "focus stays in the field after sending"
+    assert "isContentEditable" in tel, "`/` must not fire while typing in another field"
+
+    css = (root / "web" / "src" / "index.css").read_text()
+    assert "font-size: 16px" in css, "phones zoom into a field below 16px and eat keystrokes"
+
+
+def test_her_answer_is_shown_in_full_not_cut_to_44_characters():
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    tel = (root / "web" / "src" / "components" / "Telemetry.tsx").read_text()
+    assert "p.speech.slice(0, 44)" not in tel
+    assert 'data-testid="answer"' in tel and "p.speech" in tel
+
+    css = (root / "web" / "src" / "index.css").read_text()
+    assert ".caption-answer" in css
+
+
+def test_a_saved_key_does_not_stay_in_the_field():
+    """SAVE cleared the input but kept the draft, so the next redraw put the
+    secret back in the field — and it survived until a reload."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "keys.js").read_text()
+    save = panel[panel.index("save.addEventListener"):]
+    save = save[:save.index("await refresh(true)")]
+    assert "delete drafts[slot.name]" in save, "a saved value must leave the draft"
+    forget = panel[panel.index("forget.addEventListener"):]
+    forget = forget[:forget.index("await refresh(true)")]
+    assert "delete drafts[slot.name]" in forget, "a forgotten value must leave the draft"
+
+
+def test_tools_and_computer_do_not_float_over_the_cards():
+    """Both buttons were fixed over the desk and sat on top of card text —
+    worst on a phone, where they covered the TELEMETRY and SPEND headers."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    adv = (root / "js" / "advanced.js").read_text()
+    pc = (root / "js" / "pc.js").read_text()
+    for name, src in (("Tools", adv), ("Computer", pc)):
+        assert "querySelector('.cmdbar')" in src, name + " docks into the command strip"
+        assert "is-docked" in src, name + " carries the docked style"
+    css = adv[adv.index(".adv-fab.is-docked"):]
+    assert "position:static" in css.split("}")[0], "a docked button must not float"
+
+
+def test_the_intro_skips_on_the_first_click():
+    """The splash said "click to skip" but ignored a click until every line had
+    printed, so the desk stayed covered for two seconds."""
+    import pathlib
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    app = (root / "js" / "app.js").read_text()
+    click = app[app.index("overlay.onclick"):]
+    click = click[:click.index(";")]
+    assert "finish(" in click, "the click must finish the intro at once"
+    assert "i < BOOT_LINES.length" not in click, "no click is refused while the lines print"

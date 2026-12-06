@@ -364,6 +364,7 @@
     <nav class="drawer-tabs" role="tablist">
       <button class="dt is-active" data-dtab="voice" role="tab">VOICE</button>
       <button class="dt" data-dtab="brain" role="tab">BRAIN</button>
+      <button class="dt" data-dtab="keys" role="tab">KEYS</button>
       <button class="dt" data-dtab="memory" role="tab">MEMORY</button>
       <button class="dt" data-dtab="skills" role="tab">SKILLS</button>
       <button class="dt" data-dtab="missions" role="tab">MISSIONS</button>
@@ -436,6 +437,7 @@
         <label class="field" id="keyField"><span>API KEY <em id="keyState">not set</em></span>
           <input type="password" id="vKey" placeholder="sk_… / paste provider key" autocomplete="off">
         </label>
+        <p class="d-note">This key is for the browser's own chain. To give her <b>server</b> voice the same key, press <button class="linkish" type="button" data-act="keys-push">use for server voice</button> — it lands in the KEYS tab.</p>
         <label class="field" id="groupField"><span>MINIMAX GROUP ID</span>
           <input type="text" id="vGroup" placeholder="group_id" autocomplete="off">
         </label>
@@ -524,6 +526,15 @@
           <button class="btn btn-sm btn-ghost" data-act="rt-close">HANG UP</button>
         </div>
         <p class="d-note" id="rtStatus">not connected — the normal voice chain is in use</p>
+      </section>
+
+      <section class="dview" data-dview="keys">
+        <p class="d-lead">Her keys live on this machine, typed right here — no Command Prompt, no restart. Pick the group you need; one brain key is enough.</p>
+        <div class="key-actions">
+          <button class="btn btn-sm" data-act="keys-refresh" type="button">REFRESH</button>
+          <button class="btn btn-sm btn-ghost" data-act="keys-push" type="button">SEND VOICE KEY FROM VOICE TAB</button>
+        </div>
+        <div id="keysList" class="keys-list"></div>
       </section>
 
       <section class="dview" data-dview="brain">
@@ -753,6 +764,7 @@
 <script src="js/vendor/qrcode.js"></script>
 <script src="js/pair.js"></script>
 <script src="js/app.js"></script>
+<script src="js/keys.js"></script>
 <script src="js/desk.js"></script>
 <script src="js/upgrades.js"></script>
 <script src="js/evolve.js"></script>

@@ -167,3 +167,13 @@ def test_token_ttl_defaults_are_sane():
     assert security.PAIR_TTL >= 60
     assert security.MODE in ("auto", "on", "off")
     assert time.time() > 0
+
+
+def test_cors_lets_the_page_that_this_server_served_through(monkeypatch):
+    """A preview proxy hands the page a host name nobody put in ELLA_ORIGINS, so
+    saving a key from it was refused with "origin not allowed"."""
+    monkeypatch.setenv("ELLA_ORIGINS", "https://ella.example")
+
+    assert security.cors_origin("https://preview.p3.mlaiworld.com", "preview.p3.mlaiworld.com")
+    assert security.cors_origin("http://preview-check.vercel.run:3000", "preview-check.vercel.run:3000")
+    assert security.cors_origin("https://evil.example", "preview.p3.mlaiworld.com") is None

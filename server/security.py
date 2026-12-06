@@ -67,7 +67,7 @@ SHELL_PATHS = ("/api/db/restore", "/api/update/apply", "/api/tools/execute",
 WRITE_PREFIXES = ("/api/state", "/api/jobs", "/api/remind", "/api/triggers",
                   "/api/push/notify", "/api/connectors/", "/api/agents",
                   "/api/db/backup", "/api/branch", "/api/crash", "/api/stt",
-                  "/api/tts", "/api/reindex", "/api/ops/facts")
+                  "/api/tts", "/api/reindex", "/api/ops/facts", "/api/keys")
 
 
 async def init(db) -> None:
@@ -281,10 +281,17 @@ def origins() -> list[str]:
     return out
 
 
-def cors_origin(origin: str | None) -> str | None:
+def cors_origin(origin: str | None, host: str | None = None) -> str | None:
+    """Same origin always passes: a page that was served by this very server (or a
+    proxy in front of it that keeps the Host header) may call it, whatever host
+    name the preview or deploy was given."""
     if not origin:
         return None
     o = origin.rstrip("/")
+    if host:
+        page = o.split("://", 1)[-1].rstrip("/")
+        if page == host.rstrip("/"):
+            return o
     for pattern in origins():
         if pattern == "*":
             return o

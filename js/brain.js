@@ -651,6 +651,7 @@
       // the Python brain first when its server is up: persona, recall, cache,
       // spend and provider fallback all live there
       const A = window.ELLA && window.ELLA.api;
+      let serverWhy = '';
       if (A && cfg.preferServer !== false && (await A.probe())) {
         const controller = new AbortController();
         abortCurrent = controller;
@@ -687,6 +688,7 @@
           }
         } catch (err) {
           // server said no (no key, network) — the local router below still answers
+          serverWhy = String((err && err.message) || err).slice(0, 160);
           if (window.ELLA && window.ELLA.telemetry) {
             window.ELLA.telemetry.record({ kind: 'llm', provider: 'server', ok: false, error: String(err.message || err).slice(0, 120) });
           }
@@ -740,7 +742,9 @@
       if (!full) {
         const anyModel = (cfg.localUrl && cfg.localModel) || (cfg.cloudUrl && cfg.cloudKey);
         if (!anyModel) {
-          full = 'No model is connected yet, so I am running on intent rules only. Add Ollama or a cloud key in the brain panel and I can actually think.';
+          full = 'No model is connected yet, so I am running on intent rules only. '
+            + (serverWhy ? `The server said: ${serverWhy}. ` : '')
+            + 'Open the gear → KEYS and paste a brain key (Claude, OpenAI or Gemini) — it is saved on this machine and works at once.';
         } else if (usedRoute === 'cloud') {
           const why = lastErr ? ` (${String(lastErr.message || lastErr).slice(0, 90)})` : '';
           full = `My cloud endpoint (${cloudBase(cfg.cloudUrl)}) did not answer${why} — check the key and model name in the brain panel.`;

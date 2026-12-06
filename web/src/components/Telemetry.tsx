@@ -24,7 +24,12 @@ export function Telemetry(p: Props) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "/" && !typing) { e.preventDefault(); setTyping(true); }
+      // `/` opens the caption bar — but never while the owner is typing in
+      // another field (Systems search, task box, key input): stealing focus
+      // mid-word is what made the old build feel like it ate keystrokes.
+      const t = e.target as HTMLElement | null;
+      const inField = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (e.key === "/" && !typing && !inField) { e.preventDefault(); setTyping(true); }
       if (e.key === "Escape") { setTyping(false); setText(""); }
     };
     window.addEventListener("keydown", onKey);
@@ -38,6 +43,9 @@ export function Telemetry(p: Props) {
     if (!t) return;
     p.onSubmit(t);
     setText("");
+    // stay open: closing here dropped focus to <body>, so the next space
+    // press opened the mic instead of typing the next word
+    input.current?.focus();
   };
 
   return (
@@ -65,24 +73,33 @@ export function Telemetry(p: Props) {
       <div className="caption-row">
         <span className="prompt mono">›_</span>
         {typing ? (
-          <input
-            ref={input}
-            className="caption-input mono"
-            value={text}
-            placeholder="ask ELLA, or research …"
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") { submit(); setTyping(false); }
-              if (e.key === "Escape") { setTyping(false); setText(""); }
-            }}
-            onBlur={() => setTyping(false)}
-          />
+          <>
+            <input
+              ref={input}
+              className="caption-input mono"
+              value={text}
+              placeholder="ask ELLA, or research …"
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") { e.preventDefault(); submit(); }
+                if (e.key === "Escape") { setTyping(false); setText(""); }
+              }}
+            />
+            <button className="caption-close mono" onClick={() => { setTyping(false); setText(""); }}
+              aria-label="close the message box" title="close">×</button>
+          </>
         ) : (
           <button className="caption-text mono" onClick={() => setTyping(true)} data-testid="transcript">
-            {p.transcript || (p.speech ? p.speech.slice(0, 44) + (p.speech.length > 44 ? "…" : "") : p.supported ? "say “ella”, or tap to type" : "type to talk — no mic here")}
+            {p.transcript || (p.supported ? "say “ella”, or tap to type" : "type to talk — no mic here")}
           </button>
         )}
       </div>
+
+      {/* her last answer, readable: the old build showed 44 characters of it,
+          so a real reply looked like "she did not answer" */}
+      {p.speech && !typing && (
+        <p className="caption-answer mono" data-testid="answer">{p.speech}</p>
+      )}
     </div>
   );
 }
