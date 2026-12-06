@@ -376,8 +376,44 @@ def disk_stats() -> dict[str, Any]:
             "mb": round(sum(f.stat().st_size for f in files) / 1e6, 2) if files else 0.0}
 
 
+DEFAULT_ELEVEN_VOICE = "21m00Tcm4TlvDq8ikWAM"
+_VOICE_ENV = {
+    "elevenlabs": ("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2"),
+    "minimax": ("ELLA_MINIMAX_MODEL", "speech-02-hd"),
+    "gemini": ("ELLA_GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts"),
+    "openai": ("ELLA_OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
+    "cartesia": ("ELLA_CARTESIA_MODEL", "sonic-2"),
+}
+_VOICE_VAR = {
+    "elevenlabs": ("ELLA_ELEVEN_VOICE", DEFAULT_ELEVEN_VOICE),
+    "minimax": ("ELLA_MINIMAX_VOICE", "English_Graceful_Lady"),
+    "gemini": ("ELLA_GEMINI_VOICE", "Kore"),
+    "openai": ("ELLA_OPENAI_VOICE", "nova"),
+    "cartesia": ("ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238"),
+}
+
+
+def voice_signature(name: str, delivery: Delivery | None = None) -> str:
+    """What actually says the line: the model and the voice.
+
+    The cache keyed on the provider name alone, so after switching model or
+    voice — or being moved to a premade voice — the same words replayed an old
+    recording in the old voice.
+    """
+    if name not in _VOICE_ENV:
+        return name
+    model_var, model_default = _VOICE_ENV[name]
+    voice = (delivery.voice if delivery else "") or ""
+    if name == "elevenlabs" and not voice:
+        voice = eleven_voice(preset(DEFAULT_PRESET))
+    elif not voice:
+        var, default = _VOICE_VAR[name]
+        voice = os.environ.get(var, default)
+    return f"{os.environ.get(model_var, model_default)}|{voice}"
+
+
 def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None = None,
-               context: Context | None = None) -> str:
+               context: Context | None = None, voice: str = "") -> str:
     """The same words said two ways are two recordings; a cache that ignored
     pace/pitch would replay a soft closing line at full intensity."""
     d = delivery or Delivery()
@@ -386,7 +422,7 @@ def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None =
     # different recording from the same words said elsewhere.
     if context and (context.previous or context.next):
         shape += "|" + hashlib.sha256(f"{context.previous}\u0000{context.next}".encode()).hexdigest()[:12]
-    return hashlib.sha256(f"{provider}|{style}|{shape}|{text}".encode()).hexdigest()
+    return hashlib.sha256(f"{provider}|{style}|{shape}|{voice}|{text}".encode()).hexdigest()
 
 
 def _cache_get(key: str) -> tuple[bytes, str] | None:
@@ -403,7 +439,6 @@ def _cache_put(key: str, value: tuple[bytes, str]) -> None:
 
 
 # ── providers ───────────────────────────────────────────────
-DEFAULT_ELEVEN_VOICE = "21m00Tcm4TlvDq8ikWAM"
 # A free plan may not call a "library" voice through the API (402
 # paid_plan_required), and that long-standing default is one of them — so the
 # whole provider was answered 402 on every turn and the voice fell through to
@@ -869,7 +904,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
             if not _has(name):
                 continue
             configured = True
-            key = _cache_key(name, text, style, delivery, context)
+            key = _cache_key(name, text, style, delivery, context, voice_signature(name, delivery))
             hit = _cache_get(key)
             if hit:
                 return hit

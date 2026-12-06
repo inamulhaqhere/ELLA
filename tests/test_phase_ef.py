@@ -208,6 +208,31 @@ def test_cache_key_separates_two_deliveries_of_the_same_words():
     assert tts._cache_key("eleven", "same words", "night", tts.Delivery(breath=0.8)) != plain
 
 
+def test_cache_key_follows_the_model_and_voice(monkeypatch):
+    """A new model or voice must not be served a recording of the old one."""
+    monkeypatch.delenv("ELLA_ELEVEN_VOICE", raising=False)
+    monkeypatch.delenv("ELLA_ELEVEN_MODEL", raising=False)
+    tts._BLOCKED_VOICE.clear()
+    try:
+        before = tts.voice_signature("elevenlabs")
+        assert before.endswith(tts.DEFAULT_ELEVEN_VOICE)
+        monkeypatch.setenv("ELLA_ELEVEN_MODEL", "eleven_v3")
+        after_model = tts.voice_signature("elevenlabs")
+        assert after_model != before and after_model.startswith("eleven_v3|")
+        monkeypatch.setenv("ELLA_ELEVEN_VOICE", "EXAVITQu4vr4xnSDxMaL")
+        after_voice = tts.voice_signature("elevenlabs")
+        assert after_voice != after_model
+        assert after_voice.endswith("EXAVITQu4vr4xnSDxMaL")
+
+        a = tts._cache_key("elevenlabs", "raat", "night", None, None, before)
+        b = tts._cache_key("elevenlabs", "raat", "night", None, None, after_voice)
+        assert a != b
+        # a provider without a model/voice knob keeps the plain key
+        assert tts.voice_signature("local") == "local"
+    finally:
+        tts._BLOCKED_VOICE.clear()
+
+
 def test_stream_passes_delivery_to_each_clause(monkeypatch):
     seen = []
 
