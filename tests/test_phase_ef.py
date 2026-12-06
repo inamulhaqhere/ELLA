@@ -893,3 +893,52 @@ def test_stream_endpoint_forwards_the_feeling(monkeypatch):
     r = run(main())
     assert r.status_code == 200, r.text
     assert seen[-1].emotion == "seductive" and seen[-1].pace == 0.95
+
+
+def test_gemini_gets_the_feeling_in_its_prompt():
+    """Gemini TTS has no emotion or pace field: the steer is the prompt text. The
+    body used to be the bare clause, so a Google-only setup read every reply in
+    one flat default no matter what mood the client sent."""
+    import asyncio
+    import base64
+
+    pcm = base64.b64encode(b"\x00\x00" * 240).decode()
+    data = {"candidates": [{"content": {"parts": [
+        {"inlineData": {"data": pcm, "mimeType": "audio/L16;codec=pcm;rate=24000"}}]}}]}
+    client = _Client(body=b"", data=data)
+    delivery = tts.Delivery(emotion="seductive", pace=0.9, breath=0.8)
+    p = tts.preset("night", delivery)
+    asyncio.run(tts._gemini(client, "Aa jao paas.", p))
+    said = client.calls[-1][1]["json"]["contents"][0]["parts"][0]["text"]
+    assert said.startswith("Say the following in a low, breathy, intimate voice")
+    assert "a little slower than normal" in said
+    assert said.endswith("Aa jao paas.")
+
+
+def test_gemini_keeps_the_feeling_the_client_used_not_the_vendor_copy():
+    """'seductive' maps to MiniMax's 'whisper' for the vendor call; Gemini must
+    still hear the word the person's client actually sent, or both come out the
+    same breathy read."""
+    assert "whisper" in tts.preset("night", tts.Delivery(emotion="seductive")).emotion
+    assert tts.gemini_direction(tts.preset("night", tts.Delivery(emotion="seductive"))) \
+        .startswith("Say the following in a low, breathy, intimate voice")
+    playful = tts.preset("day", tts.Delivery(emotion="playful"))
+    assert "playfully" in tts.gemini_direction(playful)
+
+
+def test_a_plain_read_is_not_steered():
+    """Steering every clause would colour a neutral read; a preset with no feeling,
+    normal pace and no breath must send the words themselves."""
+    p = tts.Preset(stability=0.5, similarity=0.75, style=0.4, speed=1.0, pitch=0, volume=0.9)
+    assert tts.gemini_direction(p) == ""
+
+
+def test_panel_google_path_steers_the_same_way():
+    """js/voice.js with a pasted Google key had the same hole as the server: the
+    request body was the bare clause."""
+    import pathlib
+
+    src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "geminiDirection(shaped, cfg)" in src
+    assert "text: said ? `${said} ${shaped.text}` : shaped.text" in src
+    assert "function geminiDirection(" in src

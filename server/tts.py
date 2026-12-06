@@ -35,6 +35,7 @@ class Preset:
     emotion: list[str] = field(default_factory=list)
     voice: str = ""
     softening: float = 0.0   # 0..1, how close and gentle this line is said
+    said: str = ""           # the client's own word for the feeling, before mapping
 
 
 @dataclass(frozen=True)
@@ -141,6 +142,7 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
     emotion = [first] + [e for e in p.emotion if e.lower() != first] if first else list(p.emotion)
     return replace(
         p,
+        said=said,
         emotion=emotion[:6],
         stability=clamp(p.stability - breath * 0.12 + float(shift.get("stability", 0.0)), 0.05, 0.95),
         style=clamp(p.style * 0.6 + intensity * 0.4 + float(shift.get("style", 0.0)), 0.0, 1.0),
@@ -552,11 +554,55 @@ async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     return r.content
 
 
+# Gemini TTS has no emotion, pace or stability field: the only steer is the
+# prompt itself ("Say it in a low, breathy voice: ..."). Without a direction the
+# Google voice reads every clause at one flat default and the whole delivery the
+# client sent is thrown away. Words are the assistant's own feelings plus the
+# vendor names MiniMax uses, because a preset puts both in the same list.
+GEMINI_DIRECTIONS = {
+    "seductive": "in a low, breathy, intimate voice, close to the microphone",
+    "warm": "warmly and gently, as if glad they came",
+    "caring": "softly and kindly, unhurried",
+    "playful": "playfully, with a smile you can hear",
+    "excited": "with bright, real energy",
+    "apologetic": "quietly and sincerely, a little sorry",
+    "urgent": "quickly and firmly, but not shouting",
+    "focused": "calmly and precisely, level and clear",
+    "happy": "warmly, with a light smile",
+    "sad": "softly and sadly",
+    "calm": "calmly and evenly",
+    "whisper": "in a whisper, close to the microphone",
+}
+
+
+def gemini_direction(p: Preset) -> str:
+    """How one line should be said, written into Gemini's prompt.
+
+    Empty when the preset has nothing to add, so a plain studio read stays a
+    plain read. Otherwise it returns the sentence to put before the words.
+    """
+    said = ""
+    for name in [p.said, *(p.emotion or [])]:
+        said = GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
+        if said:
+            break
+    bits = [said] if said else []
+    if p.speed < 0.95:
+        bits.append("a little slower than normal")
+    elif p.speed > 1.05:
+        bits.append("a little faster than normal")
+    if p.softening > 0.6:
+        bits.append("breathy")
+    if not bits:
+        return ""
+    return f"Say the following {', '.join(bits)}: "
+
+
 async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     model = os.environ.get("ELLA_GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
     voice = p.voice or os.environ.get("ELLA_GEMINI_VOICE", "Kore")
     body = {
-        "contents": [{"parts": [{"text": text}]}],
+        "contents": [{"parts": [{"text": gemini_direction(p) + text}]}],
         "generationConfig": {
             "responseModalities": ["AUDIO"],
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},

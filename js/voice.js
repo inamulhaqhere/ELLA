@@ -891,8 +891,9 @@
       // Google AI Studio (Gemini TTS): returns raw PCM; wrap it in a WAV so one
       // audio element can play it like every other provider's mp3.
       const mdl = model() || 'gemini-2.5-flash-preview-tts';
+      const said = geminiDirection(shaped, cfg);
       const body = {
-        contents: [{ parts: [{ text: shaped.text }] }],
+        contents: [{ parts: [{ text: said ? `${said} ${shaped.text}` : shaped.text }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
           speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId() || 'Kore' } } },
@@ -935,6 +936,23 @@
     }
 
     throw new Error('unknown provider');
+  }
+
+  /* Gemini TTS takes no style field, so the steer has to be spoken words in the
+     prompt. The English direction already written for the OpenAI path is reused
+     with this clause's own pace and breath, otherwise the Google voice reads
+     every clause the same way whatever mood was asked for. */
+  function geminiDirection(shaped, cfg) {
+    if (!cfg || !cfg.humanise) return '';
+    const bits = [];
+    const mood = String((shaped.profile && shaped.profile.instructions) || '')
+      .replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+    if (mood) bits.push(mood.charAt(0).toLowerCase() + mood.slice(1));
+    if (shaped.pace < 0.95) bits.push('a little slower than normal');
+    else if (shaped.pace > 1.05) bits.push('a little faster than normal');
+    if (shaped.breath > 0.6) bits.push('breathy');
+    if (!bits.length) return '';
+    return `Say the following ${bits.join(', ')}:`;
   }
 
   function toBuffer(ab) {
