@@ -37,11 +37,14 @@ Two ways in. The first needs nothing installed on your PC.
 
 ### 1. Download the built installer (recommended)
 
-1. Open <https://github.com/inamulhaqhere/ELLA/actions/workflows/windows-installer.yml>.
-2. **Run workflow** → branch `feat/ella-voice-and-hud` → **Run workflow**. It takes
-   about 8–12 minutes on a Windows runner.
-3. Open the finished run and download the artifact **`ELLA_installer`**. It is a zip;
-   the file inside is `ELLA_0.2.0_x64-setup.exe`.
+1. Start a build. The **Run workflow** button only appears once this workflow is on
+   the default branch; until then, push a tag — GitHub → *Releases* → *Draft a new
+   release* → target `feat/ella-voice-and-hud`, tag `v0.2.0-desktop.1` → publish — and
+   the tag starts the same run. Either way it takes about 8–12 minutes on a Windows
+   runner.
+2. Open the finished run: <https://github.com/inamulhaqhere/ELLA/actions/workflows/windows-installer.yml>.
+3. Download the artifact **`ella-windows-installer`**. It is a zip; the file inside is
+   `ELLA_0.2.0_x64-setup.exe`.
 4. Run it. Windows SmartScreen says "Windows protected your PC" because the installer
    is not code-signed — **More info → Run anyway**.
 5. WebView2 is already installed on Windows 10/11 via Edge. On a stripped Windows
