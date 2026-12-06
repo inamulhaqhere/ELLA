@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import time
+from pathlib import Path
 
 import aiosqlite
 import httpx
@@ -1110,6 +1111,16 @@ def test_a_preferred_provider_is_tried_before_the_chain(monkeypatch):
     monkeypatch.setattr(tts, "_has", lambda name: True)
     audio, name = run(tts.synthesize("pin the speaker test", "night", None, None, prefer="a"))
     assert name == "a" and calls == ["a"] and audio.startswith(b"ID3")
+
+
+def test_the_hud_does_not_slow_server_audio_twice():
+    """The server speaks a clause at its own pace; playing that audio again at
+    rate slowed it twice and dragged the pitch down with it."""
+    src = (Path(__file__).resolve().parents[1] / "web" / "src" / "voice.ts").read_text()
+    assert "await play(audio, c.gain, 1);" in src
+    # the pace does reach the server, and the browser voice still shapes itself
+    assert "pace: delivery.pace" in src
+    assert "u.rate = slow * c.rate;" in src
 
 
 def test_every_supported_feeling_has_a_gemini_direction():

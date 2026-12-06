@@ -427,7 +427,9 @@ export async function speak(text: string, style: string) {
           prefetch = null;
         }
         if (audio) {
-          await play(audio, c.gain, c.rate);
+          // The server already spoke this clause at c.delivery.pace; playing it
+          // at c.rate again slowed it twice and dragged the pitch down with it.
+          await play(audio, c.gain, 1);
           if (i + 1 < parts.length && mine === stopFlag) await gap(c);
           continue;
         }
