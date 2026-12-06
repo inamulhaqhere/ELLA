@@ -3,12 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import time
 
+import aiosqlite
 import pytest
 from fastapi.testclient import TestClient
 
 from server import app as app_module
-from server import keys, providers, selftest, tts
+from server import chat, keys, ops, providers, selftest, state, tts
+
+
+@pytest.fixture()
+def db_factory():
+    async def make():
+        db = await aiosqlite.connect(":memory:")
+        db.row_factory = aiosqlite.Row
+        await ops.init(db)
+        await state.init(db)
+        return db
+    return make
 
 
 def run(coro):
@@ -100,6 +113,39 @@ def test_empty_ledger_explains_that_nothing_ever_arrived(monkeypatch):
     check = selftest._turns()
     assert check["ok"] is False
     assert "/selftest" in check["hint"]
+
+
+def test_a_cached_turn_is_counted_as_a_turn_that_arrived(monkeypatch):
+    """A cached reply never reaches a model, so the ledger stays empty while the
+    panel does get answers; that must not read as silence again."""
+    monkeypatch.setattr(providers, "ledger", lambda: {"recent": [], "totals": {}})
+    check = selftest._turns({"at": time.time(), "count": 2, "cached": True, "provider": "google"})
+    assert check["ok"] is True
+    assert "2 turn(s)" in check["detail"] and "cache" in check["detail"]
+
+
+def test_the_chat_loop_records_the_turn_it_answers_from_cache(db_factory, monkeypatch):
+    async def fake_chat(*a, **k):
+        return providers.Reply(text="Main ELLA hoon.", provider="google", model="fake-1",
+                               tokens_in=8, tokens_out=4, usd=0.0, ms=9)
+
+    monkeypatch.setattr(providers, "chat", fake_chat)
+    monkeypatch.setattr(providers, "ledger", lambda: {"recent": [], "totals": {}})
+
+    async def go():
+        db = await db_factory()
+        await chat.answer(db, "tum kaun ho")
+        hit = await chat.answer(db, "tum kaun ho")
+        last = await ops.turn_last(db)
+        await db.close()
+        return hit, last
+
+    hit, last = run(go())
+    assert hit["cached"] is True, "the second ask is served from the answer cache"
+    assert last["count"] == 2 and last["cached"] is True, (
+        "the server must remember the turn even when no model was called")
+    check = selftest._turns(last)
+    assert check["ok"] is True and "cache" in check["detail"]
 
 
 def test_a_browser_key_that_shadows_windows_is_flagged(monkeypatch):

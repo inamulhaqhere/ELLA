@@ -969,7 +969,7 @@ async def selftest_run(voice: int = 0, timeout: float = 30.0):
     """Walk key → brain → voice and report the one thing that is broken.
 
     ``?voice=1`` also synthesizes a real line (a few seconds, one cent at most)."""
-    return await selftest.run(deep_voice=bool(voice), timeout=timeout)
+    return await selftest.run(deep_voice=bool(voice), timeout=timeout, db=store.db)
 
 
 class KeyWrite(BaseModel):

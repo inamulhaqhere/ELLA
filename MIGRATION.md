@@ -73,6 +73,26 @@ Verification: `pytest -q` 315 passed; live on :3000 with `ELLA_GEMINI_MODEL=gemi
 (retired) — the turn answered on `gemini-flash-lite-latest` with the 404 kept in
 `attempts`, and `/api/selftest` then reported `turns — 3 recent model call(s)`.
 
+### Turn ledger phase (local, uncommitted) — current
+
+The self test called a cached answer "no turn has ever reached the server", and a 429 was
+retried three times on the same model before the ladder moved on — a dead turn took ~54 s
+and spent the minute's quota.
+
+- `server/ops.py` — `turn_seen(db, text, provider, cached)` / `turn_last(db)` keep an
+  arrival count in the kv table (`ops/chat_turn`), so a cache hit and a restart both keep
+  the proof. Bookkeeping failures never fail a turn.
+- `server/chat.py` — `answer()` and `stream_answer()` record the arrival, once on the cache
+  hit (marked `cached`) and once before the model call.
+- `server/selftest.py`, `server/app.py` — `run(..., db=)` reads it: `turns` is ok when the
+  ledger has model calls *or* a turn arrived, and says which. Rollback: drop the `db=`
+  argument; the check falls back to the ledger only.
+- `server/providers.py` — a 429 breaks out of the attempt loop immediately, so the next
+  model on the ladder is tried instead of sleeping and re-asking the refused one.
+- 3 new tests (`tests/test_selftest.py`, `tests/test_model_ladder.py`).
+
+Rollback: `git revert` this commit; no schema change was made.
+
 ### Free-model discovery phase (local, uncommitted) — current
 
 Saving a key used to answer only "saved", so a retired model name (`gemini-2.5-flash`

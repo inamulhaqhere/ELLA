@@ -98,6 +98,7 @@ async def answer(
     if use_cache:
         hit = await ops.cache_get(db, key)
         if hit:
+            await ops.turn_seen(db, text, provider=hit.get("provider") or "cache", cached=True)
             return {
                 "text": hit["answer"], "provider": hit.get("provider") or "cache",
                 "model": "", "cached": True, "usd": 0.0, "ms": 0, "recall": [],
@@ -105,6 +106,7 @@ async def answer(
 
     ctx = await recall(db, text) if use_recall else {"hits": [], "facts": []}
     msgs = build_messages(ops.redact_secrets(text), clean_history(history), ctx)
+    await ops.turn_seen(db, text, provider=provider or "chain")
     reply = await providers.chat(msgs, temperature=temperature, only=provider)
     if reply is None:
         raise ChatError(503, "no brain provider configured")
@@ -168,6 +170,7 @@ async def stream_answer(
     if use_cache:
         hit = await ops.cache_get(db, key)
         if hit:
+            await ops.turn_seen(db, text, provider=hit.get("provider") or "cache", cached=True)
             yield {"delta": hit["answer"]}
             yield {"done": True, "cached": True, "provider": hit.get("provider") or "cache", "usd": 0.0}
             return
@@ -185,6 +188,7 @@ async def stream_answer(
     msgs = build_messages(ops.redact_secrets(text), clean_history(history), ctx)
     t0 = time.time()
     parts: list[str] = []
+    await ops.turn_seen(db, text)
     try:
         async for piece in providers.stream(msgs, temperature=temperature):
             parts.append(piece)

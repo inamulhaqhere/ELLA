@@ -339,6 +339,45 @@ async def health_board(db) -> list[dict[str, Any]]:
     return board
 
 
+# ── turns that arrived ────────────────────────────────────────────────────
+#
+# The provider ledger above only knows model calls, so a turn answered from the
+# answer cache left it empty and the self test read that as "nothing arrived"
+# while the panel was plainly getting answers. This counts the sentence itself,
+# cache hit or not, and survives a restart because it lives in the kv table.
+
+TURN_NS = "ops"
+TURN_KEY = "chat_turn"
+
+
+async def turn_seen(db, text: str, provider: str = "", cached: bool = False) -> dict[str, Any]:
+    """Note that a sentence reached the server. Never fails a turn over bookkeeping."""
+    from . import state
+
+    prev = await state.get(db, TURN_NS, TURN_KEY, None) or {}
+    row = {
+        "at": time.time(),
+        "count": int(prev.get("count") or 0) + 1,
+        "chars": len(text or ""),
+        "provider": provider,
+        "cached": bool(cached),
+    }
+    try:
+        await state.put(db, TURN_NS, TURN_KEY, row)
+    except Exception:  # noqa: BLE001 — a bookkeeping write must not lose the answer
+        pass
+    return row
+
+
+async def turn_last(db) -> dict[str, Any] | None:
+    from . import state
+
+    try:
+        return await state.get(db, TURN_NS, TURN_KEY, None)
+    except Exception:  # noqa: BLE001 — the self test may run before the kv table exists
+        return None
+
+
 # ── rate limit ────────────────────────────────────────────────────────────
 
 _BUCKETS: dict[str, dict[str, float]] = {}

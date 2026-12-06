@@ -458,6 +458,11 @@ async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
                     continue
                 except ProviderError as exc:
                     attempts.append(f"{p.id}#{attempt}: {exc}")
+                    if exc.status == 429:
+                        # Quota is per model, so the next name on the ladder is real
+                        # headroom; retrying the same 429 spends the minute's budget
+                        # and made a dead turn take about fifty seconds to say so.
+                        break
                     if not exc.retryable:
                         break
                     await asyncio.sleep(min(4.0, 0.4 * 2 ** attempt) * (0.7 + random.random() * 0.6))

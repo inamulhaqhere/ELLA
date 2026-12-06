@@ -88,6 +88,31 @@ def test_a_retired_model_name_moves_down_the_ladder_too(monkeypatch):
     assert reply is not None and reply.model == "gemini-flash-lite-latest"
 
 
+def test_a_429_moves_to_the_next_model_without_retrying_the_dead_one(monkeypatch):
+    """Quota is per model, so a sleep and a second go at the same 429 buys nothing.
+
+    The owner's turn spent about fifty seconds retrying one refused model before
+    returning the same 429; the next name on the ladder was free the whole time.
+    """
+    p = _google(monkeypatch)
+    monkeypatch.setattr(providers, "GEMINI_FALLBACKS", ("gemini-flash-lite-latest",))
+    monkeypatch.setattr(providers, "RETRIES", 3)
+    seen: list[str] = []
+
+    async def fake_post(client, url, *, headers, body):
+        model = url.split("/models/")[1].split(":")[0]
+        seen.append(model)
+        if model == p.model():
+            raise providers.ProviderError(429, "429: quota exceeded")
+        return {"candidates": [{"content": {"parts": [{"text": "haan"}]}}]}
+
+    monkeypatch.setattr(providers, "_post", fake_post)
+    reply = asyncio.run(providers.chat([{"role": "user", "content": "hi"}], only="google", timeout=5))
+    assert reply is not None and reply.text == "haan"
+    assert seen == [p.model(), "gemini-flash-lite-latest"], (
+        "the refused model is asked once, then the ladder moves on")
+
+
 def test_every_model_failing_still_gives_up_with_the_reason(monkeypatch):
     _google(monkeypatch)
     monkeypatch.setattr(providers, "GEMINI_FALLBACKS", ("gemini-flash-lite-latest",))

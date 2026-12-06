@@ -15,7 +15,7 @@ import os
 import time
 from typing import Any
 
-from . import keys, providers, tts
+from . import keys, ops, providers, tts
 
 STARTED = time.time()
 
@@ -135,17 +135,33 @@ async def _voice(deep: bool) -> list[dict[str, Any]]:
     return out
 
 
-def _turns() -> dict[str, Any]:
+def _turns(arrival: dict[str, Any] | None = None) -> dict[str, Any]:
     """Proof of whether a spoken turn ever reached the server.
 
     An empty ledger after she stayed silent is the useful signal: the brain was
     never asked, so the problem is upstream of it (mic, or a swallowed turn).
+    A cached reply never reaches a model, so the ledger stays empty while the
+    panel does get answers; that arrival is counted separately and proves the
+    turn was not swallowed.
     """
     recent = providers.ledger().get("recent") or []
+    if recent:
+        return _check(
+            "turns", True,
+            "{0} recent model call(s)".format(len(recent)),
+            recent=recent[-3:],
+        )
+    if arrival and arrival.get("at"):
+        ago = int(max(0.0, time.time() - float(arrival["at"])))
+        count = int(arrival.get("count") or 1)
+        where = "answered from cache" if arrival.get("cached") else "reached the brain"
+        return _check(
+            "turns", True,
+            "{0} turn(s) reached the server; the last {1}s ago, {2}".format(count, ago, where),
+            arrival=arrival,
+        )
     return _check(
-        "turns", bool(recent),
-        "{0} recent model call(s)".format(len(recent)) if recent
-        else "no model call has ever reached the server",
+        "turns", False, "no turn has ever reached the server",
         "Nothing arrived here, so the mic produced no sentence: open /selftest in the "
         "same tab and run the microphone step. If that hears you, the turn is being "
         "swallowed before it is sent.",
@@ -153,11 +169,12 @@ def _turns() -> dict[str, Any]:
     )
 
 
-async def run(deep_voice: bool = False, timeout: float = 30.0) -> dict[str, Any]:
+async def run(deep_voice: bool = False, timeout: float = 30.0, db=None) -> dict[str, Any]:
     chain = [p.id for p in providers.chain()]
     slot_state = _keys()
     any_key = any(s["configured"] for s in slot_state)
     started = int(time.time() - STARTED)
+    arrival = await ops.turn_last(db) if db is not None else None
     checks: list[dict[str, Any]] = [
         _check("server", True, "up {0}s on {1}, chain {2}".format(started, os.name, chain)),
         _check("any_key", any_key,
@@ -166,7 +183,7 @@ async def run(deep_voice: bool = False, timeout: float = 30.0) -> dict[str, Any]
         await _brain(timeout),
     ]
     checks.extend(await _voice(deep_voice))
-    checks.append(_turns())
+    checks.append(_turns(arrival))
     brain_ok = next((c["ok"] for c in checks if c["id"] == "brain"), False)
     voice_ok = next((c["ok"] for c in checks if c["id"] == "voice_key"), False)
     if brain_ok:
