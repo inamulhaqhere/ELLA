@@ -1026,8 +1026,17 @@ def clauses(text: str, limit: int = 220) -> list[str]:
             hard = False
         soft = ch in CLAUSE_SOFT and (i + 1 >= len(src) or src[i + 1].isspace())
         if hard or soft:
-            if buf.strip():
-                out.append(buf.strip())
+            piece = buf.strip()
+            if piece:
+                # A run of marks ("Suno...", "Ruko!!", "Kya??") belongs to the
+                # clause it ends. Emitted on its own it became a one-character
+                # clause that was sent to the provider and spoken as a separate,
+                # meaningless chunk with its own pause.
+                if not piece.strip(CLAUSE_SPLIT + " \t"):
+                    if out:
+                        out[-1] += piece
+                else:
+                    out.append(piece)
             buf = ""
         elif len(buf) >= limit and ch == " ":
             out.append(buf.strip())

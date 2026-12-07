@@ -1673,3 +1673,23 @@ def test_the_three_layers_bend_the_pace_the_same_way():
     assert tts.clause_delivery("Ho gaya!", 0, 2, tts.Delivery(pace=1.0)).pace > \
         tts.clause_delivery("Ho gaya.", 0, 2, tts.Delivery(pace=1.0)).pace
     assert server.pace > 0
+
+
+def test_a_run_of_marks_belongs_to_its_clause():
+    """Only the first mark of "Suno..." ended a clause; each further dot became a
+    one-character clause of its own, was sent to the provider and spoken as a
+    separate meaningless chunk with an extra pause. The whole run stays with the
+    clause now."""
+    marks = tts.CLAUSE_SPLIT + " \t"
+    for text, want in (
+        ("Suno... main hoon na.", ["Suno...", "main hoon na."]),
+        ("Ruko!! Suno.", ["Ruko!!", "Suno."]),
+        ("Kya?? Sach.", ["Kya??", "Sach."]),
+        ("Tum theek ho?!", ["Tum theek ho?!"]),
+    ):
+        got = tts.clauses(text)
+        assert got == want, text
+        assert not any(p.strip(marks) == "" for p in got), text
+    # The step-44 rules still hold around it.
+    assert tts.clauses("Teen cheezein: pehla kaam; doosra.") == ["Teen cheezein:", "pehla kaam;", "doosra."]
+    assert tts.clauses("Meeting 12:30 baje hai.") == ["Meeting 12:30 baje hai."]
