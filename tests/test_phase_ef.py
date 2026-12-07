@@ -1750,3 +1750,20 @@ def test_the_phone_applies_the_same_feeling_gain_as_the_panel():
     assert "const feelingGain = EMOTION_GAIN[feeling] ?? 1;" in body
     assert "index === 0 ? 1 : 0.94) * feelingGain" in body
     assert "emotion: feeling," in body
+
+
+def test_the_pace_jitter_no_longer_misses_the_cache():
+    """The panel jitters pace by up to 3% per line so she is never mechanically
+    identical, and the key hashed pace to three decimals, so almost every repeat
+    of a familiar line was a miss and was re-synthesised (latency and cost). The
+    pace is bucketed now; a deliberate difference still makes a new recording."""
+    key = tts._cache_key
+    plain = key("eleven", "main hoon na", "warm", tts.Delivery(pace=1.0, pitch=0.0))
+    for jittered in (0.97, 0.98, 1.02, 1.03):
+        assert key("eleven", "main hoon na", "warm",
+                   tts.Delivery(pace=jittered, pitch=0.0)) == plain, jittered
+    # Different recordings stay different.
+    assert key("eleven", "main hoon na", "warm", tts.Delivery(pace=0.9, pitch=0.0)) != plain
+    assert key("eleven", "main hoon na", "warm", tts.Delivery(pitch=0.9)) != plain
+    assert key("eleven", "main hoon na", "warm", tts.Delivery(breath=0.5)) != plain
+    assert key("eleven", "main hoon na", "warm", tts.Delivery(emotion="sad")) != plain

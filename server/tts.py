@@ -436,7 +436,16 @@ def _cache_key(provider: str, text: str, style: str, delivery: Delivery | None =
     """The same words said two ways are two recordings; a cache that ignored
     pace/pitch would replay a soft closing line at full intensity."""
     d = delivery or Delivery()
-    shape = f"{d.pace:.3f}|{d.pitch:.3f}|{'x' if d.intensity is None else f'{d.intensity:.3f}'}|{d.breath:.3f}|{d.voice}|{(d.emotion or '').lower()}"
+    # Quantised on purpose: the panel jitters pace by up to 3% on every line so
+    # she is never mechanically identical, and a key to three decimals made
+    # almost every repeat a miss — her most-said lines were re-synthesised every
+    # time. A bucket keeps a deliberate difference and absorbs the jitter.
+    def _bucket(value: float, step: float) -> float:
+        return round(round(float(value) / step) * step, 2)
+
+    shape = (f"{_bucket(d.pace, 0.2):.2f}|{_bucket(d.pitch, 0.1):.1f}"
+             f"|{'x' if d.intensity is None else f'{_bucket(d.intensity, 0.1):.1f}'}"
+             f"|{_bucket(d.breath, 0.1):.1f}|{d.voice}|{(d.emotion or '').lower()}")
     # A stitched line carries the prosody of its neighbours, so it is a
     # different recording from the same words said elsewhere.
     if context and (context.previous or context.next):
