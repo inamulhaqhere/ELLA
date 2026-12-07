@@ -1109,6 +1109,7 @@
       let settled = false;
       let started = false;
       let nextStart = 0;
+      let prevClause = '';
       const finishWith = (value) => {
         if (settled) return;
         settled = true;
@@ -1161,9 +1162,15 @@
           src.buffer = buf;
           src.connect(level);
           sources.push(src);
-          const at = Math.max(ctx.currentTime + 0.04, nextStart);
+          /* The clause gap the non-streaming path already leaves (pauseAfter):
+             frames used to be scheduled 40 ms apart, so on this path her
+             sentences ran together while the same reply read from a buffer
+             breathed at the full stops. */
+          const gap = prevClause ? pauseAfter(prevClause, msg.clause || '') : 0;
+          const at = Math.max(ctx.currentTime + 0.04, nextStart + gap / 1000);
           try { src.start(at); } catch (e) { /* ignore */ }
           nextStart = at + buf.duration;
+          prevClause = msg.clause || '';
           src.onended = () => { sources = sources.filter((s) => s !== src); };
         }
         if (msg.isFinal) {
