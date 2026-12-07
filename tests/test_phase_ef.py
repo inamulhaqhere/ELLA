@@ -1636,3 +1636,18 @@ def test_the_streamed_path_sets_each_clause_loudness():
     assert "level.gain.setValueAtTime(clauseGain(msg.clause || '', prevClause ? 1 : 0, false), at);" in stream
     # The buffered path keeps using the same helper.
     assert "setClauseLevel(shaped.emotion || overall, clauseGain(shaped.text, i, i === shapedClauses.length - 1));" in src
+
+
+def test_the_browser_fallback_speaks_at_each_clauses_own_volume():
+    """When no provider key answers, the panel speaks through the browser, and
+    that path set `u.volume = 1` for every clause — a trailing whisper came out
+    as loud as an excited line. It takes the clause gain and its feeling now,
+    the same pair the audio paths use."""
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "js" / "voice.js").read_text()
+    body = src.split("function browserSpeak(", 1)[1].split("function ", 1)[0]
+    assert "u.volume = 1;" not in body
+    assert "u.volume = clamp((shaped.gain || 1) * emotionGain(shaped.emotion || ''), 0.35, 1);" in body
+    # Rate and pitch shaping are untouched.
+    assert "u.rate = clamp(shaped.pace, 0.6, 1.5);" in body
+    assert "u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);" in body

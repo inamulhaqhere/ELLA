@@ -1072,7 +1072,10 @@
       if (v) u.voice = v;
       u.rate = clamp(shaped.pace, 0.6, 1.5);
       u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);
-      u.volume = 1;
+      /* The fallback said every clause at full volume, so a trailing whisper
+         came out as loud as an excited line. It now takes the clause's own
+         gain, the same one the audio paths use, folded with its feeling. */
+      u.volume = clamp((shaped.gain || 1) * emotionGain(shaped.emotion || ''), 0.35, 1);
       u.onend = () => resolve();
       u.onerror = () => resolve();
       window.speechSynthesis.speak(u);
