@@ -1523,3 +1523,33 @@ def test_a_plain_line_still_infers_no_feeling():
     its neutral read."""
     for line in ("Mausam aaj theek hai.", "File save ho gayi.", "Do baj gaye."):
         assert tts.infer_emotion(line) == "", line
+
+
+def test_the_hud_keeps_a_long_reply_whole():
+    """The HUD split her reply itself and kept only the first twelve clauses, so
+    a long answer stopped being spoken part-way with no sign of it. The budget is
+    on characters now and matches the server's, so both voices stop in the same
+    place."""
+    root = Path(__file__).resolve().parents[1]
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert tts.STREAM_CHARS == 1600
+    assert "const SPEAK_CHARS = 1600;" in hud
+    assert "slice(0, 12)" not in hud
+    start = hud.index("function clauses(")
+    body = hud[start:hud.index("\n}", start)]
+    assert "SPEAK_CHARS" in body and "kept.length && used + c.length > SPEAK_CHARS" in body
+
+
+def test_a_long_answer_still_reaches_its_last_clause():
+    """Fifteen short clauses fit the budget, so the end of a long answer is not
+    silently dropped the way a twelve-clause cap dropped it."""
+    text = " ".join(f"Jumla {i} yahan hai." for i in range(15))
+    kept, cut = tts.stream_clauses(text)
+    assert len(kept) == 15 and cut is False
+    assert kept[-1] == "Jumla 14 yahan hai."
+    # Beyond the budget it reports the cut instead of ending quietly.
+    long_text = " ".join("Yeh ek lamba jumla hai jo kaafi lamba chalega." for _ in range(60))
+    kept_long, cut_long = tts.stream_clauses(long_text)
+    assert cut_long is True
+    assert sum(len(p) for p in kept_long) <= tts.STREAM_CHARS
+    assert kept_long  # the first clause always speaks

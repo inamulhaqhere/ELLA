@@ -164,6 +164,10 @@ export function getCharacter(): Character | "auto" {
    space (never 12:30 or https:). Shorter pieces are what let the voice turn and
    breathe like a person. */
 const CLAUSE_PARTS = /(?<=[,;；—–])\s+|(?<=:：)\s+/;
+/* Matches the server's STREAM_CHARS: a reply is kept whole up to this many
+   characters. A hard "first 12 clauses" cut here left a long answer half-spoken
+   on the phone with no sign that the rest was dropped. */
+const SPEAK_CHARS = 1600;
 
 function clauses(text: string): string[] {
   const out: string[] = [];
@@ -181,7 +185,16 @@ function clauses(text: string): string[] {
     }
     if (buf) out.push(buf);
   }
-  return out.slice(0, 12);
+  /* Keep the reply whole up to the budget instead of counting clauses: the
+     first clause always plays, so a single over-long clause still speaks. */
+  const kept: string[] = [];
+  let used = 0;
+  for (const c of out) {
+    if (kept.length && used + c.length > SPEAK_CHARS) break;
+    kept.push(c);
+    used += c.length;
+  }
+  return kept;
 }
 
 /* The tags the server's chain understands (server/tts.py SUPPORTED_TAGS). */
