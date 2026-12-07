@@ -215,7 +215,7 @@ const EMOTION_WORDS: Record<string, string[]> = {
   playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist",
     "mazaa", "mazedaar", "kya baat", "wah wah", "acha joke"],
   caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe",
-    "aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "rest well",
+    "aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "rest well",
     "ghabrao mat", "tension mat", "fikr mat", "main hoon na", "koi baat nahi", "ro mat",
     "honsla", "sambhal jaoge"],
   excited: ["great", "done", "shipped", "win", "yes", "finally", "amazing", "passed", "perfect",

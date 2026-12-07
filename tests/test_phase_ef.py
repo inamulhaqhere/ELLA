@@ -1767,3 +1767,15 @@ def test_the_pace_jitter_no_longer_misses_the_cache():
     assert key("eleven", "main hoon na", "warm", tts.Delivery(pitch=0.9)) != plain
     assert key("eleven", "main hoon na", "warm", tts.Delivery(breath=0.5)) != plain
     assert key("eleven", "main hoon na", "warm", tts.Delivery(emotion="sad")) != plain
+
+
+def test_she_hears_a_tired_user_in_every_phrasing():
+    """"thak gaye" was the only form she knew, so "aaj tum thak lag rahe ho" —
+    the way a tired person is usually described — came out in her neutral voice
+    on a clause that deserves the caring read."""
+    for line in ("aaj tum thak lag rahe ho.", "Tum thak rahe ho kya?", "Aaj tum thak lage."):
+        d = tts.clause_delivery(line, 1, 3, tts.Delivery(pace=1.0, pitch=0.0))
+        assert d.emotion == "caring", line
+        assert d.breath > 0.1, line
+    plain = tts.clause_delivery("Mausam theek hai.", 1, 3, tts.Delivery(pace=1.0, pitch=0.0))
+    assert plain.emotion == ""

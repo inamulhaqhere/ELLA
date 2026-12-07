@@ -565,7 +565,7 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   # so those lines were read in her neutral voice.
                   "pyar karti", "pyar karta", "tumse pyar", "miss kar rahi", "tumhare bina",
                   "dil karta", "close to me"),
-    "caring": ("aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
+    "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
