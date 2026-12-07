@@ -129,6 +129,9 @@ def speakable(text: str) -> str:
     # as a stray symbol, so "₹500 bache hain" lost the unit and "5$" lost the
     # number's sense. The symbol goes after the amount, before any suffix.
     s = re.sub(r"₹\s*(\d[\d,]*(?:\.\d+)?)", r"\1 rupees", s)
+    # The written abbreviations: "Rs 500", "Rs.500" and "INR 250" were left for
+    # the engine, which spells out "Rs" or drops it. A person says the amount.
+    s = re.sub(r"\b(?:Rs\.?|INR)\s*(\d[\d,]*(?:\.\d+)?)", r"\1 rupees", s, flags=re.I)
     s = re.sub(r"€\s*(\d[\d,]*(?:\.\d+)?)", r"\1 euros", s)
     s = re.sub(r"\$\s*(\d[\d,]*(?:\.\d+)?)", r"\1 dollars", s)
     s = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*\$", r"\1 dollars", s)

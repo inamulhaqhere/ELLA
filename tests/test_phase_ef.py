@@ -1708,3 +1708,15 @@ def test_money_is_said_as_words():
     # Nothing else moved: a plain sentence and the percent rule are unchanged.
     assert tts.speakable("90% kaam ho gaya") == "90 percent kaam ho gaya"
     assert tts.speakable("Chai & biscuit") == "Chai and biscuit"
+
+
+def test_a_written_rupee_abbreviation_is_said_as_a_word():
+    """"Rs 500", "Rs.500" and "INR 250" reached the engine as an abbreviation,
+    which it spells out or drops; a person says the amount. A name that merely
+    starts with those letters is left alone."""
+    assert tts.speakable("Rs 500 de do") == "500 rupees de do"
+    assert tts.speakable("Rs.500 bacha") == "500 rupees bacha"
+    assert tts.speakable("INR 250") == "250 rupees"
+    assert tts.speakable("rs 99") == "99 rupees"
+    assert tts.speakable("Roshan 500") == "Roshan 500"
+    assert tts.speakable("₹500") == "500 rupees"
