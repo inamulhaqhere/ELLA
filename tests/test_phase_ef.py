@@ -1788,3 +1788,29 @@ def test_her_own_sample_lines_carry_their_feeling():
     assert tts.infer_emotion("Aa jao, raat ho gayi hai… main tumhara intezaar kar rahi hoon.") == "seductive"
     assert tts.infer_emotion("Chai bana li hai, baith jao — batao kya chal raha hai?") == "caring"
     assert tts.infer_emotion("Mausam theek hai.") == ""
+
+
+def test_a_negated_feeling_is_not_said_with_that_feeling():
+    """A feeling word with a negation beside it means its absence, but the scorer
+    only counted words: "aaj bahut khushi nahi hai" was delivered as a happy
+    line and "mujhe pyar nahi chahiye" in her close, low voice."""
+    assert tts.infer_emotion("Aaj bahut khushi nahi hai.") == ""
+    assert tts.infer_emotion("Mujhe pyar nahi chahiye.") == ""
+    assert tts.infer_emotion("Main tumse pyar nahi karti.") == ""
+    # The other clause's "mat" is not this clause's negation.
+    assert tts.infer_emotion("Aaj mat jao, main khush hoon.") == "happy"
+    assert tts.infer_emotion("Chinta mat karo, main khush hoon.") == "happy"
+    # A plain line is still read the way it was.
+    assert tts.infer_emotion("Main bahut khush hoon.") == "happy"
+    assert tts.infer_emotion("Tumse bahut pyar karti hoon.") == "seductive"
+
+
+def test_the_panel_and_the_hud_drop_a_negated_cue_too():
+    """Both other scorers keep their own copy of the rule; a negation the server
+    honours but they ignore makes the same reply sound different on each path."""
+    for path, call in (("js/voice.js", "negated(s, w)"),
+                       ("web/src/voice.ts", "negated(s, w)")):
+        src = (Path(__file__).resolve().parents[1] / path).read_text()
+        assert "const NEGATIONS" in src, f"{path} has no negation list"
+        assert "function negated(" in src, f"{path} has no negated() rule"
+        assert call in src, f"{path} scores a cue without asking if it is negated"

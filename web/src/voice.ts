@@ -232,6 +232,33 @@ const EMOTION_WORDS: Record<string, string[]> = {
     "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"],
 };
 
+/* A negated feeling word says the opposite of what it looks like: "aaj bahut
+   khushi nahi hai" is not a happy line. Hinglish puts the negation straight
+   after the word, English puts "not" straight before it, so both sides are read
+   — the same rule as _negated() in server/tts.py and negated() in js/voice.js. */
+const NEGATIONS = new Set(["nahi", "nahin", "nah", "nhi", "mat", "not", "no",
+  "never", "isn't", "aren't", "don't", "dont", "without"]);
+const BEFORE_NEGATIONS = new Set(["not", "no", "never", "isn't", "arent", "aren't"]);
+const WORD = /[a-z0-9']+/g;
+
+function negated(s: string, cue: string): boolean {
+  let at = s.indexOf(cue);
+  if (at === -1) return true;
+  while (at !== -1) {
+    let before: string[] = s.slice(Math.max(0, at - 14), at).match(WORD) || [];
+    let after: string[] = s.slice(at + cue.length, at + cue.length + 14).match(WORD) || [];
+    if (at > 0 && /[a-z0-9]/i.test(s[at - 1]) && before.length) before = before.slice(0, -1);
+    if (at + cue.length < s.length && /[a-z0-9]/i.test(s[at + cue.length]) && after.length) {
+      after = after.slice(1);
+    }
+    const post = after.length > 0 && NEGATIONS.has(after[0] ?? "");
+    const pre = before.length > 0 && BEFORE_NEGATIONS.has(before[before.length - 1] ?? "");
+    if (!post && !pre) return false;
+    at = s.indexOf(cue, at + 1);
+  }
+  return true;
+}
+
 /* Which clause is said with which feeling. Null means "leave the preset alone". */
 function detectEmotion(text: string): string | null {
   const s = text.toLowerCase();
@@ -239,7 +266,10 @@ function detectEmotion(text: string): string | null {
   let bestScore = 0;
   for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
     let score = 0;
-    for (const w of words) if (s.includes(w)) score += w.length > 5 ? 2 : 1;
+    for (const w of words) {
+      if (!s.includes(w)) continue;
+      score += negated(s, w) ? 0 : (w.length > 5 ? 2 : 1);
+    }
     if (score > bestScore) { bestScore = score; best = emo; }
   }
   return bestScore >= 2 ? best : null;

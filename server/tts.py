@@ -590,16 +590,54 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
 }
 
 
+# A feeling word that is negated says the opposite of what it looks like: "aaj
+# bahut khushi nahi hai" was read as a happy line, and "mujhe pyar nahi chahiye"
+# as a close one. Hinglish puts the negation straight after the feeling word,
+# English puts "not" straight before it, so the words on both sides are checked.
+NEGATIONS = frozenset({"nahi", "nahin", "nah", "nhi", "mat", "not", "no",
+                       "never", "isn't", "aren't", "don't", "dont", "without"})
+# Only a negation that carries the meaning of the sentence (not, no, never) is
+# read from the word before the cue: "mat" belongs to the clause beside it —
+# "aaj mat jao, main khush hoon" is a happy line.
+BEFORE_NEGATIONS = frozenset({"not", "no", "never", "isn't", "arent", "aren't"})
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def _negated(s: str, cue: str) -> bool:
+    """True when every place the cue appears has a negation beside it."""
+    at = s.find(cue)
+    if at == -1:
+        return True
+    while at != -1:
+        before = _WORD.findall(s[max(0, at - 14):at])
+        after = _WORD.findall(s[at + len(cue):at + len(cue) + 14])
+        # A cue that ends inside a longer word ("bahut khush" in "bahut khushi
+        # nahi hai") leaves the rest of that word in front of the negation, so
+        # the partial word is skipped before the negation is looked for.
+        if at and s[at - 1].isalnum() and before:
+            before = before[:-1]
+        if at + len(cue) < len(s) and s[at + len(cue)].isalnum() and after:
+            after = after[1:]
+        if not (after and after[0] in NEGATIONS) and \
+                not (before and before[-1] in BEFORE_NEGATIONS):
+            return False
+        at = s.find(cue, at + 1)
+    return True
+
+
 def infer_emotion(text: str) -> str:
     """The feeling a line is said with, from its words.
 
     Only used when the client did not say; a score of two is the floor, so one
     lucky word ("love" in a shopping list) does not turn the whole clause soft.
+    A negated word scores nothing at all, so a line about the absence of a
+    feeling is not said with that feeling.
     """
     s = (text or "").lower()
     best, best_score = "", 0
     for name, cues in EMOTION_CUES.items():
-        score = sum(2 if len(c) > 5 else 1 for c in cues if c in s)
+        score = sum(0 if _negated(s, c) else (2 if len(c) > 5 else 1)
+                    for c in cues if c in s)
         if score > best_score:
             best, best_score = name, score
     return best if best_score >= 2 else ""
