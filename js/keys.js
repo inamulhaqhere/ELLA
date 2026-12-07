@@ -233,12 +233,47 @@
     return wrap;
   }
 
+  /* One line in each mood, so a saved key can be heard before a whole reply is
+   * spent on it. It goes through the same chain a reply takes: the server voice
+   * first, the browser's own voice when the server has nothing to say. */
+  const PREVIEW = {
+    seductive: 'Aa jao, raat ho gayi hai… main tumhara intezaar kar rahi hoon.',
+    warm: 'Chai bana li hai, baith jao — batao kya chal raha hai?',
+    playful: 'Acha ji? Main tumhe miss kar rahi thi, aur tum?',
+    sad: 'Bura laga sunke… sab theek ho jayega, main hoon na.',
+    focused: 'File save ho gayi, test pass hua, ab deploy kar dun?',
+  };
+
+  function previewRow() {
+    const box = el('div', 'key-preview');
+    box.append(el('p', 'key-note', 'Hear it — one line in each mood, through her real voice chain.'));
+    const bar = el('div', 'key-preview-bar');
+    Object.keys(PREVIEW).forEach((mood) => {
+      const b = el('button', 'btn btn-sm btn-ghost', mood.toUpperCase());
+      b.type = 'button';
+      b.setAttribute('aria-label', 'speak a line ' + mood);
+      b.addEventListener('click', () => {
+        if (!window.ELLA || !ELLA.voice || typeof ELLA.voice.speak !== 'function') {
+          toast('voice not loaded yet', 'pink');
+          return;
+        }
+        ELLA.voice.speak(PREVIEW[mood], { emotion: mood, autoEmotion: false });
+        toast('speaking ' + mood, 'cyan');
+      });
+      bar.append(b);
+    });
+    box.append(bar);
+    return box;
+  }
+
   function render() {
     const host = document.getElementById('keysList');
     if (!host) return;
     host.textContent = '';
     if (!cache || !cache.slots) {
       host.append(el('p', 'd-lead', 'The server is not answering, so keys cannot be saved. Start ELLA with start.bat (or npm start) and reopen this panel.'));
+      // her browser voice still works here, so the moods can still be heard
+      host.append(previewRow());
       return;
     }
 

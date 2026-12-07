@@ -1213,6 +1213,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
 }
 .key-line input:focus{border-color:var(--cyan);outline:0}
 .key-note{margin:5px 0 0;font-size:11px;line-height:1.45;color:var(--dim-2);min-height:1em}
+.key-preview{margin:12px 0 4px;padding:10px 0 0;border-top:1px dashed var(--line)}
+.key-preview-bar{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .key-note.is-ok{color:#7fe3a8}
 .key-note.is-bad{color:#ff8f8f}
 /* which models the saved key reaches, free ones as chips */
