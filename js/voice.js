@@ -135,6 +135,20 @@
       miniEmotion: 'happy', cartesia: ['positivity'], eleven: { stability: 0.45, style: 0.55 },
       pace: 1.04, pitch: 0.07, breath: 0.3,
     },
+    // Same two feelings as server/tts.py: a tired user and a frustrated one were
+    // both said at her full pace and brightness.
+    tired: {
+      tags: ['[sighs]', '[exhales]'],
+      instructions: 'Slow and heavy, the words arriving a little late, air going out of the line.',
+      miniEmotion: 'sad', cartesia: ['sadness', 'calm'], eleven: { stability: 0.66, style: 0.28 },
+      pace: 0.86, pitch: -0.11, breath: 0.75,
+    },
+    annoyed: {
+      tags: ['[sighs]'],
+      instructions: 'Flat and clipped, an irritated edge held back, no brightness at all.',
+      miniEmotion: 'angry', cartesia: ['anger'], eleven: { stability: 0.5, style: 0.62 },
+      pace: 1.02, pitch: -0.04, breath: 0.25,
+    },
   };
 
   // Same vocabulary as server/tts.py EMOTION_CUES: she speaks Hinglish, so the
@@ -148,6 +162,8 @@
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
     sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa'],
+    tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori'],
+    annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'hadd ho gayi'],
     happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga'],
   };
 
@@ -502,6 +518,7 @@
   const EMOTION_GAIN = {
     seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
     playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
+    tired: 0.78, annoyed: 1.02,
   };
 
   function emotionGain(emotion) {

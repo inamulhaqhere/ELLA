@@ -230,6 +230,11 @@ const EMOTION_WORDS: Record<string, string[]> = {
     "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"],
   happy: ["khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
     "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"],
+  tired: ["thak gaya", "thak gayi", "thaka hua", "thaki hui", "neend aa", "neend nahi",
+    "soya nahi", "soyi nahi", "dimaag lag", "exhausted", "koi energy nahi", "sust", "kamzori"],
+  annoyed: ["gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
+    "chidhaya", "frustrat", "annoyed", "pareshan kar raha", "sir dard kar raha", "bas bas",
+    "hadd ho gayi"],
 };
 
 /* A negated feeling word says the opposite of what it looks like: "aaj bahut
@@ -293,6 +298,7 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
 const EMOTION_GAIN: Record<string, number> = {
   seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
   playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
+  tired: 0.78, annoyed: 1.02,
 };
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

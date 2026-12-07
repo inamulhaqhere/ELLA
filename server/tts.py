@@ -587,6 +587,16 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
               "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
+    # The two things a tired user says most, and neither was heard at all: the
+    # reply stayed at full pace and energy while they were asking for a softer,
+    # slower voice.
+    "tired": ("thak gaya", "thak gayi", "thaka hua", "thaki hui", "neend aa", "neend nahi",
+              "soya nahi", "soyi nahi", "dimaag lag", "exhausted", "koi energy nahi",
+              "sust", "kamzori"),
+    # Frustration, not anger aimed at her: a flat, clipped edge rather than a shout.
+    "annoyed": ("gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
+                "chidhaya", "frustrat", "annoyed",
+                "pareshan kar raha", "sir dard kar raha", "bas bas", "hadd ho gayi"),
 }
 
 
@@ -660,13 +670,15 @@ EMOTION_MAP: dict[str, dict[str, Any]] = {
     "focused":    {"minimax": "calm",    "style": -0.10, "stability": 0.08},
     "sad":        {"minimax": "sad",     "style": -0.10, "stability": 0.10},
     "happy":      {"minimax": "happy",   "style": 0.10, "stability": -0.04},
+    "tired":      {"minimax": "sad",     "style": -0.08, "stability": 0.09},
+    "annoyed":    {"minimax": "angry",   "style": 0.06, "stability": -0.03},
 }
 
 # Which feelings are said closer to the microphone and which are pushed out.
 # clause_delivery reads these to set a clause's breath, and `_apply` turns that
 # into lower stability (more variation) and more softening on the provider.
-SOFT_EMOTIONS = frozenset({"seductive", "caring", "sad", "apologetic"})
-PUSHED_EMOTIONS = frozenset({"excited", "happy", "playful", "angry", "urgent"})
+SOFT_EMOTIONS = frozenset({"seductive", "caring", "sad", "apologetic", "tired"})
+PUSHED_EMOTIONS = frozenset({"excited", "happy", "playful", "angry", "urgent", "annoyed"})
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.
@@ -825,6 +837,8 @@ GEMINI_DIRECTIONS = {
     "focused": "calmly and precisely, level and clear",
     "happy": "warmly, with a light smile",
     "sad": "softly and sadly",
+    "tired": "slowly and wearily, as if the day has been long",
+    "annoyed": "with a flat, irritated edge, clipped but not raised",
     "curious": "with a rising, curious lilt, as if asking along with them",
     "mischievously": "with a sly, teasing smile in the voice",
     "surprised": "with a small, genuine start of surprise",

@@ -241,6 +241,8 @@
     warm: 'Chai bana li hai, baith jao — batao kya chal raha hai?',
     playful: 'Acha ji? Main tumhe miss kar rahi thi, aur tum?',
     sad: 'Bura laga sunke… sab theek ho jayega, main hoon na.',
+    tired: 'Aaj bahut thak gaya hoon… bas thoda sukoon chahiye.',
+    annoyed: 'Yaar, aaj sab kuch bas bas ho gaya hai…',
     focused: 'File save ho gayi, test pass hua, ab deploy kar dun?',
   };
 

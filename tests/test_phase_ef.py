@@ -1814,3 +1814,32 @@ def test_the_panel_and_the_hud_drop_a_negated_cue_too():
         assert "const NEGATIONS" in src, f"{path} has no negation list"
         assert "function negated(" in src, f"{path} has no negated() rule"
         assert call in src, f"{path} scores a cue without asking if it is negated"
+
+
+def test_a_tired_user_and_a_frustrated_one_are_heard():
+    """The two things a tired or irritated user says most had no cues at all, so
+    "main thak gaya hoon" and "bahut gussa aa raha hai" came back at her full
+    pace and brightness — the two moments a human voice would soften."""
+    assert tts.infer_emotion("Main thak gaya hoon.") == "tired"
+    assert tts.infer_emotion("Neend aa rahi hai mujhe.") == "tired"
+    assert tts.infer_emotion("Aaj bahut gussa aa raha hai.") == "annoyed"
+    assert tts.infer_emotion("Tum mujhe irritate kar rahe ho.") == "annoyed"
+    # A feeling she is told not to have is still not hers to lend.
+    assert tts.infer_emotion("Mujhe gussa mat karo.") == ""
+    assert tts.infer_emotion("Sab theek hai.") == ""
+
+
+def test_the_new_feelings_reach_every_voice_path():
+    """A name with no profile is a feeling she cannot speak in: the server, the
+    panel and the HUD each keep their own shaping table."""
+    root = Path(__file__).resolve().parents[1]
+    for name, minimax in (("tired", "sad"), ("annoyed", "angry")):
+        assert tts.EMOTION_MAP[name]["minimax"] == minimax
+        assert name in tts.SOFT_EMOTIONS or name in tts.PUSHED_EMOTIONS
+        assert name in tts.GEMINI_DIRECTIONS
+    assert "tired" in tts.SOFT_EMOTIONS and "annoyed" in tts.PUSHED_EMOTIONS
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    for name in ("tired", "annoyed"):
+        assert f"    {name}: {{" in panel, f"the panel has no {name} profile"
+        assert f"  {name}:" in hud, f"the HUD has no {name} gain"
