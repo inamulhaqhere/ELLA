@@ -189,13 +189,22 @@ const SOUNDABLE: Record<string, true> = Object.fromEntries(
 /* The assistant's own feeling names. js/voice.js uses the same vocabulary, so a
    reply sounds the same in the classic panel and the HUD. */
 const EMOTION_WORDS: Record<string, string[]> = {
-  seductive: ["bed", "night", "miss", "close", "alone", "stay", "babe", "darling", "love", "hold"],
-  playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist"],
-  caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe"],
-  excited: ["great", "done", "shipped", "win", "yes", "finally", "amazing", "passed", "perfect"],
-  apologetic: ["apolog", "my fault", "mistake", "wrong", "failed"],
-  urgent: ["now", "urgent", "immediately", "broken", "down", "crash", "alert", "stop"],
+  seductive: ["bed", "night", "miss", "close", "alone", "stay", "babe", "darling", "love", "hold",
+    "dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "close to me"],
+  playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist",
+    "mazaa", "mazedaar", "kya baat", "wah wah", "acha joke"],
+  caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe",
+    "aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "rest well"],
+  excited: ["great", "done", "shipped", "win", "yes", "finally", "amazing", "passed", "perfect",
+    "zabardast", "shabash", "ho gaya", "well done"],
+  apologetic: ["sorry", "apolog", "my fault", "mistake", "wrong", "failed",
+    "meri ghalti", "galti ho gayi", "maaf"],
+  urgent: ["now", "urgent", "immediately", "broken", "down", "crash", "alert", "stop",
+    "abhi", "turant", "jaldi", "right now"],
   focused: ["code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"],
+  sad: ["udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta",
+    "feel sad", "so sad"],
+  happy: ["khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri"],
 };
 
 /* Which clause is said with which feeling. Null means "leave the preset alone". */

@@ -1375,3 +1375,15 @@ def test_the_intro_skips_on_the_first_click():
     click = click[:click.index(";")]
     assert "finish(" in click, "the click must finish the intro at once"
     assert "i < BOOT_LINES.length" not in click, "no click is refused while the lines print"
+
+
+def test_the_hud_hears_every_feeling_the_server_can():
+    """web/src/voice.ts keeps its own copy of the cue words; one missing there
+    and a clause the server would read as sad leaves the HUD's delivery empty."""
+    hud = (Path(__file__).resolve().parents[1] / "web" / "src" / "voice.ts").read_text()
+    for name, cues in tts.EMOTION_CUES.items():
+        block = hud.split(f'{name}: [', 1)
+        assert len(block) == 2, f"the HUD has no {name} cues"
+        window = block[1].split("]", 1)[0]
+        missing = [c for c in cues if c not in window]
+        assert not missing, f"{name}: HUD cannot hear {missing}"
