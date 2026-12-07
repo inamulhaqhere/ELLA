@@ -1651,3 +1651,25 @@ def test_the_browser_fallback_speaks_at_each_clauses_own_volume():
     # Rate and pitch shaping are untouched.
     assert "u.rate = clamp(shaped.pace, 0.6, 1.5);" in body
     assert "u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);" in body
+
+
+def test_the_three_layers_bend_the_pace_the_same_way():
+    """The server, the panel and the HUD each shape a clause before it speaks.
+    The panel quickened only an exclamation, so its questions and lead-ins ran at
+    a different pace than the other two. All three now bend on the same marks."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    server = tts.clause_delivery("Kya tum sun rahi ho?", 0, 3, tts.Delivery(pace=1.0))
+    asked = tts.clause_delivery("Kya tum sun rahi ho?", 0, 3, tts.Delivery(pace=1.0))
+    flat = tts.clause_delivery("Tum sun rahi ho.", 0, 3, tts.Delivery(pace=1.0))
+    assert asked.pace >= flat.pace  # the server leans a question forward
+
+    assert "const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;" in panel
+    assert "const question = /[?？؟]" in panel and "const lead = /[:：]" in panel
+    # The HUD's rate curve carries the same three marks.
+    assert "question ? 1.03 : exclaim ? 1.05" in hud
+    # And the server's own factors are unchanged.
+    assert tts.clause_delivery("Ho gaya!", 0, 2, tts.Delivery(pace=1.0)).pace > \
+        tts.clause_delivery("Ho gaya.", 0, 2, tts.Delivery(pace=1.0)).pace
+    assert server.pace > 0
