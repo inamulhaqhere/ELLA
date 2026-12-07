@@ -1735,3 +1735,18 @@ def test_the_panel_splits_a_spoken_list_like_the_server_and_hud():
     assert "const s = p.trim().replace(/\\u2236/g, ':');" in body
     # The merge keeps its 60-character rule but skips a beat on either side.
     assert "const beat = /[;；—–:：]" in body and "if (buf && !beat &&" in body
+
+
+def test_the_phone_applies_the_same_feeling_gain_as_the_panel():
+    """The panel made a seductive line 28% quieter and the HUD applied no feeling
+    gain at all, so her most intimate line was quiet on the desktop and full
+    level on the phone. The table and its use now match."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    table = "seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,"
+    assert table in panel and table in hud
+    body = hud.split("function contour(", 1)[1].split("\n}", 1)[0]
+    assert "const feelingGain = EMOTION_GAIN[feeling] ?? 1;" in body
+    assert "index === 0 ? 1 : 0.94) * feelingGain" in body
+    assert "emotion: feeling," in body

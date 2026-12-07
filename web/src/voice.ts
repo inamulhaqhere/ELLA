@@ -256,6 +256,14 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
   playful: { intensity: 1.02, breath: 0.35 },
 };
 
+/* How much quieter or louder a feeling is said. The panel shaped this and the
+   HUD did not, so her seductive line dropped 28% on the desktop and stayed at
+   full level on the phone. Same numbers in both places. */
+const EMOTION_GAIN: Record<string, number> = {
+  seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
+  playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
+};
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
@@ -280,7 +288,9 @@ function contour(index: number, total: number, clause: string, character: Charac
   const trailing = /…$/.test(said);
   const short = said.length < 26;
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
-  const gain = question ? 1.06 : exclaim ? 1.08 : last ? 0.86 : index === 0 ? 1 : 0.94;
+  const feeling = detectEmotion(clause) ?? "";
+  const feelingGain = EMOTION_GAIN[feeling] ?? 1;
+  const gain = (question ? 1.06 : exclaim ? 1.08 : last ? 0.86 : index === 0 ? 1 : 0.94) * feelingGain;
   const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
   /* A question lifts, an exclamation lifts and runs on, a closing line settles
      and slows, a short line is said softer — the same moves a person makes
@@ -291,7 +301,7 @@ function contour(index: number, total: number, clause: string, character: Charac
     pitch: clamp((question ? 1.2 : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
-    emotion: detectEmotion(clause) ?? "",
+    emotion: feeling,
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a
      trailing thought, short after a comma, shortest after an exclamation — an
