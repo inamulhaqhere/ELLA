@@ -1875,3 +1875,36 @@ def test_the_panel_and_the_hud_scale_the_question_lift_too():
         assert f"'{name}'" in soft_panel and f'"{name}"' in soft_hud, name
     for name in tts.PUSHED_EMOTIONS - {"angry"}:
         assert f"'{name}'" in pushed_panel and f'"{name}"' in pushed_hud, name
+
+
+def test_a_short_cue_inside_a_longer_word_is_not_heard():
+    """"file" inside "profile" and "log" inside "login" made a sentence about an
+    account a focused, clipped line. A short cue now has to be its own word."""
+    assert tts.infer_emotion("Aapka profile aur login dono theek hai.") == ""
+    assert tts.infer_emotion("Login kar lo, phir batao.") == ""
+    # The word itself, or its plural, still counts.
+    assert tts.infer_emotion("Mujhe code me error aa raha hai, file check karo.") == "focused"
+    assert tts.infer_emotion("Deploy ho gaya, test pass hua.") == "focused"
+
+
+def test_the_spellings_people_actually_type_are_heard():
+    """The cue lists held one spelling each, so "naraz" beside "gussa", "afsos"
+    beside "afsoos" and "jaldi batao" beside "jaldi" all came back neutral."""
+    assert tts.infer_emotion("Tumne mujhe naraz kar diya.") == "annoyed"
+    assert tts.infer_emotion("Bahut bura hua, mujhe afsos hai.") == "sad"
+    assert tts.infer_emotion("Chalo, jaldi batao.") == "urgent"
+    assert tts.infer_emotion("Main tumhe miss karti hoon.") == "seductive"
+    assert tts.infer_emotion("Mujhe tumhari yaad aa rahi hai.") == "seductive"
+    # The negation rule reaches the new phrases too.
+    assert tts.infer_emotion("Mujhe naraz mat karo.") == ""
+    assert tts.infer_emotion("Sab theek hai.") == ""
+
+
+def test_the_panel_and_the_hud_use_the_same_word_rule():
+    """Only the server requiring a whole word leaves the panel and the phone
+    hearing "profile" as "file" and sending that feeling to the server."""
+    root = Path(__file__).resolve().parents[1]
+    for path in ("js/voice.js", "web/src/voice.ts"):
+        src = (root / path).read_text()
+        assert "function hits(" in src, f"{path} has no whole-word rule"
+        assert "if (!hits(s, w)) continue;" in src, f"{path} still matches inside words"

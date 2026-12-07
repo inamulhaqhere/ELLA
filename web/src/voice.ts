@@ -212,7 +212,7 @@ const EMOTION_WORDS: Record<string, string[]> = {
   seductive: ["bed", "night", "miss", "close", "alone", "stay", "babe", "darling", "love", "hold",
     "dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "close to me",
     "pyar karti", "pyar karta", "tumse pyar", "miss kar rahi", "tumhare bina", "dil karta",
-    "intezaar", "raat ho gayi"],
+    "intezaar", "raat ho gayi", "miss karti", "miss karta", "tumhari yaad", "tumhe yaad"],
   playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist",
     "mazaa", "mazedaar", "kya baat", "wah wah", "acha joke"],
   caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe",
@@ -224,17 +224,19 @@ const EMOTION_WORDS: Record<string, string[]> = {
   apologetic: ["sorry", "apolog", "my fault", "mistake", "wrong", "failed",
     "meri ghalti", "galti ho gayi", "maaf"],
   urgent: ["now", "urgent", "immediately", "broken", "down", "crash", "alert", "stop",
-    "abhi", "turant", "jaldi", "right now"],
+    "abhi", "turant", "jaldi", "right now", "jaldi batao", "jaldi karo", "jaldi se", "fatafat",
+    "abhi batao"],
   focused: ["code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"],
   sad: ["udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta",
-    "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"],
+    "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa", "afsos", "dukh", "bura hua",
+    "dil dukha"],
   happy: ["khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
-    "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"],
+    "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"],
   tired: ["thak gaya", "thak gayi", "thaka hua", "thaki hui", "neend aa", "neend nahi",
     "soya nahi", "soyi nahi", "dimaag lag", "exhausted", "koi energy nahi", "sust", "kamzori"],
   annoyed: ["gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
     "chidhaya", "frustrat", "annoyed", "pareshan kar raha", "sir dard kar raha", "bas bas",
-    "hadd ho gayi"],
+    "hadd ho gayi", "naraz", "naaraz", "naraz kar", "naraz ho", "narazgi", "bakwas", "kya bakwas"],
 };
 
 /* A negated feeling word says the opposite of what it looks like: "aaj bahut
@@ -264,6 +266,12 @@ function negated(s: string, cue: string): boolean {
   return true;
 }
 
+function hits(s: string, cue: string): boolean {
+  if (cue.length > 5 || !/^[a-z']+$/.test(cue)) return s.includes(cue);
+  const esc = cue.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(^|[^a-z])" + esc + "s?([^a-z]|$)").test(s);
+}
+
 /* Which clause is said with which feeling. Null means "leave the preset alone". */
 function detectEmotion(text: string): string | null {
   const s = text.toLowerCase();
@@ -272,7 +280,7 @@ function detectEmotion(text: string): string | null {
   for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
     let score = 0;
     for (const w of words) {
-      if (!s.includes(w)) continue;
+      if (!hits(s, w)) continue;
       score += negated(s, w) ? 0 : (w.length > 5 ? 2 : 1);
     }
     if (score > bestScore) { bestScore = score; best = emo; }

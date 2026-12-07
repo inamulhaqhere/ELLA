@@ -568,7 +568,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   # Her own preview line: "Aa jao, raat ho gayi hai… main tumhara
                   # intezaar kar rahi hoon." The bare "jaan"/"pyar" never came up,
                   # so the line she offers as seductive was read neutral.
-                  "intezaar", "raat ho gayi"),
+                  "intezaar", "raat ho gayi",
+                  # "miss karti hoon" and "tumhari yaad aati hai" are how the same
+                  # thing is said when it is not the preview line.
+                  "miss karti", "miss karta", "tumhari yaad", "tumhe yaad"),
     "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge",
@@ -579,14 +582,20 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
     "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
-    "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now"),
+    "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now",
+               # "jaldi" alone is one short cue and never reached the floor, so an
+               # urgent request was read at her ordinary pace.
+               "jaldi batao", "jaldi karo", "jaldi se", "fatafat", "abhi batao"),
     "focused": ("code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"),
     # A sad or glad line used to stay neutral: neither feeling had a single cue,
     # so a Hinglish condolence was read in the ordinary voice.
     "sad": ("udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta",
-            "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"),
+            "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa",
+            # One missing "o" turned "afsos" into a neutral word, and "bura hua"
+            # is how the same thing is said without "laga".
+            "afsos", "dukh", "bura hua", "dil dukha"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
-              "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
+              "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
     # The two things a tired user says most, and neither was heard at all: the
     # reply stayed at full pace and energy while they were asking for a softer,
     # slower voice.
@@ -596,7 +605,9 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
     # Frustration, not anger aimed at her: a flat, clipped edge rather than a shout.
     "annoyed": ("gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
                 "chidhaya", "frustrat", "annoyed",
-                "pareshan kar raha", "sir dard kar raha", "bas bas", "hadd ho gayi"),
+                "pareshan kar raha", "sir dard kar raha", "bas bas", "hadd ho gayi",
+                # The words people actually type, beside the ones above.
+                "naraz", "naaraz", "naraz kar", "naraz ho", "narazgi", "bakwas", "kya bakwas"),
 }
 
 
@@ -611,6 +622,19 @@ NEGATIONS = frozenset({"nahi", "nahin", "nah", "nhi", "mat", "not", "no",
 # "aaj mat jao, main khush hoon" is a happy line.
 BEFORE_NEGATIONS = frozenset({"not", "no", "never", "isn't", "arent", "aren't"})
 _WORD = re.compile(r"[a-z0-9']+")
+
+
+def _hit(s: str, cue: str) -> bool:
+    """Whether the cue is in the line as that cue, not as part of a longer word.
+
+    A short cue was matched anywhere, so "profile" scored as "file" and "login"
+    as "log" — a sentence about an account was delivered as a focused, clipped
+    line. A trailing plural "s" stays the same word ("errors" is "error"). Longer
+    and multi-word cues are specific enough to match as they are.
+    """
+    if len(cue) > 5 or not cue.isalpha():
+        return cue in s
+    return re.search(r"(?<![a-z])" + re.escape(cue) + r"s?(?![a-z])", s) is not None
 
 
 def _negated(s: str, cue: str) -> bool:
@@ -647,7 +671,7 @@ def infer_emotion(text: str) -> str:
     best, best_score = "", 0
     for name, cues in EMOTION_CUES.items():
         score = sum(0 if _negated(s, c) else (2 if len(c) > 5 else 1)
-                    for c in cues if c in s)
+                    for c in cues if _hit(s, c))
         if score > best_score:
             best, best_score = name, score
     return best if best_score >= 2 else ""

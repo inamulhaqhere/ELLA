@@ -154,17 +154,17 @@
   // Same vocabulary as server/tts.py EMOTION_CUES: she speaks Hinglish, so the
   // panel's own-key path has to hear "dil se" and "thak gaye", not only English.
   const EMOTION_WORDS = {
-    seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold', 'dil se', 'jaan', 'pyar', 'paas aao', 'raat ko', 'miss kiya', 'close to me', 'pyar karti', 'pyar karta', 'tumse pyar', 'miss kar rahi', 'tumhare bina', 'dil karta', 'intezaar', 'raat ho gayi'],
+    seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold', 'dil se', 'jaan', 'pyar', 'paas aao', 'raat ko', 'miss kiya', 'close to me', 'pyar karti', 'pyar karta', 'tumse pyar', 'miss kar rahi', 'tumhare bina', 'dil karta', 'intezaar', 'raat ho gayi', 'miss karti', 'miss karta', 'tumhari yaad', 'tumhe yaad'],
     playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist', 'mazaa', 'mazedaar', 'kya baat', 'wah wah', 'acha joke'],
     caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'sorry', 'hurt', 'water', 'eat', 'breathe', 'aram', 'thak gaye', 'thak lag', 'thak rahe', 'thak lage', 'pani pi', 'so jao', 'khana kha', 'bhookh', 'take care', 'rest well', 'ghabrao mat', 'tension mat', 'fikr mat', 'main hoon na', 'koi baat nahi', 'ro mat', 'honsla', 'sambhal jaoge', 'baith jao', 'chai bana', 'kya chal raha'],
     excited: ['great', 'done', 'shipped', 'win', 'yes', 'finally', 'amazing', 'passed', 'perfect', 'zabardast', 'shabash', 'ho gaya', 'well done'],
     apologetic: ['sorry', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
-    urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now'],
+    urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now', 'jaldi batao', 'jaldi karo', 'jaldi se', 'fatafat', 'abhi batao'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
-    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa'],
+    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'dukh', 'bura hua', 'dil dukha'],
     tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori'],
-    annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'hadd ho gayi'],
-    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga'],
+    annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'hadd ho gayi', 'naraz', 'naaraz', 'naraz kar', 'naraz ho', 'narazgi', 'bakwas', 'kya bakwas'],
+    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga'],
   };
 
   /* A negated feeling word says the opposite of what it looks like: "aaj bahut
@@ -353,13 +353,19 @@
     return capped.filter(Boolean);
   }
 
+  function hits(s, cue) {
+    if (cue.length > 5 || !/^[a-z']+$/.test(cue)) return s.includes(cue);
+    const esc = cue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp('(^|[^a-z])' + esc + "s?([^a-z]|$)").test(s);
+  }
+
   function detectEmotion(text) {
     const s = String(text).toLowerCase();
     let best = null, bestScore = 0;
     for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
       let score = 0;
       for (const w of words) {
-        if (!s.includes(w)) continue;
+        if (!hits(s, w)) continue;
         score += negated(s, w) ? 0 : (w.length > 5 ? 2 : 1);
       }
       if (score > bestScore) { bestScore = score; best = emo; }
