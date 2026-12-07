@@ -125,6 +125,13 @@ def speakable(text: str) -> str:
     s = s.replace("→", " to ").replace("->", " to ")
     s = s.replace("≥", " at least ").replace("≤", " at most ").replace("≈", " about ")
     s = re.sub(r"(\d)\s*%", r"\1 percent", s)
+    # Money said as words: an engine reads "₹" and a trailing "$" as nothing or
+    # as a stray symbol, so "₹500 bache hain" lost the unit and "5$" lost the
+    # number's sense. The symbol goes after the amount, before any suffix.
+    s = re.sub(r"₹\s*(\d[\d,]*(?:\.\d+)?)", r"\1 rupees", s)
+    s = re.sub(r"€\s*(\d[\d,]*(?:\.\d+)?)", r"\1 euros", s)
+    s = re.sub(r"\$\s*(\d[\d,]*(?:\.\d+)?)", r"\1 dollars", s)
+    s = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*\$", r"\1 dollars", s)
     s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 

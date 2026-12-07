@@ -1693,3 +1693,18 @@ def test_a_run_of_marks_belongs_to_its_clause():
     # The step-44 rules still hold around it.
     assert tts.clauses("Teen cheezein: pehla kaam; doosra.") == ["Teen cheezein:", "pehla kaam;", "doosra."]
     assert tts.clauses("Meeting 12:30 baje hai.") == ["Meeting 12:30 baje hai."]
+
+
+def test_money_is_said_as_words():
+    """An engine reads "₹" and a trailing "$" as nothing or as a stray symbol, so
+    "₹500 bache hain" lost its unit and "5$" lost the sense of the number. The
+    amount stays, the symbol becomes the word."""
+    assert tts.speakable("₹500 bache hain") == "500 rupees bache hain"
+    assert tts.speakable("₹1,20,000 ka nuksan") == "1,20,000 rupees ka nuksan"
+    assert tts.speakable("₹ 250") == "250 rupees"
+    assert tts.speakable("cost 5$ hai") == "cost 5 dollars hai"
+    assert tts.speakable("$5 do") == "5 dollars do"
+    assert tts.speakable("€30") == "30 euros"
+    # Nothing else moved: a plain sentence and the percent rule are unchanged.
+    assert tts.speakable("90% kaam ho gaya") == "90 percent kaam ho gaya"
+    assert tts.speakable("Chai & biscuit") == "Chai and biscuit"
