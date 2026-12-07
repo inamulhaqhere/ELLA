@@ -266,7 +266,9 @@ const THOUGHT_END = /[.!۔।！。]$/;
 /* `!` is separated from a full stop: an exclamation lifts and runs on instead of
    settling like the end of a statement (same rule as clause_delivery). */
 const EXCLAIM_END = /[!！]$/;
-const SOFT_END = /[,;،؛:：—–]$/;
+/* A colon or a dash announces what follows: it is held longer than a comma. */
+const COLON_END = /[:：—–]$/;
+const SOFT_END = /[,;،؛]$/;
 
 function contour(index: number, total: number, clause: string, character: Character) {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
@@ -286,7 +288,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
   const delivery: Delivery = {
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp((question ? 1.2 : exclaim ? 0.9 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    pitch: clamp((question ? 1.2 : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
     emotion: detectEmotion(clause) ?? "",
@@ -294,7 +296,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   /* The silence a person leaves after a sentence: longer after a full stop or a
      trailing thought, short after a comma, shortest after an exclamation — an
      excited line runs on. Clips butted together read as machine. */
-  const pause = question ? 300 : exclaim ? 260 : THOUGHT_END.test(said) ? 290
+  const pause = question ? 300 : exclaim ? 260 : COLON_END.test(said) ? 240 : THOUGHT_END.test(said) ? 290
     : /…$|\.\.\.$/.test(said) ? 360 : SOFT_END.test(said) ? 180 : 130;
   return { gain, rate, question, exclaim, last, delivery, pause };
 }

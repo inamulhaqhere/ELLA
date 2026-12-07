@@ -1113,14 +1113,18 @@ def clause_delivery(piece: str, index: int, total: int,
     # is a little under a question's, the pace a shade quicker, and an excited
     # last clause is not allowed to settle the way a closing line does.
     exclaim = tail.endswith(("!", "！"))
+    # A colon is a lead-in, not a full stop: "Teen cheezein:" rises slightly into
+    # the list it announces. It used to be shaped like a plain statement, so the
+    # announcement and the items after it all sat on one note.
+    lead = tail.endswith((":", "："))
     last = index == max(0, total - 1)
     trailing = tail.endswith("…") or tail.endswith("...")
     short = len(tail) < 26
     arc = clause_arc(index, total)
-    shape = ((1.03 if question else 1.05 if exclaim else 0.9 if last else 1.0)
+    shape = ((1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last else 1.0)
              * (0.97 if short else 1.0))
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
-    lift = 1.2 if question else 0.9 if exclaim else -0.8 if last else 0.0
+    lift = 1.2 if question else 0.9 if exclaim else 0.4 if lead else -0.8 if last else 0.0
     drift = clause_drift(text, index)
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)

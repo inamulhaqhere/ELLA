@@ -1462,7 +1462,8 @@ def test_the_hud_breaks_at_the_same_marks():
     hud = (root / "web" / "src" / "voice.ts").read_text()
     assert "const CLAUSE_PARTS = /(?<=[,;；—–])\\s+|(?<=:：)\\s+/;" in hud
     assert "—–]+[.!?…۔।؟！;；—–]*/g" in hud
-    assert "const SOFT_END = /[,;،؛:：—–]$/;" in hud
+    assert "const SOFT_END = /[,;،؛]$/;" in hud
+    assert "const COLON_END = /[:：—–]$/;" in hud
     # The same dot rule: ella.ai is not two sentences.
     assert "(\\w)\\.(?=\\w)" in hud and 'replace(/\\u2024/g, ".")' in hud
 
@@ -1600,3 +1601,24 @@ def test_the_new_cues_reach_both_providers():
     night = tts.preset("night", d)
     assert tts.minimax_emotion(night, "speech-2.8") == tts.EMOTION_MAP["seductive"]["minimax"]
     assert night.stability < tts.preset("night").stability
+
+
+def test_a_lead_in_rises_into_what_it_announces():
+    """"Teen cheezein:" was shaped like a plain statement, so the announcement
+    and the list after it sat on one note. A colon now lifts a little — over a
+    statement, well under a question — and is held longer than a comma."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    lead = tts.clause_delivery("Teen cheezein:", 0, 4, base)
+    stated = tts.clause_delivery("Teen cheezein hain.", 0, 4, base)
+    asked = tts.clause_delivery("Teen cheezein?", 0, 4, base)
+    assert stated.pitch < lead.pitch < asked.pitch
+    assert 0.6 <= lead.pace <= 1.4
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert "if (/[:：][\"'”’)\\]" in panel and "return 0.03;" in panel
+    assert "else if (/[:：—–]$/.test(s)) ms = 240;" in panel
+    assert "const COLON_END = /[:：—–]$/;" in hud
+    assert "COLON_END.test(said) ? 240" in hud
+    assert "COLON_END.test(said) ? 0.4" in hud

@@ -356,11 +356,14 @@
     if (/…$|\.\.\.$/.test(s)) ms = 230;
     else if (THOUGHT_END.test(s)) ms = 175;
     else if (QUESTION_END.test(s)) ms = 150;
-    else if (/[:—–-]$/.test(s)) ms = 120;
+    /* A colon or a dash is a lead-in: she holds it longer than a comma, because
+       what follows is being announced. It used to sit at comma length. */
+    else if (/[:：—–]$/.test(s)) ms = 240;
+    else if (/-$/.test(s)) ms = 120;
     else if (SOFT_END.test(s)) ms = 65;
     else ms = 55;
     if (OPENER.test(String(next || '').trim())) ms += 40;
-    return clamp(ms, 40, 300);
+    return clamp(ms, 40, 320);
   }
 
   /* Turn one clause into provider-ready prosody. */
@@ -374,6 +377,8 @@
     // An exclamation lifts too, a little under a question: `!` read as a full
     // stop was the flattest line in a reply.
     if (/[!！]["'”’)\]]*$/.test(s)) return 0.05;
+    // A colon announces what follows and rises into it, just under an exclamation.
+    if (/[:：]["'”’)\]]*$/.test(s)) return 0.03;
     if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) return -0.05;
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
