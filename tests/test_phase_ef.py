@@ -1465,3 +1465,42 @@ def test_the_hud_breaks_at_the_same_marks():
     assert "const SOFT_END = /[,;،؛:：—–]$/;" in hud
     # The same dot rule: ella.ai is not two sentences.
     assert "(\\w)\\.(?=\\w)" in hud and 'replace(/\\u2024/g, ".")' in hud
+
+
+def test_a_clause_sets_its_own_distance_from_the_microphone():
+    """The panel's request carries text and style only, so every clause used to
+    reach the provider with the same breath (zero) — the whole reply sat at one
+    distance. A trailing thought and a soft feeling lean in; an excited line
+    pulls back."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    plain = tts.clause_delivery("Aaj mausam accha hai.", 1, 4, base)
+    trailing = tts.clause_delivery("Suno jaan…", 1, 4, base)
+    caring = tts.clause_delivery("Aaj tum thak gaye ho.", 1, 4, base)
+    excited = tts.clause_delivery("Bahut badhiya!", 1, 4, base)
+
+    assert plain.breath < trailing.breath
+    assert plain.breath < caring.breath
+    assert excited.breath < plain.breath
+    assert all(0.0 <= d.breath <= 1.0 for d in (plain, trailing, caring, excited))
+    # A caller that asks for its own breath keeps it, and the clause adds to it.
+    asked = tts.clause_delivery("Suno jaan…", 1, 4, tts.Delivery(pace=1.0, breath=0.4))
+    assert asked.breath > trailing.breath
+
+
+def test_the_breath_reaches_the_provider_settings():
+    """A value that never leaves clause_delivery changes nothing; it has to move
+    ElevenLabs' stability and softening, which is what the listener hears."""
+    night = tts.preset("night")
+    plain = tts._apply(night, tts.Delivery(pace=1.0, pitch=0.0, breath=0.0))
+    close = tts._apply(night, tts.Delivery(pace=1.0, pitch=0.0, breath=0.6))
+    assert close.stability < plain.stability
+    assert close.softening > plain.softening
+
+
+def test_two_clauses_of_one_reply_do_not_share_a_distance():
+    """End to end through the splitter: a soft line and an excited one in the
+    same reply are not delivered at the same stability."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    pieces = tts.clauses("Sun lo… tumne kar diya! Ab aaram karo.")
+    deliveries = [tts.clause_delivery(p, i, len(pieces), base) for i, p in enumerate(pieces)]
+    assert len({round(d.breath, 3) for d in deliveries}) > 1

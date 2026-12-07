@@ -588,6 +588,12 @@ EMOTION_MAP: dict[str, dict[str, Any]] = {
     "happy":      {"minimax": "happy",   "style": 0.10, "stability": -0.04},
 }
 
+# Which feelings are said closer to the microphone and which are pushed out.
+# clause_delivery reads these to set a clause's breath, and `_apply` turns that
+# into lower stability (more variation) and more softening on the provider.
+SOFT_EMOTIONS = frozenset({"seductive", "caring", "sad", "apologetic"})
+PUSHED_EMOTIONS = frozenset({"excited", "happy", "playful", "angry", "urgent"})
+
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.
 MINIMAX_INTERJECTIONS = {
@@ -1114,8 +1120,18 @@ def clause_delivery(piece: str, index: int, total: int,
     # arrived at exactly the same pitch. Tempo is a float on every provider, so
     # the same drift rides there too: a reply no longer keeps one clock.
     pace *= 1.0 + drift * 0.08
-    breath = float(d.breath or 0.0) * (1.12 if last else 1.0) + (0.15 if trailing else 0.0)
     emotion = (d.emotion or "").strip() or infer_emotion(text)
+    # How close to the microphone this clause is said. The panel asks for no
+    # breath of its own (its request carries text and style only), so every
+    # clause used to reach ElevenLabs at the same stability and the whole answer
+    # sat at one distance from the listener. A trailing thought, a soft feeling
+    # and a short line lean in; an excited or playful one pulls back.
+    breath = (float(d.breath or 0.0) * (1.12 if last else 1.0)
+              + (0.30 if trailing else 0.0)
+              + (0.20 if emotion in SOFT_EMOTIONS else 0.0)
+              - (0.20 if exclaim or emotion in PUSHED_EMOTIONS else 0.0)
+              + (0.10 if short and not exclaim else 0.0)
+              + (0.12 if last else 0.0))
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),
                    breath=clamp(breath, 0.0, 1.0), emotion=emotion)
 
