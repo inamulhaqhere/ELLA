@@ -159,15 +159,22 @@ export function getCharacter(): Character | "auto" {
   return s.auto ? "auto" : s.character;
 }
 
-/* Split on sentence ends, then on commas once a sentence runs long: shorter
-   pieces are what let the voice turn and breathe like a person. */
+/* Split on sentence ends, then on the marks a person actually stops at once a
+   sentence runs long — a semicolon, a dash, a comma, and a colon followed by a
+   space (never 12:30 or https:). Shorter pieces are what let the voice turn and
+   breathe like a person. */
+const CLAUSE_PARTS = /(?<=[,;；—–])\s+|(?<=:：)\s+/;
+
 function clauses(text: string): string[] {
   const out: string[] = [];
-  for (const sentence of text.replace(/\s+/g, " ").match(/[^.!?…۔।؟！]+[.!?…۔।؟！]*/g) ?? []) {
-    const s = sentence.trim();
+  /* A dot inside a word is not a sentence end (ella.ai, file.txt, 3.5): mask it
+     before splitting and put it back afterwards. */
+  const flat = text.replace(/\s+/g, " ").replace(/(\w)\.(?=\w)/g, "$1\u2024");
+  for (const sentence of flat.match(/[^.!?…۔।؟！;；—–]+[.!?…۔।؟！;；—–]*/g) ?? []) {
+    const s = sentence.trim().replace(/\u2024/g, ".");
     if (!s) continue;
     if (s.length <= 120) { out.push(s); continue; }
-    const parts = s.split(/(?<=,)\s+/);
+    const parts = s.split(CLAUSE_PARTS);
     let buf = "";
     for (const p of parts) {
       if ((buf + " " + p).trim().length > 120 && buf) { out.push(buf.trim()); buf = p; } else buf = (buf + " " + p).trim();
@@ -242,7 +249,7 @@ const THOUGHT_END = /[.!۔।！。]$/;
 /* `!` is separated from a full stop: an exclamation lifts and runs on instead of
    settling like the end of a statement (same rule as clause_delivery). */
 const EXCLAIM_END = /[!！]$/;
-const SOFT_END = /[,;،؛]$/;
+const SOFT_END = /[,;،؛:：—–]$/;
 
 function contour(index: number, total: number, clause: string, character: Character) {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted

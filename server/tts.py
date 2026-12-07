@@ -990,16 +990,27 @@ def metrics() -> dict[str, Any]:
 
 
 # ── streaming ───────────────────────────────────────────────
-CLAUSE_SPLIT = "。！？؟.!?…\n۔।"
+# A person stops at more than a full stop: a semicolon, a dash and a colon each
+# open a beat. They were absent here, so "Teen cheezein: pehla ... — aur doosra"
+# arrived as one long clause with a single flat delivery.
+CLAUSE_BREAK = "。！？؟.!?…\n۔।;；—–"
+CLAUSE_SOFT = ":："          # a break only when a space follows (never 12:30, https:)
+CLAUSE_SPLIT = CLAUSE_BREAK + CLAUSE_SOFT
 
 
 def clauses(text: str, limit: int = 220) -> list[str]:
     """Split into speakable clauses at real punctuation, never mid-word."""
     out: list[str] = []
     buf = ""
-    for ch in (text or ""):
+    src = text or ""
+    for i, ch in enumerate(src):
         buf += ch
-        if ch in CLAUSE_SPLIT:
+        hard = ch in CLAUSE_BREAK
+        # A dot inside a word is not a sentence end: ella.ai, file.txt, 3.5.
+        if hard and ch == "." and i + 1 < len(src) and (src[i + 1].isalnum() or src[i + 1] == "_"):
+            hard = False
+        soft = ch in CLAUSE_SOFT and (i + 1 >= len(src) or src[i + 1].isspace())
+        if hard or soft:
             if buf.strip():
                 out.append(buf.strip())
             buf = ""

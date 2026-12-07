@@ -1431,3 +1431,37 @@ def test_both_clients_carry_the_exclamation_rule():
     assert "const EXCLAIM_END = /[!！]$/;" in hud
     assert "const exclaim = EXCLAIM_END.test(said);" in hud
     assert "exclaim ? 0.9" in hud and "exclaim ? 1.05" in hud
+
+
+def test_a_list_pauses_at_its_own_marks():
+    """A person stops at a semicolon, a dash and a colon, not only at a full
+    stop. Those marks were absent from the splitter, so a spoken list —
+    "Teen cheezein: pehla ... ; doosra ... — teesra" — arrived as one long
+    clause with a single flat delivery and no beat between the items."""
+    parts = tts.clauses("Teen cheezein: pehla kaam; doosra kaam — teesra kaam.")
+    assert parts == ["Teen cheezein:", "pehla kaam;", "doosra kaam —", "teesra kaam."]
+    assert not any("; " in p or ": " in p for p in parts)
+
+
+def test_a_colon_only_breaks_when_a_space_follows():
+    """12:30 and https: are not beats. Splitting there would cut a number or a
+    link in half and say it wrong."""
+    assert tts.clauses("Meeting 12:30 baje hai.") == ["Meeting 12:30 baje hai."]
+    assert tts.clauses("Dekho https://ella.ai par.") == ["Dekho https://ella.ai par."]
+    assert tts.clauses("Suno: sab theek hai.") == ["Suno:", "sab theek hai."]
+    # A dot inside a word is not a sentence end either: she used to say
+    # "Dekho https://ella." and then "ai par." with a pause in the middle.
+    assert tts.clauses("Pi 3.14 hai.") == ["Pi 3.14 hai."]
+    assert tts.clauses("Dekho https://ella.ai/file.txt par.") == ["Dekho https://ella.ai/file.txt par."]
+
+
+def test_the_hud_breaks_at_the_same_marks():
+    """web/src/voice.ts splits her reply itself; the same marks must be there,
+    with the same colon rule, or the two voices breathe in different places."""
+    root = Path(__file__).resolve().parents[1]
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert "const CLAUSE_PARTS = /(?<=[,;；—–])\\s+|(?<=:：)\\s+/;" in hud
+    assert "—–]+[.!?…۔।؟！;；—–]*/g" in hud
+    assert "const SOFT_END = /[,;،؛:：—–]$/;" in hud
+    # The same dot rule: ella.ai is not two sentences.
+    assert "(\\w)\\.(?=\\w)" in hud and 'replace(/\\u2024/g, ".")' in hud
