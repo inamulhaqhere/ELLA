@@ -1720,3 +1720,18 @@ def test_a_written_rupee_abbreviation_is_said_as_a_word():
     assert tts.speakable("rs 99") == "99 rupees"
     assert tts.speakable("Roshan 500") == "Roshan 500"
     assert tts.speakable("₹500") == "500 rupees"
+
+
+def test_the_panel_splits_a_spoken_list_like_the_server_and_hud():
+    """The panel's own splitter took only . ! ? … as sentence ends, so on its
+    buffered and browser paths "Teen cheezein: pehla; doosra — teesra" stayed one
+    long breath while the server and the HUD split it. It now breaks at the same
+    marks, keeps 12:30 whole, and the comma merge cannot re-join a list."""
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "js" / "voice.js").read_text()
+    body = src.split("function splitSentences(", 1)[1].split("function ", 1)[0]
+    assert "const safe = clean.replace(/(\\w):(?=[\\w/])/g, '$1\\u2236');" in body
+    assert "s.split(/(?<=[;；—–:])\\s+/)" in body
+    assert "const s = p.trim().replace(/\\u2236/g, ':');" in body
+    # The merge keeps its 60-character rule but skips a beat on either side.
+    assert "const beat = /[;；—–:：]" in body and "if (buf && !beat &&" in body

@@ -272,13 +272,25 @@
   function splitSentences(text) {
     const clean = String(text).replace(/\s+/g, ' ').replace(/؟/g, '?').replace(/！/g, '!').trim();
     if (!clean) return [];
-    const parts = clean.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
+    /* A colon inside a word or a number is not a beat (12:30, https://): it is
+       masked here and put back on every piece below. */
+    const safe = clean.replace(/(\w):(?=[\w/])/g, '$1\u2236');
+    const sentences = safe.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
+    /* The same marks the server (clauses) and the HUD (CLAUSE_PARTS) split on: a
+       semicolon, a dash and a colon each open a beat. They were absent here, so
+       "Teen cheezein: pehla; doosra — teesra" was shaped as one long breath on
+       this path while the other two split it. */
+    const parts = [];
+    for (const s of sentences) for (const q of s.split(/(?<=[;；—–:])\s+/)) if (q.trim()) parts.push(q.trim());
     const out = [];
     let buf = '';
     for (const p of parts) {
-      const s = p.trim();
+      const s = p.trim().replace(/\u2236/g, ':');
       if (!s) continue;
-      if (buf && (buf + ' ' + s).length < 60) { buf += ' ' + s; continue; }
+      /* The merge below is for a comma inside one sentence; it must not re-join
+         an announced list, where the beat is what makes the list audible. */
+      const beat = /[;；—–:：]["'”’)\]]*$/.test(s) || /[;；—–:：]["'”’)\]]*$/.test(buf);
+      if (buf && !beat && (buf + ' ' + s).length < 60) { buf += ' ' + s; continue; }
       if (buf) out.push(buf);
       buf = s;
     }
