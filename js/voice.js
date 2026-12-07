@@ -1173,6 +1173,12 @@
              breathed at the full stops. */
           const gap = prevClause ? pauseAfter(prevClause, msg.clause || '') : 0;
           const at = Math.max(ctx.currentTime + 0.04, nextStart + gap / 1000);
+          /* Loudness per clause, which the buffered path gets from
+             setClauseLevel: a soft line came out as loud as an excited one on
+             this path because the shared node was never set. */
+          try {
+            level.gain.setValueAtTime(clauseGain(msg.clause || '', prevClause ? 1 : 0, false), at);
+          } catch (e) { /* ignore */ }
           try { src.start(at); } catch (e) { /* ignore */ }
           nextStart = at + buf.duration;
           prevClause = msg.clause || '';

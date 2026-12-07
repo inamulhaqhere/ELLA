@@ -1622,3 +1622,17 @@ def test_a_lead_in_rises_into_what_it_announces():
     assert "const COLON_END = /[:：—–]$/;" in hud
     assert "COLON_END.test(said) ? 240" in hud
     assert "COLON_END.test(said) ? 0.4" in hud
+
+
+def test_the_streamed_path_sets_each_clause_loudness():
+    """The buffered path calls setClauseLevel per clause; the stream only ever
+    connected frames to the shared node, so a quiet trailing thought played as
+    loud as an excited line. The stream now sets the level at each frame's own
+    start time, from the same clauseGain the buffered path uses."""
+    root = Path(__file__).resolve().parents[1]
+    src = (root / "js" / "voice.js").read_text()
+    stream = src.split("async function streamEleven(", 1)[1].split("async function speak(", 1)[0]
+    assert "level.gain.setValueAtTime(" in stream
+    assert "level.gain.setValueAtTime(clauseGain(msg.clause || '', prevClause ? 1 : 0, false), at);" in stream
+    # The buffered path keeps using the same helper.
+    assert "setClauseLevel(shaped.emotion || overall, clauseGain(shaped.text, i, i === shapedClauses.length - 1));" in src
