@@ -1779,3 +1779,12 @@ def test_she_hears_a_tired_user_in_every_phrasing():
         assert d.breath > 0.1, line
     plain = tts.clause_delivery("Mausam theek hai.", 1, 3, tts.Delivery(pace=1.0, pitch=0.0))
     assert plain.emotion == ""
+
+
+def test_her_own_sample_lines_carry_their_feeling():
+    """The two lines the panel offers as "hear a mood" previews were read in her
+    flat voice outside the preview: "intezaar" and the tea-and-sit-down line
+    were not cues, so the very sentences that demo a feeling had none."""
+    assert tts.infer_emotion("Aa jao, raat ho gayi hai… main tumhara intezaar kar rahi hoon.") == "seductive"
+    assert tts.infer_emotion("Chai bana li hai, baith jao — batao kya chal raha hai?") == "caring"
+    assert tts.infer_emotion("Mausam theek hai.") == ""

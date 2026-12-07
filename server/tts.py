@@ -564,10 +564,18 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   # "Tumhe bahut miss kar rahi thi". The bare word scored only 1,
                   # so those lines were read in her neutral voice.
                   "pyar karti", "pyar karta", "tumse pyar", "miss kar rahi", "tumhare bina",
-                  "dil karta", "close to me"),
+                  "dil karta", "close to me",
+                  # Her own preview line: "Aa jao, raat ho gayi hai… main tumhara
+                  # intezaar kar rahi hoon." The bare "jaan"/"pyar" never came up,
+                  # so the line she offers as seductive was read neutral.
+                  "intezaar", "raat ho gayi"),
     "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
-               "koi baat nahi", "ro mat", "honsla", "sambhal jaoge"),
+               "koi baat nahi", "ro mat", "honsla", "sambhal jaoge",
+               # Her own warm preview line: "Chai bana li hai, baith jao — batao
+               # kya chal raha hai?" None of those words were cues, so it was
+               # said in the same flat voice as a status report.
+               "baith jao", "chai bana", "kya chal raha"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
     "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
