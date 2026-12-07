@@ -210,7 +210,8 @@ const SOUNDABLE: Record<string, true> = Object.fromEntries(
    reply sounds the same in the classic panel and the HUD. */
 const EMOTION_WORDS: Record<string, string[]> = {
   seductive: ["bed", "night", "miss", "close", "alone", "stay", "babe", "darling", "love", "hold",
-    "dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "close to me"],
+    "dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "close to me",
+    "pyar karti", "pyar karta", "tumse pyar", "miss kar rahi", "tumhare bina", "dil karta"],
   playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist",
     "mazaa", "mazedaar", "kya baat", "wah wah", "acha joke"],
   caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe",
@@ -225,8 +226,9 @@ const EMOTION_WORDS: Record<string, string[]> = {
     "abhi", "turant", "jaldi", "right now"],
   focused: ["code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"],
   sad: ["udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta",
-    "feel sad", "so sad"],
-  happy: ["khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri"],
+    "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"],
+  happy: ["khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
+    "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"],
 };
 
 /* Which clause is said with which feeling. Null means "leave the preset alone". */

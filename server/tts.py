@@ -540,7 +540,12 @@ INTERJECTION_MODELS = ("speech-2.8",)
 # Words that carry a feeling. The assistant speaks Hinglish, so the cues are too:
 # "dil se" and "paas aao" matter as much as "close" and "love".
 EMOTION_CUES: dict[str, tuple[str, ...]] = {
-    "seductive": ("dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "babe", "darling", "love", "close to me"),
+    "seductive": ("dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "babe", "darling", "love",
+                  # The sentences she actually says: "Main tumse pyar karti hoon",
+                  # "Tumhe bahut miss kar rahi thi". The bare word scored only 1,
+                  # so those lines were read in her neutral voice.
+                  "pyar karti", "pyar karta", "tumse pyar", "miss kar rahi", "tumhare bina",
+                  "dil karta", "close to me"),
     "caring": ("aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge"),
@@ -551,8 +556,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
     "focused": ("code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"),
     # A sad or glad line used to stay neutral: neither feeling had a single cue,
     # so a Hinglish condolence was read in the ordinary voice.
-    "sad": ("udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta", "feel sad", "so sad"),
-    "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri"),
+    "sad": ("udaas", "udaasi", "bura laga", "dil bhar", "afsoos", "rona", "rone", "akela", "miss karta",
+            "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa"),
+    "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
+              "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
 }
 
 

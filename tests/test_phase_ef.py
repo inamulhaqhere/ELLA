@@ -1571,3 +1571,32 @@ def test_the_streamed_voice_leaves_the_same_gap_as_the_buffered_one():
     # The gap is computed from the clause text the server puts on every frame.
     server = (root / "server" / "tts.py").read_text()
     assert '"clause": piece' in server
+
+
+def test_her_loving_and_glad_lines_reach_the_voice():
+    """"Pyар" and "miss" are four letters, so the scorer gave them one point
+    against a threshold of two: "Main tumse pyar karti hoon" and "Tumhe bahut
+    miss kar rahi thi" were read in her neutral voice. The phrase, not the bare
+    word, is what carries the feeling."""
+    want = {
+        "Main tumse pyar karti hoon.": "seductive",
+        "Main tumhe bahut miss kar rahi thi, aur tum?": "seductive",
+        "Tumhare bina din nahi katta.": "seductive",
+        "Main bahut khush hoon aaj.": "happy",
+        "Tumne mujhe dhoka diya.": "sad",
+    }
+    for line, feeling in want.items():
+        assert tts.infer_emotion(line) == feeling, line
+    # And the plain sentences stay plain.
+    for line in ("Mausam aaj theek hai.", "Do baj gaye.", "File save ho gayi."):
+        assert tts.infer_emotion(line) == "", line
+
+
+def test_the_new_cues_reach_both_providers():
+    """A feeling that only changes the pitch is half a feeling: it has to reach
+    ElevenLabs' stability/style and MiniMax's emotion field."""
+    d = tts.clause_delivery("Main tumse pyar karti hoon.", 0, 2, tts.Delivery(pace=1.0, pitch=0.0))
+    assert d.emotion == "seductive" and d.breath > 0.0
+    night = tts.preset("night", d)
+    assert tts.minimax_emotion(night, "speech-2.8") == tts.EMOTION_MAP["seductive"]["minimax"]
+    assert night.stability < tts.preset("night").stability
