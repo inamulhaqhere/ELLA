@@ -1504,3 +1504,22 @@ def test_two_clauses_of_one_reply_do_not_share_a_distance():
     pieces = tts.clauses("Sun lo… tumne kar diya! Ab aaram karo.")
     deliveries = [tts.clause_delivery(p, i, len(pieces), base) for i, p in enumerate(pieces)]
     assert len({round(d.breath, 3) for d in deliveries}) > 1
+
+
+def test_her_comfort_lines_are_read_as_caring():
+    """The lines ELLA says most — "ghabrao mat", "main hoon na", "tension mat
+    lo" — had no cue at all, so a condolence was delivered in the same flat
+    voice as a status update. Each one is now a caring clause."""
+    for line in ("Ghabrao mat, main hoon na.",
+                 "Tension mat lo, sab theek ho jayega.",
+                 "Koi baat nahi, main sambhal jaoge?"):
+        assert tts.infer_emotion(line) == "caring", line
+        d = tts.clause_delivery(line, 0, 2, tts.Delivery(pace=1.0, pitch=0.0))
+        assert d.emotion == "caring" and d.breath > 0.0, line
+
+
+def test_a_plain_line_still_infers_no_feeling():
+    """The new cues must not turn everything soft: an ordinary sentence keeps
+    its neutral read."""
+    for line in ("Mausam aaj theek hai.", "File save ho gayi.", "Do baj gaye."):
+        assert tts.infer_emotion(line) == "", line

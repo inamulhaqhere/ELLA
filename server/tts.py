@@ -541,7 +541,9 @@ INTERJECTION_MODELS = ("speech-2.8",)
 # "dil se" and "paas aao" matter as much as "close" and "love".
 EMOTION_CUES: dict[str, tuple[str, ...]] = {
     "seductive": ("dil se", "jaan", "pyar", "paas aao", "raat ko", "miss kiya", "babe", "darling", "love", "close to me"),
-    "caring": ("aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired", "rest well", "breathe"),
+    "caring": ("aram", "thak gaye", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
+               "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
+               "koi baat nahi", "ro mat", "honsla", "sambhal jaoge"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
     "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
