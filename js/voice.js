@@ -371,7 +371,10 @@
   function clausePitchOffset(text, index, isLast) {
     const s = String(text || '');
     if (/[?؟？]["'”’)]*$/.test(s)) return 0.06;
-    if (/[.!۔।！。]["'"”’)]*$/.test(s) && isLast) return -0.05;
+    // An exclamation lifts too, a little under a question: `!` read as a full
+    // stop was the flattest line in a reply.
+    if (/[!！]["'”’)\]]*$/.test(s)) return 0.05;
+    if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) return -0.05;
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
     return (h / 997 - 0.5) * 0.06 + (index % 2 ? 0.012 : -0.012);
@@ -384,10 +387,14 @@
 
     // emotional arc: lean in through the first beat, settle by the end
     const arc = human ? intensityArc(index || 0, total || 1) : 1;
+    // An excited line does not settle: `!` keeps its lift and its pace even when
+    // it closes the reply.
+    const exclaim = /[!！]["'”’)\]]*$/.test(String(clause || '').trim());
     // sentence-final decay: the last clause of a thought softens
-    const decay = human && isLast ? 0.96 : 1;
+    const decay = human && isLast && !exclaim ? 0.96 : 1;
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
-    const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter, 0.6, 1.4);
+    const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter
+      * (human && exclaim ? 1.04 : 1), 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
     const contour = human ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) : 0;
     const pitch = clamp((base + contour) * arc, -1, 1);
@@ -490,10 +497,14 @@
      replayed line keeps the same shape. */
   function clauseGain(text, index, isLast) {
     const s = String(text || '');
+    // An exclamation is louder than the line around it, and it does not fade
+    // out the way a closing statement does.
+    const exclaim = /[!！]["'”’)\]]*$/.test(s);
     let g = 1;
     if (index > 0) g -= 0.04;
     if (/\?["'”’)]*$/.test(s)) g += 0.06;
-    if (isLast) g -= 0.1;
+    if (exclaim) g += 0.05;
+    if (isLast && !exclaim) g -= 0.1;
     if (s.length < 18) g -= 0.03;
     return clamp(g, 0.78, 1.08);
   }

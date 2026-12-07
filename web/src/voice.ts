@@ -239,6 +239,9 @@ const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
    treats these as ends, so the lift and the pause must too. */
 const QUESTION_END = /[?؟？]$/;
 const THOUGHT_END = /[.!۔।！。]$/;
+/* `!` is separated from a full stop: an exclamation lifts and runs on instead of
+   settling like the end of a statement (same rule as clause_delivery). */
+const EXCLAIM_END = /[!！]$/;
 const SOFT_END = /[,;،؛]$/;
 
 function contour(index: number, total: number, clause: string, character: Character) {
@@ -246,27 +249,30 @@ function contour(index: number, total: number, clause: string, character: Charac
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
   const said = clause.trim().replace(/[)\]"'”’»]+$/, "");
   const question = QUESTION_END.test(said);
+  const exclaim = EXCLAIM_END.test(said);
   const last = index === total - 1;
   const trailing = /…$/.test(said);
   const short = said.length < 26;
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
-  const gain = question ? 1.06 : last ? 0.86 : index === 0 ? 1 : 0.94;
-  const rate = question ? 1.03 : last ? 0.9 : 1;
-  /* A question lifts, a closing line settles and slows, a short line is said
-     softer — the same moves a person makes across one reply. */
-  const arc = index === 0 ? 1 : last ? 0.92 : 0.97;
+  const gain = question ? 1.06 : exclaim ? 1.08 : last ? 0.86 : index === 0 ? 1 : 0.94;
+  const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
+  /* A question lifts, an exclamation lifts and runs on, a closing line settles
+     and slows, a short line is said softer — the same moves a person makes
+     across one reply. An excited line keeps its energy to the end. */
+  const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
   const delivery: Delivery = {
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp((question ? 1.2 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    pitch: clamp((question ? 1.2 : exclaim ? 0.9 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
     emotion: detectEmotion(clause) ?? "",
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a
-     trailing thought, short after a comma. Clips butted together read as machine. */
-  const pause = QUESTION_END.test(said) ? 300 : THOUGHT_END.test(said) ? 290
+     trailing thought, short after a comma, shortest after an exclamation — an
+     excited line runs on. Clips butted together read as machine. */
+  const pause = question ? 300 : exclaim ? 260 : THOUGHT_END.test(said) ? 290
     : /…$|\.\.\.$/.test(said) ? 360 : SOFT_END.test(said) ? 180 : 130;
-  return { gain, rate, question, last, delivery, pause };
+  return { gain, rate, question, exclaim, last, delivery, pause };
 }
 
 type Graph = { ctx: AudioContext; master: GainNode; warm: BiquadFilterNode; bus: DynamicsCompressorNode };
@@ -358,7 +364,7 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     const slow = style === "night" ? 0.9 : style === "playful" ? 1.07 : 1;
     u.lang = s.lang;
     u.rate = slow * c.rate;
-    u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02) + (c.question ? 0.08 : c.last ? -0.06 : 0);
+    u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02) + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last ? -0.06 : 0);
     u.volume = Math.min(1, c.gain);
     const voices = speechSynthesis.getVoices();
     const want = voices.find((v) => v.lang === s.lang && /female|samantha|aria|zira|swara|google uk english female/i.test(v.name))

@@ -1387,3 +1387,47 @@ def test_the_hud_hears_every_feeling_the_server_can():
         window = block[1].split("]", 1)[0]
         missing = [c for c in cues if c not in window]
         assert not missing, f"{name}: HUD cannot hear {missing}"
+
+
+def test_an_exclamation_lifts_and_runs_on():
+    """`!` used to be shaped exactly like a full stop, so "Yay! Ho gaya!" was
+    recited flat. A person lifts her voice and pushes an excited line on."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    told = tts.clause_delivery("Yay! Ho gaya!", 0, 2, base)
+    stated = tts.clause_delivery("Ho gaya.", 0, 2, base)
+    asked = tts.clause_delivery("Ho gaya?", 0, 2, base)
+    assert told.pitch > stated.pitch
+    assert asked.pitch > told.pitch          # a question still lifts most
+    assert told.pace > stated.pace           # and an excited line runs on
+    assert 0.6 <= told.pace <= 1.4 and -6 <= told.pitch <= 6
+
+
+def test_an_excited_last_clause_does_not_settle():
+    """The closing line settles and slows; an excited one keeps its energy to
+    the end, so "Chalo shuru karte hain!" is not read as "Chalo shuru karte hain."."""
+    base = tts.Delivery(pace=1.0, pitch=0.0)
+    excited = tts.clause_delivery("Chalo shuru karte hain!", 2, 3, base)
+    closed = tts.clause_delivery("Chalo shuru karte hain.", 2, 3, base)
+    assert excited.pitch > closed.pitch
+    assert excited.pace > closed.pace
+    # A quoted or bracketed exclamation is the same mark, same lift.
+    quoted = tts.clause_delivery('"Chalo shuru karte hain!"', 2, 3, base)
+    assert abs(quoted.pitch - excited.pitch) < 0.02
+    assert tts.spoken_tail('"Yay!"').endswith("!")
+
+
+def test_both_clients_carry_the_exclamation_rule():
+    """The panel and the HUD shape her voice themselves when the server is not
+    speaking; if either keeps `!` as a full stop the two voices disagree."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+
+    lift = panel.split("function clausePitchOffset(", 1)[1].split("function ", 1)[0]
+    assert "/[!！][" in lift and "return 0.05;" in lift
+    assert "const exclaim = /[!！][" in panel
+    assert "const decay = human && isLast && !exclaim ? 0.96 : 1;" in panel
+
+    assert "const EXCLAIM_END = /[!！]$/;" in hud
+    assert "const exclaim = EXCLAIM_END.test(said);" in hud
+    assert "exclaim ? 0.9" in hud and "exclaim ? 1.05" in hud

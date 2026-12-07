@@ -1074,20 +1074,27 @@ def clause_delivery(piece: str, index: int, total: int,
 
     The HUD shapes the same way client-side (shape() in js/voice.js) so a stream
     from this server and a stream from the browser sound alike: a question lifts,
-    the closing line settles and slows, a short line is said softer, the middle
-    of the reply leans in, and no two clauses sit on the same note.
+    an exclamation lifts and runs on, the closing line settles and slows, a short
+    line is said softer, the middle of the reply leans in, and no two clauses sit
+    on the same note.
     """
     d = base or Delivery()
     text = (piece or "").strip()
     tail = spoken_tail(text)
     question = tail.endswith(("?", "؟", "？"))
+    # `!` used to be shaped exactly like a full stop, so "Yay! Ho gaya!" was read
+    # as a statement. A person lifts her voice and pushes the line on: the lift
+    # is a little under a question's, the pace a shade quicker, and an excited
+    # last clause is not allowed to settle the way a closing line does.
+    exclaim = tail.endswith(("!", "！"))
     last = index == max(0, total - 1)
     trailing = tail.endswith("…") or tail.endswith("...")
     short = len(tail) < 26
     arc = clause_arc(index, total)
-    shape = (1.03 if question else 0.9 if last else 1.0) * (0.97 if short else 1.0)
+    shape = ((1.03 if question else 1.05 if exclaim else 0.9 if last else 1.0)
+             * (0.97 if short else 1.0))
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
-    lift = 1.2 if question else -0.8 if last else 0.0
+    lift = 1.2 if question else 0.9 if exclaim else -0.8 if last else 0.0
     drift = clause_drift(text, index)
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)
