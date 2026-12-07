@@ -429,6 +429,18 @@
      lifts at a question and settles at the end of a thought. Deterministic on
      purpose: the same line must sound the same twice, or a replayed sentence
      wobbles. */
+  /* A question lifts, but not by the same amount in every feeling: a tired or sad
+     question rises barely at all, an excited one nearly sings. The same numbers
+     as clause_delivery() in server/tts.py, so both paths bend the same way. */
+  const SOFT_FEELINGS = new Set(['seductive', 'caring', 'sad', 'apologetic', 'tired']);
+  const PUSHED_FEELINGS = new Set(['excited', 'happy', 'playful', 'urgent', 'annoyed']);
+
+  function askScale(emo) {
+    if (SOFT_FEELINGS.has(emo)) return 0.71;
+    if (PUSHED_FEELINGS.has(emo)) return 1.21;
+    return 1;
+  }
+
   function clausePitchOffset(text, index, isLast) {
     const s = String(text || '');
     if (/[?؟？]["'”’)]*$/.test(s)) return 0.06;
@@ -465,7 +477,9 @@
     const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
-    const contour = human ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) : 0;
+    const contour = human
+      ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) * (question ? askScale(emo) : 1)
+      : 0;
     const pitch = clamp((base + contour) * arc, -1, 1);
     const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc, 0, 1);
 

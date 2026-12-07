@@ -295,6 +295,18 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
 /* How much quieter or louder a feeling is said. The panel shaped this and the
    HUD did not, so her seductive line dropped 28% on the desktop and stayed at
    full level on the phone. Same numbers in both places. */
+/* A question lifts, but not by the same amount in every feeling: a tired or sad
+   question rises barely at all, an excited one nearly sings. The same numbers as
+   clause_delivery() in server/tts.py and askScale() in js/voice.js. */
+const SOFT_FEELINGS = new Set(["seductive", "caring", "sad", "apologetic", "tired"]);
+const PUSHED_FEELINGS = new Set(["excited", "happy", "playful", "urgent", "annoyed"]);
+
+function askLift(feeling: string): number {
+  if (SOFT_FEELINGS.has(feeling)) return 1.02;
+  if (PUSHED_FEELINGS.has(feeling)) return 1.74;
+  return 1.2;
+}
+
 const EMOTION_GAIN: Record<string, number> = {
   seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
   playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
@@ -335,7 +347,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
   const delivery: Delivery = {
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp((question ? 1.2 : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    pitch: clamp((question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
     emotion: feeling,

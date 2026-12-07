@@ -1212,7 +1212,12 @@ def clause_delivery(piece: str, index: int, total: int,
     shape = ((1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last else 1.0)
              * (0.97 if short else 1.0))
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
-    lift = 1.2 if question else 0.9 if exclaim else 0.4 if lead else -0.8 if last else 0.0
+    emotion = (d.emotion or "").strip() or infer_emotion(text)
+    # A question lifts, but not by the same amount whatever she is feeling: a
+    # tired or sad question rises barely at all, an excited one nearly sings. The
+    # lift used to be a flat 1.2 semitones for every feeling.
+    ask = 0.85 if emotion in SOFT_EMOTIONS else 1.45 if emotion in PUSHED_EMOTIONS else 1.2
+    lift = ask if question else 0.9 if exclaim else 0.4 if lead else -0.8 if last else 0.0
     drift = clause_drift(text, index)
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)
@@ -1221,7 +1226,6 @@ def clause_delivery(piece: str, index: int, total: int,
     # arrived at exactly the same pitch. Tempo is a float on every provider, so
     # the same drift rides there too: a reply no longer keeps one clock.
     pace *= 1.0 + drift * 0.08
-    emotion = (d.emotion or "").strip() or infer_emotion(text)
     # How close to the microphone this clause is said. The panel asks for no
     # breath of its own (its request carries text and style only), so every
     # clause used to reach ElevenLabs at the same stability and the whole answer

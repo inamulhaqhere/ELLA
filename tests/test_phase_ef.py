@@ -1843,3 +1843,35 @@ def test_the_new_feelings_reach_every_voice_path():
     for name in ("tired", "annoyed"):
         assert f"    {name}: {{" in panel, f"the panel has no {name} profile"
         assert f"  {name}:" in hud, f"the HUD has no {name} gain"
+
+
+def test_a_tired_question_lifts_less_than_a_glad_one():
+    """The question lift was a flat 1.2 semitones for every feeling, so a tired
+    or sad question rose like an excited one and the feeling was carried by the
+    words alone."""
+    plain = tts.clause_delivery("Kya karun?", 0, 2).pitch
+    tired = tts.clause_delivery("Kya karun?", 0, 2, tts.Delivery(emotion="tired")).pitch
+    glad = tts.clause_delivery("Kya karun?", 0, 2, tts.Delivery(emotion="excited")).pitch
+    assert tired < plain < glad
+    # A statement has no question lift to scale, so the feeling does not move it.
+    quiet = tts.clause_delivery("Sab theek hai.", 0, 2, tts.Delivery(emotion="tired")).pitch
+    bright = tts.clause_delivery("Sab theek hai.", 0, 2, tts.Delivery(emotion="excited")).pitch
+    assert quiet == bright
+
+
+def test_the_panel_and_the_hud_scale_the_question_lift_too():
+    """A rule only the server knows makes the same reply bend differently on the
+    panel and on the phone."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert "function askScale(" in panel and "askScale(emo)" in panel
+    assert "function askLift(" in hud and "askLift(feeling)" in hud
+    soft_panel = panel.split("const SOFT_FEELINGS")[1].split(";")[0]
+    soft_hud = hud.split("const SOFT_FEELINGS")[1].split(";")[0]
+    pushed_panel = panel.split("const PUSHED_FEELINGS")[1].split(";")[0]
+    pushed_hud = hud.split("const PUSHED_FEELINGS")[1].split(";")[0]
+    for name in tts.SOFT_EMOTIONS:
+        assert f"'{name}'" in soft_panel and f'"{name}"' in soft_hud, name
+    for name in tts.PUSHED_EMOTIONS - {"angry"}:
+        assert f"'{name}'" in pushed_panel and f'"{name}"' in pushed_hud, name
