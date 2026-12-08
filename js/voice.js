@@ -312,6 +312,19 @@
       .replace(/\s*\+\s*/g, ' plus ')
       // a run of dots is one pause, not a longer silence (mirrors speakable())
       .replace(/\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*/g, '… ')
+      // Indian digit grouping is not speech: "1,00,000" was read as commas.
+      // Only a real grouping is joined (English 1,000,000, Indian 1,00,000);
+      // an ambiguous "12,30" keeps its comma (mirrors speakable()).
+      .replace(/(?<![\d.])\d[\d,]*(?:\.\d+)?(?![\d])/g, (num) => {
+        if (!num.includes(',')) return num;
+        const whole = num.split('.')[0];
+        if (/^\d{1,3}(?:,\d{3})+$/.test(whole) || /^\d{1,2}(?:,\d{2})*,\d{3}$/.test(whole)) {
+          return num.replace(/,/g, '');
+        }
+        return num;
+      })
+      // A unit against the number is a unit once it has a space: "3km", "4GB".
+      .replace(/(\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|mbps|ms|hrs?|mins?|secs?)\b/gi, '$1 $2')
       .replace(/\s+([,.;:!?…])/g, '$1')
       .replace(/\s{2,}/g, ' ')
       .trim();

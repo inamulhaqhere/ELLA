@@ -78,6 +78,23 @@ SUPPORTED_TAGS = frozenset({
 })
 _TAG = re.compile(r"\[([^\[\]]{1,40})\]")
 
+# A number as written, commas included, and the two groupings a person means:
+# English 1,000,000 and Indian 1,00,000. Anything else ("12,30") keeps its comma.
+_NUMBER = re.compile(r"(?<![\d.])\d[\d,]*(?:\.\d+)?(?![\d])")
+_GROUP_EN = re.compile(r"\d{1,3}(?:,\d{3})+")
+_GROUP_IN = re.compile(r"\d{1,2}(?:,\d{2})*,\d{3}")
+
+
+def _ungroup(m: "re.Match[str]") -> str:
+    """Drop the commas that are grouping, and only those."""
+    num = m.group(0)
+    if "," not in num:
+        return num
+    whole = num.split(".")[0]
+    if _GROUP_EN.fullmatch(whole) or _GROUP_IN.fullmatch(whole):
+        return num.replace(",", "")
+    return num
+
 
 _FENCE = re.compile(r"```[\s\S]*?```")
 _CODE = re.compile(r"`([^`]+)`")
@@ -144,6 +161,15 @@ def speakable(text: str) -> str:
     # A run of dots ("aa......... phir") is one pause, not a longer silence or a
     # string of dots read as letters. "1.5" keeps its single dot.
     s = re.sub(r"\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*", "… ", s)
+    # An amount grouped the Indian way ("₹1,00,000", "2,50,000 log") was left to
+    # the engine, which takes each comma as a pause: "one, zero zero, zero zero
+    # zero". Only a real grouping is joined — English 1,000,000 or Indian
+    # 1,00,000 — so an ambiguous "12,30" keeps its comma.
+    s = _NUMBER.sub(_ungroup, s)
+    # A unit written against the number ("3km", "4GB", "250ml") is spelled out
+    # letter by letter by some engines; one space makes it a unit again.
+    s = re.sub(r"(?<=\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|GBps|mbps|ms|hrs?|mins?|secs?)\b",
+               r" \1", s, flags=re.I)
     s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 

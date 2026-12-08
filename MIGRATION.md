@@ -226,6 +226,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 81 | The panel and the phone chose the browser's fallback voice by two different rules. The phone searched female names under an exact language and knew no Indian ones, so a phone whose only female voice is `en-IN` (setting `en-US`) picked the default — often a male voice — while the panel picked the warm one. `pickBrowserVoice()` in `web/src/voice.ts` now carries the panel's list (kalpana, heera, lekha, aditi …), a remembered pick first and a language-family match | the panel's own rule is unchanged; the audio providers are untouched (this is only the no-key floor) | revert this commit |
 
+| 82 | Two things reached the engine as written. An amount grouped the Indian way ("₹2,50,000", "1,00,000 rupees") kept its commas, which a voice takes as pauses — "one, zero zero, zero zero zero" — and a unit against the number ("3km", "4GB", "250ml") is spelled out letter by letter by some engines. `_NUMBER`/`_ungroup` join a real grouping only (English 1,000,000, Indian 1,00,000; an ambiguous "12,30" keeps its comma), and a unit gets its space; `js/voice.js` carries both rules | the `%`, currency and tag rules are unchanged; "2.5 GB" and a bare "90F" are untouched | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

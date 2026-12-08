@@ -1702,7 +1702,7 @@ def test_money_is_said_as_words():
     "₹500 bache hain" lost its unit and "5$" lost the sense of the number. The
     amount stays, the symbol becomes the word."""
     assert tts.speakable("₹500 bache hain") == "500 rupees bache hain"
-    assert tts.speakable("₹1,20,000 ka nuksan") == "1,20,000 rupees ka nuksan"
+    assert tts.speakable("₹1,20,000 ka nuksan") == "120000 rupees ka nuksan"
     assert tts.speakable("₹ 250") == "250 rupees"
     assert tts.speakable("cost 5$ hai") == "cost 5 dollars hai"
     assert tts.speakable("$5 do") == "5 dollars do"
@@ -2417,3 +2417,26 @@ def test_the_phone_picks_the_same_fallback_voice_as_the_panel():
     assert "if (chosen)" in hud
     # And the fallback actually uses it.
     assert "pickBrowserVoice(s.lang)" in hud
+
+
+def test_amounts_and_units_are_spoken_not_spelled():
+    """An amount grouped the Indian way went to the engine with its commas, which
+    a voice takes as pauses ("one, zero zero, zero zero zero"), and a unit written
+    against the number ("4GB") is spelled out letter by letter by some engines."""
+    assert tts.speakable("₹2,50,000 bache hain") == "250000 rupees bache hain"
+    assert tts.speakable("1,00,000 rupees") == "100000 rupees"
+    assert tts.speakable("hello, 1,000 log") == "hello, 1000 log"
+    assert tts.speakable("1,000,000 log") == "1000000 log"
+    # A comma that is not grouping keeps its pause.
+    assert tts.speakable("12,30 baje") == "12,30 baje"
+    assert tts.speakable("theek hai, 500") == "theek hai, 500"
+    # Units get the space they need, and a number that is not a unit is untouched.
+    assert tts.speakable("3km chalna") == "3 km chalna"
+    assert tts.speakable("4GB file") == "4 GB file"
+    assert tts.speakable("250ml doodh") == "250 ml doodh"
+    assert tts.speakable("2.5 GB") == "2.5 GB"
+    assert tts.speakable("90F") == "90F"
+    # The panel carries the same two rules.
+    panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "1,00,000" in panel and "\\d{1,2}(?:,\\d{2})*,\\d{3}" in panel
+    assert "km|cm|mm|kg|mg|ml|GB|MB|KB|TB" in panel
