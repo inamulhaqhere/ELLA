@@ -2493,3 +2493,24 @@ def test_a_fed_up_line_is_not_voiced_cheerful():
     assert tts.infer_emotion("Main bahut khush hoon.") == "happy"
     # A longer cue really does score more than a short one.
     assert (1 + len("bas bas ho gaya") // 6) > (1 + len("ho gaya") // 6)
+
+
+def test_a_one_word_apology_is_still_an_apology():
+    """"Sorry!" scored 1, under the two-point floor, so a one-word apology was
+    said at ordinary pitch, and "maaf kar do" was not a cue at all."""
+    assert tts.infer_emotion("Sorry! fir se try karo") == "apologetic"
+    assert tts.infer_emotion("Sorry") == "apologetic"
+    assert tts.infer_emotion("maaf kar do pls") == "apologetic"
+    assert tts.infer_emotion("sorry yaar, ho gaya galti") == "apologetic"
+    # A word that only looks like a cue stays quiet.
+    assert tts.infer_emotion("file khol do") != "apologetic"
+    assert tts.infer_emotion("Main theek hoon.") == ""
+    # The floor still holds for every other feeling.
+    assert tts.infer_emotion("love") == ""
+    assert tts.infer_emotion("Ho gaya!") == "excited"
+    # The panel and the HUD carry the same apology cues.
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    for cue in ("maaf kar do", "maaf karna", "sorry yaar"):
+        assert f"'{cue}'" in panel and f'"{cue}"' in hud

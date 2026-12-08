@@ -234,6 +234,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 85 | A fed-up line came out cheerful: "sab kuch bas bas ho gaya" scored 2 for annoyed and 2 for excited ("ho gaya"), and a tie went to whichever set is read first. Every cue over five characters scored the same 2, so a whole phrase could not outrank a fragment. A cue now scores 1 up to five characters and 1 + len//6 above it (max 4), a cue said twice counts twice, and the fed-up phrases ("bas bas ho gaya", "ab bas", "sab kuch bas") are cues in all three lists | "Ho gaya!" is still excited, tired/happy/sad unchanged; the two-digit floor (2) still applies | revert this commit |
 
+| 86 | A one-word apology was said flat: "Sorry!" scored 1, under the two-point floor, and "maaf kar do" was not a cue at all, so the softest line she has landed at ordinary pitch. The apology phrases ("maaf kar", "maaf kar do", "maaf karna", "sorry yaar") are cues, and a hit in a self-sufficient feeling (`SELF_SUFFICIENT`, only `apologetic`) reaches the floor on its own; every other feeling still needs two points, so "love" in a list stays quiet | "Profile file", "file khol do" and "Main theek hoon" are unchanged; the two-point floor holds everywhere else | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

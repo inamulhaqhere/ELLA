@@ -99,6 +99,10 @@ def _ungroup(m: "re.Match[str]") -> str:
 _MONTHS = ("January", "February", "March", "April", "May", "June", "July",
            "August", "September", "October", "November", "December")
 
+# A word that carries its feeling on its own: one hit is the whole story, not a
+# lucky word inside a list. Anything else still needs the two-point floor.
+SELF_SUFFICIENT = frozenset({"apologetic"})
+
 
 def _month_name(value: str) -> str | None:
     try:
@@ -862,7 +866,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                "baith jao", "chai bana", "kya chal raha"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
-    "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake"),
+    "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake",
+                   # "maaf kar do" and a bare "Sorry!" were one point short: a
+                   # one-word apology is still an apology, said softer.
+                   "maaf kar", "maaf kar do", "maaf karna", "sorry yaar"),
     "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now",
                # "jaldi" alone is one short cue and never reached the floor, so an
                # urgent request was read at her ordinary pace.
@@ -964,7 +971,11 @@ def infer_emotion(text: str) -> str:
             score += (1 if len(cue) <= 5 else min(4, 1 + len(cue) // 6)) * max(1, said)
         if score > best_score:
             best, best_score = name, score
-    return best if best_score >= 2 else ""
+    if best_score >= 2:
+        return best
+    # A word that means the feeling by itself — "sorry" is never small talk —
+    # reaches the floor on its own; a bare "Sorry!" used to be said flat.
+    return best if best_score >= 1 and best in SELF_SUFFICIENT else ""
 
 
 EMOTION_ALIASES = {"neutral": "calm", "warm": "happy", "sorrow": "sad", "serious": "calm"}

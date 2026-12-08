@@ -158,7 +158,7 @@
     playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist', 'mazaa', 'mazedaar', 'kya baat', 'wah wah', 'acha joke'],
     caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'sorry', 'hurt', 'water', 'eat', 'breathe', 'aram', 'thak gaye', 'thak lag', 'thak rahe', 'thak lage', 'pani pi', 'so jao', 'khana kha', 'bhookh', 'take care', 'rest well', 'ghabrao mat', 'tension mat', 'fikr mat', 'main hoon na', 'koi baat nahi', 'ro mat', 'honsla', 'sambhal jaoge', 'baith jao', 'chai bana', 'kya chal raha'],
     excited: ['great', 'done', 'shipped', 'win', 'yes', 'finally', 'amazing', 'passed', 'perfect', 'zabardast', 'shabash', 'ho gaya', 'well done'],
-    apologetic: ['sorry', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
+    apologetic: ['sorry', 'sorry yaar', 'meri ghalti', 'galti ho gayi', 'maaf', 'maaf kar', 'maaf kar do', 'maaf karna', 'my fault', 'mistake', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now', 'jaldi batao', 'jaldi karo', 'jaldi se', 'fatafat', 'abhi batao'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
     sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'o', 'dukh', 'bura hua', 'dil dukha', 'laga'],
