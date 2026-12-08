@@ -307,6 +307,7 @@
       .replace(/\s*≤\s*/g, ' at most ')
       .replace(/\s*≈\s*/g, ' about ')
       .replace(/\s+×\s+/g, ' times ')
+      .replace(/%+/g, '%')
       .replace(/(\d)\s*%/g, '$1 percent')
       .replace(/\s*\+\s*/g, ' plus ')
       // a run of dots is one pause, not a longer silence (mirrors speakable())

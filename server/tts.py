@@ -127,6 +127,9 @@ def speakable(text: str) -> str:
     s = re.sub(r"\s*&\s*", " and ", s)
     s = s.replace("→", " to ").replace("->", " to ")
     s = s.replace("≥", " at least ").replace("≤", " at most ").replace("≈", " about ")
+    # A doubled sign ("100%%") left the second "%" behind: "100 percent%". The run
+    # is one sign before the number is read.
+    s = re.sub(r"%+", "%", s)
     s = re.sub(r"(\d)\s*%", r"\1 percent", s)
     # Money said as words: an engine reads "₹" and a trailing "$" as nothing or
     # as a stray symbol, so "₹500 bache hain" lost the unit and "5$" lost the

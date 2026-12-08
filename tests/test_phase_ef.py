@@ -1956,3 +1956,14 @@ def test_every_splitter_knows_a_title_from_a_sentence():
         src = (root / path).read_text()
         assert "Mr|Mrs|Ms|Dr|Er|Prof" in src, f"{path} does not know a title"
         assert "u2024" in src, f"{path} has no mask for a title's dot"
+
+
+def test_a_doubled_percent_is_said_once():
+    """The number rule took one "%" per match, so a doubled sign left the second
+    one behind and she said "100 percent percent-sign"."""
+    assert tts.speakable("Main 100%% sure hoon.") == "Main 100 percent sure hoon."
+    assert tts.speakable("5%%% aur zyada.") == "5 percent aur zyada."
+    assert tts.speakable("50% off hai.") == "50 percent off hai."
+    assert tts.speakable("Growth 50.5% raha.") == "Growth 50.5 percent raha."
+    panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert ".replace(/%+/g, '%')" in panel
