@@ -45,15 +45,24 @@
     tired: 0.09, annoyed: -0.03,
   };
 
+  /* How far a feeling moves the character's expression, the same numbers as
+     EMOTION_MAP in server/tts.py: seductive and excited push, focused and sad
+     hold back. */
+  const FEELING_STYLE = {
+    seductive: 0.15, warm: 0.05, caring: -0.05, playful: 0.12, excited: 0.15,
+    apologetic: -0.05, urgent: 0.08, focused: -0.1, sad: -0.1, happy: 0.1,
+    tired: -0.08, annoyed: 0.06,
+  };
+
   /* `similarity` is each character's own, the same numbers as the server's
      PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
      and playful voices more alike than the server's. `stability` is the base the
      feeling and the breathiness move (see the ElevenLabs body below). */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32 },
-    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45, style: 0.45 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
@@ -968,7 +977,12 @@
         similarity_boost: cfg.similarity ?? 0.82,
       };
       if (!tagModel) {
-        settingsBody.style = clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1);
+        // The server's expression knob: the character's own style, the intensity
+        // the listener chose, and the feeling's nudge. The panel multiplied the
+        // feeling by intensity alone, so warm came out at 0.22 where the server
+        // sends 0.57 — her panel voice was barely acted at all.
+        settingsBody.style = clamp((cfg.style ?? 0.45) * 0.6 + cfg.intensity * 0.4
+          + (FEELING_STYLE[shaped.emotion] ?? 0), 0, 1);
         // The pace every other path sends: the character's speed times the
         // clause's own. The streaming socket below has always sent it, so the
         // same key said one line fast and the next at the character's speed.

@@ -2551,3 +2551,23 @@ def test_the_panel_builds_stability_the_way_the_server_does():
     # The three terms and the provider's own bounds.
     assert "- shaped.breath * 0.12 + (FEELING_STABILITY[shaped.emotion] ?? 0), 0.05, 0.95)" in panel
     assert "(cfg.stability ?? 0.45)" in panel
+
+
+def test_the_panel_acts_her_the_way_the_server_does():
+    """The panel's expression knob was the feeling's style times intensity alone,
+    so warm came out at 0.22 where the server sends 0.57 and her panel voice was
+    barely acted. The server's rule is character x 0.6 + intensity x 0.4 +
+    the feeling's nudge, inside 0..1."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    chars = panel.split("const CHARACTERS = {", 1)[1].split("\n  };", 1)[0]
+    panel_style = {name: float(v) for name, v in
+                   re.findall(r"(\w+): \{[^}]*style: ([0-9.]+)", chars)}
+    server_style = {name: p.style for name, p in tts.PRESETS.items()}
+    assert panel_style == server_style, (panel_style, server_style)
+    table = panel.split("const FEELING_STYLE = {", 1)[1].split("};", 1)[0]
+    panel_delta = {k: float(v) for k, v in re.findall(r"(\w+): (-?[0-9.]+)", table)}
+    server_delta = {k: v["style"] for k, v in tts.EMOTION_MAP.items() if "style" in v}
+    assert panel_delta == server_delta
+    body = panel.split("settingsBody.style =", 1)[1].split(";", 1)[0]
+    assert "* 0.6" in body and "* 0.4" in body and "FEELING_STYLE[shaped.emotion]" in body
