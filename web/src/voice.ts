@@ -331,6 +331,15 @@ const EMOTION_GAIN: Record<string, number> = {
   tired: 0.78, annoyed: 1.02,
 };
 
+/* A feeling also sits at its own baseline pitch, the same numbers as
+   EMOTIONS[feeling].pitch in js/voice.js: tired and sad lower, excited higher.
+   Without it the phone said a tired line at the same height as a neutral one. */
+const EMOTION_PITCH: Record<string, number> = {
+  warm: -0.03, seductive: -0.08, playful: 0.06, caring: -0.04, focused: -0.02,
+  excited: 0.1, apologetic: -0.07, urgent: 0.04, sad: -0.09, happy: 0.07,
+  tired: -0.11, annoyed: -0.04,
+};
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
@@ -363,9 +372,10 @@ function contour(index: number, total: number, clause: string, character: Charac
      and slows, a short line is said softer — the same moves a person makes
      across one reply. An excited line keeps its energy to the end. */
   const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
+  const feelingPitch = EMOTION_PITCH[feeling] ?? 0;
   const delivery: Delivery = {
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp((question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    pitch: clamp(feelingPitch + (question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
     emotion: feeling,
@@ -467,7 +477,10 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     const slow = style === "night" ? 0.9 : style === "playful" ? 1.07 : 1;
     u.lang = s.lang;
     u.rate = slow * c.rate;
-    u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02) + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last ? -0.06 : 0);
+    u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
+      + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last ? -0.06 : 0)
+      // The same feeling height as the audio paths, scaled for a 0..2 pitch.
+      + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35;
     u.volume = Math.min(1, c.gain);
     const voices = speechSynthesis.getVoices();
     const want = voices.find((v) => v.lang === s.lang && /female|samantha|aria|zira|swara|google uk english female/i.test(v.name))

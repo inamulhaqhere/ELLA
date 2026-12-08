@@ -2310,3 +2310,27 @@ def test_a_closing_question_keeps_its_pace_everywhere():
     assert "question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1" in hud
     # A closing statement still softens on the panel.
     assert "? 0.96 : 1" in decay
+
+
+def test_the_phone_hears_each_feelings_height():
+    """The HUD had each feeling's loudness and cue words but not its baseline
+    pitch, so a tired line on the phone sat at the same height as a neutral one
+    while the panel lowered it. The phone's map must equal the panel's."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    pb = panel[panel.index("const EMOTIONS"):]
+    pb = pb[:pb.index("\n  };")]
+    panel_pitch = {}
+    for chunk in pb.split("\n    },"):
+        name = re.search(r"(\w+):\s*\{", chunk)
+        pitch = re.search(r"pitch:\s*(-?[0-9.]+)", chunk)
+        if name and pitch:
+            panel_pitch[name.group(1)] = float(pitch.group(1))
+    hb = hud[hud.index("const EMOTION_PITCH"):]
+    hb = hb[:hb.index("};")]
+    hud_pitch = {name: float(v) for name, v in re.findall(r"(\w+):\s*(-?[0-9.]+)", hb)}
+    assert len(panel_pitch) == 12 and hud_pitch == panel_pitch, (panel_pitch, hud_pitch)
+    # And the phone applies it, in the audio path and the browser fallback.
+    assert "EMOTION_PITCH[feeling]" in hud
+    assert "EMOTION_PITCH[c.delivery.emotion]" in hud

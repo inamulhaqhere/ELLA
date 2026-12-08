@@ -214,6 +214,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 75 | A reply that ends in a question was slowed by the panel alone: `shape()` applied its last-clause decay (0.96) after the question bend, so "Samajh rahe ho?" ran 4% slower there while `clause_delivery()` and the HUD's `spokenClauses()` let the question and the colon lead-in win over the settle. The decay now skips both marks | every other clause's pace unchanged; the closing-statement soften (0.96) still applies | revert this commit |
 
+| 76 | The phone knew each feeling's loudness and cue words but not its baseline pitch, so a tired line on the HUD sat at the height of a neutral one while the panel lowered it (`EMOTIONS[feeling].pitch`: tired −0.11, sad −0.09, excited +0.10). `EMOTION_PITCH` in `web/src/voice.ts` carries the panel's numbers and is added in the audio path, with a 0.35 scale in the browser fallback whose pitch runs 0..2 | the panel and the server are untouched; the cue lists, the gain map and the question lift are unchanged | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
