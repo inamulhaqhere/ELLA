@@ -887,6 +887,9 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
     "annoyed": ("gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
                 "chidhaya", "frustrat", "annoyed",
                 "pareshan kar raha", "sir dard kar raha", "bas bas", "hadd ho gayi",
+                # The whole fed-up phrase beats the generic "ho gaya" that made
+                # "sab kuch bas bas ho gaya" come out cheerful.
+                "bas bas ho gaya", "bas bas ho gaya hai", "ab bas", "sab kuch bas",
                 # The words people actually type, beside the ones above.
                 "naraz", "naaraz", "naraz kar", "naraz ho", "narazgi", "bakwas", "kya bakwas"),
 }
@@ -946,13 +949,19 @@ def infer_emotion(text: str) -> str:
     Only used when the client did not say; a score of two is the floor, so one
     lucky word ("love" in a shopping list) does not turn the whole clause soft.
     A negated word scores nothing at all, so a line about the absence of a
-    feeling is not said with that feeling.
+    feeling is not said with that feeling. A cue said twice ("bas bas") counts
+    twice: repetition is insistence, and it is how "sab kuch bas bas ho gaya"
+    beat the generic "ho gaya" and came out cheerful instead of fed up.
     """
     s = (text or "").lower()
     best, best_score = "", 0
     for name, cues in EMOTION_CUES.items():
-        score = sum(0 if _negated(s, c) else (2 if len(c) > 5 else 1)
-                    for c in cues if _hit(s, c))
+        score = 0
+        for cue in cues:
+            if not _hit(s, cue) or _negated(s, cue):
+                continue
+            said = s.count(cue)
+            score += (1 if len(cue) <= 5 else min(4, 1 + len(cue) // 6)) * max(1, said)
         if score > best_score:
             best, best_score = name, score
     return best if best_score >= 2 else ""

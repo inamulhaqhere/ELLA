@@ -242,6 +242,7 @@ const EMOTION_WORDS: Record<string, string[]> = {
     "soya nahi", "soyi nahi", "dimaag lag", "exhausted", "koi energy nahi", "sust", "kamzori"],
   annoyed: ["gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
     "chidhaya", "frustrat", "annoyed", "pareshan kar raha", "sir dard kar raha", "bas bas",
+    "bas bas ho gaya", "bas bas ho gaya hai", "ab bas", "sab kuch bas",
     "hadd ho gayi", "naraz", "naaraz", "naraz kar", "naraz ho", "narazgi", "bakwas", "kya bakwas"],
 };
 

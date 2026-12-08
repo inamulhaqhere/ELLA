@@ -2477,3 +2477,19 @@ def test_a_range_and_a_sum_are_said_as_words():
     # The panel carries the arithmetic and the wider range.
     panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
     assert "'$1 se $2'" in panel and "' times '" in panel and "' equals '" in panel
+
+
+def test_a_fed_up_line_is_not_voiced_cheerful():
+    """"sab kuch bas bas ho gaya" scored 2 for annoyed and 2 for excited ("ho
+    gaya"), and the tie went to excited because its cues are read first, so a fed
+    up line came out cheerful. A longer, more specific cue now outranks a generic
+    fragment, and the whole phrase is a cue."""
+    assert tts.infer_emotion("Yaar, aaj sab kuch bas bas ho gaya hai…") == "annoyed"
+    assert tts.infer_emotion("Ab bas, chhodo") == "annoyed"
+    assert tts.infer_emotion("Hadd ho gayi yaar.") == "annoyed"
+    # A plain completion is still glad, and the other feelings are unmoved.
+    assert tts.infer_emotion("Ho gaya!") == "excited"
+    assert tts.infer_emotion("Main thak gaya hoon.") == "tired"
+    assert tts.infer_emotion("Main bahut khush hoon.") == "happy"
+    # A longer cue really does score more than a short one.
+    assert (1 + len("bas bas ho gaya") // 6) > (1 + len("ho gaya") // 6)

@@ -232,6 +232,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 84 | A range was only recognised between two single digits, so "50-60 log" kept its dash, and arithmetic between digits ("5*3 = 15", "3x4") reached the engine as an asterisk and an equals sign. The range rule now takes one to three digits on each side and `x`/`*`/`×`/`=` between digits become "times"/"equals"; `js/voice.js` carries both | a phone number (9820-123456), a negative number (−5) and an ISO date are untouched, and the date rule still runs first | revert this commit |
 
+| 85 | A fed-up line came out cheerful: "sab kuch bas bas ho gaya" scored 2 for annoyed and 2 for excited ("ho gaya"), and a tie went to whichever set is read first. Every cue over five characters scored the same 2, so a whole phrase could not outrank a fragment. A cue now scores 1 up to five characters and 1 + len//6 above it (max 4), a cue said twice counts twice, and the fed-up phrases ("bas bas ho gaya", "ab bas", "sab kuch bas") are cues in all three lists | "Ho gaya!" is still excited, tired/happy/sad unchanged; the two-digit floor (2) still applies | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
