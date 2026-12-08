@@ -121,6 +121,9 @@ def speakable(text: str) -> str:
     s = _FILE.sub(r"\1 dot \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
+    # "&&" became "and and": the single-ampersand rule matched one at a time, so a
+    # shell command was said with a stutter. The pair is taken before it.
+    s = s.replace("&&", " and ")
     s = re.sub(r"\s*&\s*", " and ", s)
     s = s.replace("→", " to ").replace("->", " to ")
     s = s.replace("≥", " at least ").replace("≤", " at most ").replace("≈", " about ")
@@ -135,6 +138,9 @@ def speakable(text: str) -> str:
     s = re.sub(r"€\s*(\d[\d,]*(?:\.\d+)?)", r"\1 euros", s)
     s = re.sub(r"\$\s*(\d[\d,]*(?:\.\d+)?)", r"\1 dollars", s)
     s = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s*\$", r"\1 dollars", s)
+    # A run of dots ("aa......... phir") is one pause, not a longer silence or a
+    # string of dots read as letters. "1.5" keeps its single dot.
+    s = re.sub(r"\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*", "… ", s)
     s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 

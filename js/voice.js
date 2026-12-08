@@ -297,7 +297,10 @@
     });
 
     // symbols
-    s = s.replace(/\s*&\s*/g, ' and ')
+    // "&&" first: the single-ampersand rule matched one at a time and said
+    // "and and" out loud (mirrors speakable() in server/tts.py).
+    s = s.replace(/&&/g, ' and ')
+      .replace(/\s*&\s*/g, ' and ')
       .replace(/\s*→\s*/g, ' to ')
       .replace(/\s*->\s*/g, ' to ')
       .replace(/\s*≥\s*/g, ' at least ')
@@ -306,6 +309,9 @@
       .replace(/\s+×\s+/g, ' times ')
       .replace(/(\d)\s*%/g, '$1 percent')
       .replace(/\s*\+\s*/g, ' plus ')
+      // a run of dots is one pause, not a longer silence (mirrors speakable())
+      .replace(/\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*/g, '… ')
+      .replace(/\s+([,.;:!?…])/g, '$1')
       .replace(/\s{2,}/g, ' ')
       .trim();
 

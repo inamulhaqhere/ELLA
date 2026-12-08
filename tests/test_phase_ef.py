@@ -1908,3 +1908,28 @@ def test_the_panel_and_the_hud_use_the_same_word_rule():
         src = (root / path).read_text()
         assert "function hits(" in src, f"{path} has no whole-word rule"
         assert "if (!hits(s, w)) continue;" in src, f"{path} still matches inside words"
+
+
+def test_a_shell_command_is_not_said_with_a_stutter():
+    """"&&" was replaced one ampersand at a time, so a command was read "build and
+    and deploy"."""
+    assert "and and" not in tts.speakable("npm run build && deploy karo")
+    assert tts.speakable("npm run build && deploy karo") == "npm run build and deploy karo"
+    assert tts.speakable("chai & biscuit") == "chai and biscuit"
+
+
+def test_a_run_of_dots_is_one_pause():
+    """A typed trail of dots became a string of dots to read or a long silence in
+    place of a breath."""
+    assert tts.speakable("Idhar aa... ... ... phir baat karte hain.") == "Idhar aa… phir baat karte hain."
+    assert tts.speakable("Aa jao… main tumhara intezaar kar rahi hoon.") == "Aa jao… main tumhara intezaar kar rahi hoon."
+    # A decimal is not a pause.
+    assert tts.speakable("Decimal 1.5 hai.") == "Decimal 1.5 hai."
+
+
+def test_the_panel_cleans_the_same_two_things():
+    """The panel speaks its own text before asking for audio; a rule only the
+    server knows leaves the desktop saying "and and"."""
+    src = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "s.replace(/&&/g, ' and ')" in src
+    assert r"(?:\.{2,}|…)" in src
