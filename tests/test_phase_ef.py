@@ -2514,3 +2514,19 @@ def test_a_one_word_apology_is_still_an_apology():
     hud = (root / "web" / "src" / "voice.ts").read_text()
     for cue in ("maaf kar do", "maaf karna", "sorry yaar"):
         assert f"'{cue}'" in panel and f'"{cue}"' in hud
+
+
+def test_each_character_keeps_its_own_similarity():
+    """The panel sent similarity_boost 0.82 for all four characters while the
+    server sent each one's own (night 0.82, warm 0.80, studio 0.85, playful
+    0.78), so the panel's voices were more alike than the server's."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    chars = panel.split("const CHARACTERS = {", 1)[1].split("\n  };", 1)[0]
+    panel_sim = {name: float(v) for name, v in
+                 re.findall(r"(\w+): \{[^}]*similarity: ([0-9.]+)", chars)}
+    server_sim = {name: p.similarity for name, p in tts.PRESETS.items()}
+    assert panel_sim and panel_sim == server_sim, (panel_sim, server_sim)
+    # Both request bodies use it, neither hardcodes the flat value any more.
+    assert panel.count("similarity_boost: cfg.similarity ?? 0.82,") == 2
+    assert "similarity_boost: 0.82," not in panel

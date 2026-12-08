@@ -37,11 +37,14 @@
 
   /* One tap for a whole mood — emotion, pace, breath and pitch move together,
      because "seductive" is not a single slider. */
+  /* `similarity` is each character's own, the same numbers as the server's
+     PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
+     and playful voices more alike than the server's. */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06 },
-    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
@@ -948,7 +951,7 @@
       const raw = shaped.profile.eleven.stability;
       const settingsBody = {
         stability: !tagModel ? raw : raw >= 0.8 ? 1 : raw < 0.5 ? 0 : 0.5,
-        similarity_boost: 0.82,
+        similarity_boost: cfg.similarity ?? 0.82,
       };
       if (!tagModel) {
         settingsBody.style = clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1);
@@ -1284,7 +1287,7 @@
             // the same breath/pace rule the server applies, so the streamed
             // voice and the request path do not drift apart
             stability: clamp(shaped.profile.eleven.stability - shaped.breath * 0.12, 0.05, 0.95),
-            similarity_boost: 0.82,
+            similarity_boost: cfg.similarity ?? 0.82,
             style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
             speed: clamp(shaped.pace, 0.7, 1.2),
             use_speaker_boost: true,

@@ -236,6 +236,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 86 | A one-word apology was said flat: "Sorry!" scored 1, under the two-point floor, and "maaf kar do" was not a cue at all, so the softest line she has landed at ordinary pitch. The apology phrases ("maaf kar", "maaf kar do", "maaf karna", "sorry yaar") are cues, and a hit in a self-sufficient feeling (`SELF_SUFFICIENT`, only `apologetic`) reaches the floor on its own; every other feeling still needs two points, so "love" in a list stays quiet | "Profile file", "file khol do" and "Main theek hoon" are unchanged; the two-point floor holds everywhere else | revert this commit |
 
+| 87 | The panel sent ElevenLabs `similarity_boost` 0.82 for all four characters while the server sent each one's own (night 0.82, warm 0.80, studio 0.85, playful 0.78), so the panel's night, warm, studio and playful came out more alike than the server's. Each character now carries its own `similarity` in `js/voice.js` and both request bodies (HTTP and socket) use it | the fallback stays 0.82 when a profile has none; the server is untouched | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
