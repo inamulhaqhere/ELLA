@@ -37,14 +37,23 @@
 
   /* One tap for a whole mood — emotion, pace, breath and pitch move together,
      because "seductive" is not a single slider. */
+  /* How far a feeling moves the character's stability, the same numbers as
+     EMOTION_MAP in server/tts.py: a sad line is steadier, a playful one looser. */
+  const FEELING_STABILITY = {
+    seductive: -0.1, warm: 0, caring: 0.06, playful: -0.05, excited: -0.08,
+    apologetic: 0.05, urgent: -0.04, focused: 0.08, sad: 0.1, happy: -0.04,
+    tired: 0.09, annoyed: -0.03,
+  };
+
   /* `similarity` is each character's own, the same numbers as the server's
      PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
-     and playful voices more alike than the server's. */
+     and playful voices more alike than the server's. `stability` is the base the
+     feeling and the breathiness move (see the ElevenLabs body below). */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82 },
-    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
@@ -948,7 +957,12 @@
       // ignore style, so an in-between number was read as neither and the
       // expressive presets lost their variation (same rule as server/tts.py).
       const tagModel = /^eleven_(v3|v4)/.test(model());
-      const raw = shaped.profile.eleven.stability;
+      // The stability the server sends: the character's own base, lowered by
+      // breathiness (a breathy line is a less steady voice) and moved by the
+      // feeling. The panel used the feeling's absolute number alone, so night
+      // was not as close-mic and studio not as steady as through the server.
+      const raw = clamp((cfg.stability ?? 0.45)
+        - shaped.breath * 0.12 + (FEELING_STABILITY[shaped.emotion] ?? 0), 0.05, 0.95);
       const settingsBody = {
         stability: !tagModel ? raw : raw >= 0.8 ? 1 : raw < 0.5 ? 0 : 0.5,
         similarity_boost: cfg.similarity ?? 0.82,

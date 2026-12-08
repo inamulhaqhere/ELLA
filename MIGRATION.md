@@ -238,6 +238,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 87 | The panel sent ElevenLabs `similarity_boost` 0.82 for all four characters while the server sent each one's own (night 0.82, warm 0.80, studio 0.85, playful 0.78), so the panel's night, warm, studio and playful came out more alike than the server's. Each character now carries its own `similarity` in `js/voice.js` and both request bodies (HTTP and socket) use it | the fallback stays 0.82 when a profile has none; the server is untouched | revert this commit |
 
+| 88 | The panel built ElevenLabs stability from the feeling's absolute number alone, while the server starts from the character's own base, lowers it by breathiness (a breathy line is a less steady voice) and moves it by the feeling. So the panel's Night was not as close-mic and its Studio not as steady as the server's. `CHARACTERS` gains the server's base (0.32/0.45/0.60/0.38), a new `FEELING_STABILITY` carries the server's deltas, and the body uses base − breath×0.12 + delta inside 0.05..0.95 | the v3/v4 three-point mapping is unchanged; the tag path ignores stability as before | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

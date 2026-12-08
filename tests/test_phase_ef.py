@@ -2530,3 +2530,24 @@ def test_each_character_keeps_its_own_similarity():
     # Both request bodies use it, neither hardcodes the flat value any more.
     assert panel.count("similarity_boost: cfg.similarity ?? 0.82,") == 2
     assert "similarity_boost: 0.82," not in panel
+
+
+def test_the_panel_builds_stability_the_way_the_server_does():
+    """The panel sent the feeling's absolute stability and ignored the character
+    and the breathiness, so its night was not as close-mic and its studio not as
+    steady as the server's: the server's base is the character's, lowered by
+    breath and moved by the feeling (0.05..0.95)."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    chars = panel.split("const CHARACTERS = {", 1)[1].split("\n  };", 1)[0]
+    panel_stability = {name: float(v) for name, v in
+                       re.findall(r"(\w+): \{[^}]*stability: ([0-9.]+)", chars)}
+    server_stability = {name: p.stability for name, p in tts.PRESETS.items()}
+    assert panel_stability == server_stability, (panel_stability, server_stability)
+    table = panel.split("const FEELING_STABILITY = {", 1)[1].split("};", 1)[0]
+    panel_delta = {k: float(v) for k, v in re.findall(r"(\w+): (-?[0-9.]+)", table)}
+    server_delta = {k: v["stability"] for k, v in tts.EMOTION_MAP.items() if "stability" in v}
+    assert panel_delta == server_delta
+    # The three terms and the provider's own bounds.
+    assert "- shaped.breath * 0.12 + (FEELING_STABILITY[shaped.emotion] ?? 0), 0.05, 0.95)" in panel
+    assert "(cfg.stability ?? 0.45)" in panel
