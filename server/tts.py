@@ -920,6 +920,17 @@ PUSHED_EMOTIONS = frozenset({"excited", "happy", "playful", "angry", "urgent", "
 # opposite of its own direction, "clipped but not raised".
 CLIPPED_EMOTIONS = frozenset({"annoyed", "angry"})
 
+# Each feeling also sits at its own baseline height, the same numbers as
+# EMOTIONS[feeling].pitch in js/voice.js and EMOTION_PITCH in web/src/voice.ts:
+# tired and sad lower, excited lifts. The server never applied it, so a tired
+# clause on the ElevenLabs/MiniMax path came out at a neutral height while the
+# panel and the phone dropped it.
+EMOTION_PITCH: dict[str, float] = {
+    "warm": -0.03, "seductive": -0.08, "playful": 0.06, "caring": -0.04,
+    "focused": -0.02, "excited": 0.10, "apologetic": -0.07, "urgent": 0.04,
+    "sad": -0.09, "happy": 0.07, "tired": -0.11, "annoyed": -0.04,
+}
+
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.
 MINIMAX_INTERJECTIONS = {
@@ -1487,7 +1498,11 @@ def clause_delivery(piece: str, index: int, total: int,
     lift = (ask if question else 0.9 if exclaim else 0.4 if lead
             else settle if last else 0.0)
     drift = clause_drift(text, index)
-    pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
+    # A caller that shaped the pitch itself (a client sending its own delivery)
+    # already carries the feeling's height, so it is added only when it did not.
+    base_pitch = float(d.pitch or 0.0)
+    feeling_pitch = 0.0 if base_pitch else EMOTION_PITCH.get(emotion, 0.0)
+    pitch = (base_pitch + feeling_pitch + lift * arc + (0.4 if trailing else 0.0)
              + drift)
     # MiniMax and the Gemini direction take the note in whole semitones, so a
     # drift under half a semitone was rounded to zero and two plain clauses
