@@ -1028,7 +1028,10 @@
           voice_id: voiceId() || 'English_Graceful_Lady',
           speed: clamp(shaped.pace, 0.5, 2),
           vol: 1,
-          pitch: Math.round(shaped.pitch * 6),
+          // MiniMax's pitch is already whole semitones (-12..12), the same unit
+          // the server sends p.pitch in. Multiplying by six put a question's
+          // +1.18 semitone out as +7 — a fifth, not a lift.
+          pitch: clamp(Math.round(shaped.pitch), -12, 12),
           emotion,
         },
         text_normalization_mode: 'basic',

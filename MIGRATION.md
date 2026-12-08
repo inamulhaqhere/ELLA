@@ -242,6 +242,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 89 | The panel's expression knob was the feeling's style times intensity alone, so warm came out at 0.22 where the server sends 0.57 — her panel voice was barely acted, which is the opposite of the point. The panel now uses the server's rule: character style × 0.6 + the chosen intensity × 0.4 + the feeling's nudge, inside 0..1. `CHARACTERS` gains the server's style (0.62/0.45/0.25/0.72) and `FEELING_STYLE` the twelve deltas | the v3 tag path ignores style as before; stability, similarity, speed and the tags are unchanged | revert this commit |
 
+| 90 | The panel sent MiniMax `voice_setting.pitch` as the clause pitch × 6. That field is whole semitones (−12..12), the same unit the server sends `p.pitch` in, so a question's +1.18 semitone went out as **+7** — a fifth instead of a lift, and a closing clause's −0.9 became −5. It is now one semitone, clamped to the provider's −12..12 | the emotion, speed, volume, `voice_modify` and the host fallback are unchanged; the server path is untouched | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

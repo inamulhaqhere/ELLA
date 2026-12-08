@@ -2571,3 +2571,18 @@ def test_the_panel_acts_her_the_way_the_server_does():
     assert panel_delta == server_delta
     body = panel.split("settingsBody.style =", 1)[1].split(";", 1)[0]
     assert "* 0.6" in body and "* 0.4" in body and "FEELING_STYLE[shaped.emotion]" in body
+
+
+def test_the_panel_sends_minimax_a_whole_semitone():
+    """MiniMax's voice_setting.pitch is whole semitones (-12..12) and the server
+    sends p.pitch in exactly that unit. The panel multiplied by six, so a
+    question's +1.18 semitone went out as +7 — a fifth instead of a lift."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    body = panel.split("if (provider === 'minimax') {", 1)[1]
+    pitch = body.split("pitch:", 1)[1].split("\n", 1)[0]
+    assert "* 6" not in pitch and "Math.round(shaped.pitch)" in pitch
+    assert "clamp(" in pitch and "-12, 12" in pitch
+    # The server's own numbers are a whole semitone, so the two paths agree.
+    d = tts.clause_delivery("Tum kaise ho?", 0, 1)
+    assert tts.preset("warm", d).pitch == round(d.pitch) or abs(tts.preset("warm", d).pitch) == 1
