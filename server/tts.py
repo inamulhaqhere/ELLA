@@ -96,6 +96,32 @@ def _ungroup(m: "re.Match[str]") -> str:
     return num
 
 
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December")
+
+
+def _month_name(value: str) -> str | None:
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None
+    return _MONTHS[n - 1] if 1 <= n <= 12 else None
+
+
+def _date_dmy(m: "re.Match[str]") -> str:
+    """15/12/2026 → 15 December 2026 (India writes the day first)."""
+    day, month, year = m.group(1), m.group(2), m.group(3)
+    name = _month_name(month)
+    return f"{int(day)} {name} {year}" if name else m.group(0)
+
+
+def _date_ymd(m: "re.Match[str]") -> str:
+    """2026-12-15 → 15 December 2026."""
+    year, month, day = m.group(1), m.group(2), m.group(3)
+    name = _month_name(month)
+    return f"{int(day)} {name} {year}" if name else m.group(0)
+
+
 _FENCE = re.compile(r"```[\s\S]*?```")
 _CODE = re.compile(r"`([^`]+)`")
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
@@ -152,6 +178,18 @@ def speakable(text: str) -> str:
     # as a stray symbol, so "₹500 bache hain" lost the unit and "5$" lost the
     # number's sense. The symbol goes after the amount, before any suffix.
     s = re.sub(r"₹\s*(\d[\d,]*(?:\.\d+)?)", r"\1 rupees", s)
+    # A date written the way this house writes it ("15/12/2026", "2026-12-15")
+    # was read as three numbers and two slashes. India writes day first.
+    s = re.sub(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", _date_dmy, s)
+    s = re.sub(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", _date_ymd, s)
+    # A clock time with a dot ("12.30 baje") is a time, not a decimal.
+    s = re.sub(r"\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)", r"\1:\2 ", s, flags=re.I)
+    # A range between two single digits ("2-3 din", "3-4 log") is spoken as a
+    # range; a dash between longer numbers (a date, a score) is left alone.
+    s = re.sub(r"\b(\d)[-–](\d)\b", r"\1 se \2", s)
+    # "Suno!!" and "kya hua???" read as emphasis at best and as extra marks at
+    # worst: one mark carries the same feeling.
+    s = re.sub(r"([!?])\1+", r"\1", s)
     # The written abbreviations: "Rs 500", "Rs.500" and "INR 250" were left for
     # the engine, which spells out "Rs" or drops it. A person says the amount.
     s = re.sub(r"\b(?:Rs\.?|INR)\s*(\d[\d,]*(?:\.\d+)?)", r"\1 rupees", s, flags=re.I)

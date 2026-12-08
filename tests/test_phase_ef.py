@@ -2440,3 +2440,23 @@ def test_amounts_and_units_are_spoken_not_spelled():
     panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
     assert "1,00,000" in panel and "\\d{1,2}(?:,\\d{2})*,\\d{3}" in panel
     assert "km|cm|mm|kg|mg|ml|GB|MB|KB|TB" in panel
+
+
+def test_dates_times_and_ranges_are_said_like_a_person():
+    """A date written 15/12/2026 was three numbers and two slashes, a clock with
+    a dot was "twelve point three zero", and "2-3 din" was a dash."""
+    assert tts.speakable("15/12/2026 ko milte hain") == "15 December 2026 ko milte hain"
+    assert tts.speakable("2026-12-15 ko") == "15 December 2026 ko"
+    assert tts.speakable("12.30 baje milte hain") == "12:30 baje milte hain"
+    assert tts.speakable("2-3 din mein") == "2 se 3 din mein"
+    assert tts.speakable("Suno!!") == "Suno!"
+    assert tts.speakable("kya hua???") == "kya hua?"
+    # Nothing that is not one of those is touched.
+    assert tts.speakable("1.5 din") == "1.5 din"
+    assert tts.speakable("30/13/2026 ko") == "30/13/2026 ko"  # not a month
+    assert tts.speakable("12:30 baje") == "12:30 baje"
+    # The panel carries the same rules.
+    panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "15 December 2026" not in panel
+    assert "baje|bje|am|pm" in panel
+    assert "'$1 se $2'" in panel

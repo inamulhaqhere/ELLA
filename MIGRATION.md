@@ -228,6 +228,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 82 | Two things reached the engine as written. An amount grouped the Indian way ("₹2,50,000", "1,00,000 rupees") kept its commas, which a voice takes as pauses — "one, zero zero, zero zero zero" — and a unit against the number ("3km", "4GB", "250ml") is spelled out letter by letter by some engines. `_NUMBER`/`_ungroup` join a real grouping only (English 1,000,000, Indian 1,00,000; an ambiguous "12,30" keeps its comma), and a unit gets its space; `js/voice.js` carries both rules | the `%`, currency and tag rules are unchanged; "2.5 GB" and a bare "90F" are untouched | revert this commit |
 
+| 83 | Four things a Hinglish reply writes were read as symbols: a date ("15/12/2026", "2026-12-15") as three numbers and slashes, a clock with a dot ("12.30 baje") as "twelve point three zero", a range of small numbers ("2-3 din") as a dash, and doubled marks ("Suno!!") as extra punctuation. `_date_dmy`/`_date_ymd` say the month (day first, as India writes), a dot before baje/am/pm becomes a time, a dash between two single digits becomes "se", and a run of `!`/`?` collapses to one; `js/voice.js` carries the same four | a real decimal ("1.5 din"), a month 13, a colon time and longer dashes are untouched; the date is only said when the month is 1..12 | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

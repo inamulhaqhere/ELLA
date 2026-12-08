@@ -310,6 +310,21 @@
       .replace(/%+/g, '%')
       .replace(/(\d)\s*%/g, '$1 percent')
       .replace(/\s*\+\s*/g, ' plus ')
+      // A date and a clock time as this house writes them, a range of small
+      // numbers, and doubled marks (mirrors speakable() in server/tts.py).
+      .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g, (m, d, mo, y) => {
+        const name = ['January','February','March','April','May','June','July',
+          'August','September','October','November','December'][Number(mo) - 1];
+        return name ? `${Number(d)} ${name} ${y}` : m;
+      })
+      .replace(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, (m, y, mo, d) => {
+        const name = ['January','February','March','April','May','June','July',
+          'August','September','October','November','December'][Number(mo) - 1];
+        return name ? `${Number(d)} ${name} ${y}` : m;
+      })
+      .replace(/\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)/gi, '$1:$2 ')
+      .replace(/\b(\d)[-–](\d)\b/g, '$1 se $2')
+      .replace(/([!?])\1+/g, '$1')
       // a run of dots is one pause, not a longer silence (mirrors speakable())
       .replace(/\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*/g, '… ')
       // Indian digit grouping is not speech: "1,00,000" was read as commas.
