@@ -1730,9 +1730,9 @@ def test_the_panel_splits_a_spoken_list_like_the_server_and_hud():
     root = Path(__file__).resolve().parents[1]
     src = (root / "js" / "voice.js").read_text()
     body = src.split("function splitSentences(", 1)[1].split("function ", 1)[0]
-    assert "const safe = clean.replace(/(\\w):(?=[\\w/])/g, '$1\\u2236');" in body
+    assert "const safe = clean.replace(/(\\w):(?=[\\w/])/g, '$1\\u2236')" in body
     assert "s.split(/(?<=[;；—–:])\\s+/)" in body
-    assert "const s = p.trim().replace(/\\u2236/g, ':');" in body
+    assert r'replace(/\u2236/g, ":").replace(/\u2024/g, ".")' in body
     # The merge keeps its 60-character rule but skips a beat on either side.
     assert "const beat = /[;；—–:：]" in body and "if (buf && !beat &&" in body
 
@@ -1933,3 +1933,26 @@ def test_the_panel_cleans_the_same_two_things():
     src = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
     assert "s.replace(/&&/g, ' and ')" in src
     assert r"(?:\.{2,}|…)" in src
+
+
+def test_a_name_is_not_cut_in_two_at_a_title():
+    """Every full stop split a sentence, so "Mr. Khan" became two clauses — the
+    title spoken alone and a pause in the middle of a name."""
+    assert tts.clauses("Boss, ye kaam Mr. Khan ne kiya, e.g. report me likha hai.") == [
+        "Boss, ye kaam Mr. Khan ne kiya, e.g. report me likha hai."]
+    assert tts.clauses("Version 4.2 chalu hai, Dr. sahab ne bola.") == [
+        "Version 4.2 chalu hai, Dr. sahab ne bola."]
+    assert tts.clauses("A. Khan ne kaha ki ho gaya.") == ["A. Khan ne kaha ki ho gaya."]
+    # A real sentence end still splits, and a decimal is still not one.
+    assert tts.clauses("Sab theek hai. Kal milte hain.") == ["Sab theek hai.", "Kal milte hain."]
+    assert tts.clauses("Price 1.500 hai. Kal bataungi.") == ["Price 1.500 hai.", "Kal bataungi."]
+
+
+def test_every_splitter_knows_a_title_from_a_sentence():
+    """The panel and the HUD split the text themselves; a rule only the server
+    knows still cuts the name in two on the other two paths."""
+    root = Path(__file__).resolve().parents[1]
+    for path in ("js/voice.js", "web/src/voice.ts"):
+        src = (root / path).read_text()
+        assert "Mr|Mrs|Ms|Dr|Er|Prof" in src, f"{path} does not know a title"
+        assert "u2024" in src, f"{path} has no mask for a title's dot"

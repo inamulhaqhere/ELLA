@@ -1121,6 +1121,24 @@ CLAUSE_BREAK = "。！？؟.!?…\n۔।;；—–"
 CLAUSE_SOFT = ":："          # a break only when a space follows (never 12:30, https:)
 CLAUSE_SPLIT = CLAUSE_BREAK + CLAUSE_SOFT
 
+# A full stop that ends a title, an initial or a Latin abbreviation is not the
+# end of a sentence. Splitting there read "Mr." on its own and then paused in the
+# middle of a name: "Boss, ye kaam Mr. | Khan ne kiya, e.g. | report me likha".
+ABBREVIATIONS = frozenset({
+    "mr", "mrs", "ms", "dr", "er", "prof", "sr", "jr", "st", "vs", "cf", "etc",
+    "e.g", "i.e", "approx", "no", "ltd", "pvt", "inc", "co", "fig", "vol", "p",
+})
+
+
+def _abbrev_end(piece: str) -> bool:
+    """True when the piece stops on an abbreviation, not on a sentence."""
+    tail = piece.rsplit(" ", 1)[-1].rstrip(".,!?;:()[]\"").lower()
+    if not tail:
+        return False
+    if tail in ABBREVIATIONS:
+        return True
+    return len(tail) == 1 and tail.isalpha()   # a middle initial: "A. Khan"
+
 
 def clauses(text: str, limit: int = 220) -> list[str]:
     """Split into speakable clauses at real punctuation, never mid-word."""
@@ -1134,6 +1152,10 @@ def clauses(text: str, limit: int = 220) -> list[str]:
         if hard and ch == "." and i + 1 < len(src) and (src[i + 1].isalnum() or src[i + 1] == "_"):
             hard = False
         soft = ch in CLAUSE_SOFT and (i + 1 >= len(src) or src[i + 1].isspace())
+        # "Mr. Khan", "Dr. sahab", "e.g. report": the stop belongs to the title,
+        # so the clause keeps going and the name is not cut in two.
+        if hard and ch == "." and _abbrev_end(buf.strip()):
+            hard = False
         if hard or soft:
             piece = buf.strip()
             if piece:

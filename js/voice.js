@@ -323,7 +323,13 @@
     if (!clean) return [];
     /* A colon inside a word or a number is not a beat (12:30, https://): it is
        masked here and put back on every piece below. */
-    const safe = clean.replace(/(\w):(?=[\w/])/g, '$1\u2236');
+    const safe = clean.replace(/(\w):(?=[\w/])/g, '$1\u2236')
+      /* A stop after a title is not the end of a sentence: "Mr. | Khan ne kiya"
+         read the title alone and paused inside a name. Masked here, restored
+         below, the same set as ABBREVIATIONS in server/tts.py. */
+      .replace(/\b(Mr|Mrs|Ms|Dr|Er|Prof|Sr|Jr|St|Vs|Cf|etc|e\.g|i\.e|approx|No|Ltd|Pvt|Inc|Co|Fig|Vol)\./gi,
+        (m) => m.replace(/\./g, '\u2024'))
+      .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, '$1\u2024');
     const sentences = safe.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
     /* The same marks the server (clauses) and the HUD (CLAUSE_PARTS) split on: a
        semicolon, a dash and a colon each open a beat. They were absent here, so
@@ -334,7 +340,7 @@
     const out = [];
     let buf = '';
     for (const p of parts) {
-      const s = p.trim().replace(/\u2236/g, ':');
+      const s = p.trim().replace(/\u2236/g, ":").replace(/\u2024/g, ".");
       if (!s) continue;
       /* The merge below is for a comma inside one sentence; it must not re-join
          an announced list, where the beat is what makes the list audible. */

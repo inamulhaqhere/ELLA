@@ -173,7 +173,13 @@ function clauses(text: string): string[] {
   const out: string[] = [];
   /* A dot inside a word is not a sentence end (ella.ai, file.txt, 3.5): mask it
      before splitting and put it back afterwards. */
-  const flat = text.replace(/\s+/g, " ").replace(/(\w)\.(?=\w)/g, "$1\u2024");
+  const flat = text.replace(/\s+/g, " ").replace(/(\w)\.(?=\w)/g, "$1\u2024")
+    /* A stop after a title is not the end of a sentence: "Mr. | Khan ne kiya"
+       read the title alone and paused inside a name. Masked here, restored
+       below, the same set as ABBREVIATIONS in server/tts.py. */
+    .replace(/\b(Mr|Mrs|Ms|Dr|Er|Prof|Sr|Jr|St|Vs|Cf|etc|e\.g|i\.e|approx|No|Ltd|Pvt|Inc|Co|Fig|Vol)\./gi,
+      (m) => m.replace(/\./g, "\u2024"))
+    .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, "$1\u2024");
   for (const sentence of flat.match(/[^.!?…۔।؟！;；—–]+[.!?…۔।؟！;；—–]*/g) ?? []) {
     const s = sentence.trim().replace(/\u2024/g, ".");
     if (!s) continue;
