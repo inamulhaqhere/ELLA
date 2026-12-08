@@ -184,9 +184,14 @@ def speakable(text: str) -> str:
     s = re.sub(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", _date_ymd, s)
     # A clock time with a dot ("12.30 baje") is a time, not a decimal.
     s = re.sub(r"\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)", r"\1:\2 ", s, flags=re.I)
-    # A range between two single digits ("2-3 din", "3-4 log") is spoken as a
-    # range; a dash between longer numbers (a date, a score) is left alone.
-    s = re.sub(r"\b(\d)[-–](\d)\b", r"\1 se \2", s)
+    # A range between small numbers ("2-3 din", "50-60 log") is spoken as a
+    # range; a dash inside a longer number (a phone, an ISO date already above)
+    # is left alone.
+    s = re.sub(r"\b(\d{1,3})[-–](\d{1,3})\b", r"\1 se \2", s)
+    # Arithmetic between digits is said as arithmetic: an engine reads "5*3 = 15"
+    # as "five asterisk three equals fifteen" at best.
+    s = re.sub(r"(?<=\d)\s*[x*×]\s*(?=\d)", " times ", s)
+    s = re.sub(r"(?<=\d)\s*=\s*(?=\d)", " equals ", s)
     # "Suno!!" and "kya hua???" read as emphasis at best and as extra marks at
     # worst: one mark carries the same feeling.
     s = re.sub(r"([!?])\1+", r"\1", s)

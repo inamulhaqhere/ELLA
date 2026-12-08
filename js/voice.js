@@ -323,7 +323,9 @@
         return name ? `${Number(d)} ${name} ${y}` : m;
       })
       .replace(/\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)/gi, '$1:$2 ')
-      .replace(/\b(\d)[-–](\d)\b/g, '$1 se $2')
+      .replace(/\b(\d{1,3})[-–](\d{1,3})\b/g, '$1 se $2')
+      .replace(/(?<=\d)\s*[x*×]\s*(?=\d)/g, ' times ')
+      .replace(/(?<=\d)\s*=\s*(?=\d)/g, ' equals ')
       .replace(/([!?])\1+/g, '$1')
       // a run of dots is one pause, not a longer silence (mirrors speakable())
       .replace(/\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*/g, '… ')

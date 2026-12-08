@@ -230,6 +230,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 83 | Four things a Hinglish reply writes were read as symbols: a date ("15/12/2026", "2026-12-15") as three numbers and slashes, a clock with a dot ("12.30 baje") as "twelve point three zero", a range of small numbers ("2-3 din") as a dash, and doubled marks ("Suno!!") as extra punctuation. `_date_dmy`/`_date_ymd` say the month (day first, as India writes), a dot before baje/am/pm becomes a time, a dash between two single digits becomes "se", and a run of `!`/`?` collapses to one; `js/voice.js` carries the same four | a real decimal ("1.5 din"), a month 13, a colon time and longer dashes are untouched; the date is only said when the month is 1..12 | revert this commit |
 
+| 84 | A range was only recognised between two single digits, so "50-60 log" kept its dash, and arithmetic between digits ("5*3 = 15", "3x4") reached the engine as an asterisk and an equals sign. The range rule now takes one to three digits on each side and `x`/`*`/`×`/`=` between digits become "times"/"equals"; `js/voice.js` carries both | a phone number (9820-123456), a negative number (−5) and an ISO date are untouched, and the date rule still runs first | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

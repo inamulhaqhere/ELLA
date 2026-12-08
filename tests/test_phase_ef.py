@@ -2460,3 +2460,20 @@ def test_dates_times_and_ranges_are_said_like_a_person():
     assert "15 December 2026" not in panel
     assert "baje|bje|am|pm" in panel
     assert "'$1 se $2'" in panel
+
+
+def test_a_range_and_a_sum_are_said_as_words():
+    """A two-digit range was read as a dash, and "5*3 = 15" as an asterisk and an
+    equals sign. Both are now words; a phone number and an ISO date are not."""
+    assert tts.speakable("50-60 log aaye") == "50 se 60 log aaye"
+    assert tts.speakable("2-3 din mein") == "2 se 3 din mein"
+    assert tts.speakable("5*3 = 15") == "5 times 3 equals 15"
+    assert tts.speakable("3x4 hota hai") == "3 times 4 hota hai"
+    assert tts.speakable("15-20% discount") == "15 se 20 percent discount"
+    # Not a range: a phone number, a negative number, an ISO date.
+    assert tts.speakable("9820-123456 par call") == "9820-123456 par call"
+    assert tts.speakable("-5 degree") == "-5 degree"
+    assert tts.speakable("2026-12-15 ko") == "15 December 2026 ko"
+    # The panel carries the arithmetic and the wider range.
+    panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
+    assert "'$1 se $2'" in panel and "' times '" in panel and "' equals '" in panel
