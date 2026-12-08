@@ -340,6 +340,15 @@ const EMOTION_PITCH: Record<string, number> = {
   tired: -0.11, annoyed: -0.04,
 };
 
+/* How long a feeling holds the gap before the next clause: a tired or sad line
+   hangs, an excited or urgent one runs on. Same factors as PAUSE_FEELING in
+   js/voice.js, so the phone and the desktop breathe alike. */
+const FEELING_PAUSE: Record<string, number> = {
+  tired: 1.3, sad: 1.25, apologetic: 1.2, seductive: 1.15, caring: 1.1,
+  warm: 1.05, happy: 1, focused: 0.95, playful: 0.95, annoyed: 0.92,
+  excited: 0.88, urgent: 0.85,
+};
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
@@ -385,7 +394,11 @@ function contour(index: number, total: number, clause: string, character: Charac
      excited line runs on. Clips butted together read as machine. */
   const pause = question ? 300 : exclaim ? 260 : COLON_END.test(said) ? 240 : THOUGHT_END.test(said) ? 290
     : /…$|\.\.\.$/.test(said) ? 360 : SOFT_END.test(said) ? 180 : 130;
-  return { gain, rate, question, exclaim, last, delivery, pause };
+  /* How long a feeling holds the gap before the next clause: a tired or sad line
+     hangs, an excited or urgent one runs on. Same factor as PAUSE_FEELING in
+     js/voice.js, so the phone and the desktop breathe alike. */
+  const held = Math.round(pause * (FEELING_PAUSE[feeling] ?? 1));
+  return { gain, rate, question, exclaim, last, delivery, pause: held };
 }
 
 type Graph = { ctx: AudioContext; master: GainNode; warm: BiquadFilterNode; bus: DynamicsCompressorNode };

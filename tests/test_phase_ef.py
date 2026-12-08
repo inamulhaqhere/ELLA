@@ -2359,3 +2359,28 @@ def test_the_server_voice_hears_a_feelings_height():
     hb = hb[:hb.index("};")]
     hud_pitch = {name: float(v) for name, v in re.findall(r"(\w+):\s*(-?[0-9.]+)", hb)}
     assert tts.EMOTION_PITCH == hud_pitch
+
+
+def test_a_feeling_sets_how_long_she_breathes():
+    """Every gap between clauses was the punctuation's length alone, so a tired
+    line and an excited one took the same breath between sentences. Both client
+    paths now scale the gap by the feeling."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+
+    def table(src, name):
+        rest = src.split(name, 1)[1]
+        body = rest[rest.index("{"):].split("};", 1)[0]
+        return {k: float(v) for k, v in re.findall(r"(\w+):\s*([0-9.]+)", body)}
+
+    panel_table = table(panel, "PAUSE_FEELING")
+    hud_table = table(hud, "FEELING_PAUSE")
+    assert len(panel_table) == 12 and panel_table == hud_table
+    assert panel_table["tired"] > 1 > panel_table["excited"]
+    assert panel_table["sad"] > panel_table["playful"]
+    # The gap is scaled, not replaced, and both paths apply it.
+    assert "ms *= PAUSE_FEELING[detectEmotion(clause) || ''] || 1;" in panel
+    assert "FEELING_PAUSE[feeling] ?? 1" in hud
+    # The clamp was raised so a held sad gap is not cut back to a comma's length.
+    assert "return clamp(Math.round(ms), 40, 420);" in panel

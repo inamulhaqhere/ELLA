@@ -372,6 +372,15 @@
     return new RegExp('(^|[^a-z])' + esc + "s?([^a-z]|$)").test(s);
   }
 
+  /* How long a feeling holds the gap before the next clause. A tired or sad line
+     hangs where an excited one runs on; a neutral line keeps the mark's own
+     length. Mirrors FEELING_PAUSE in web/src/voice.ts. */
+  const PAUSE_FEELING = {
+    tired: 1.3, sad: 1.25, apologetic: 1.2, seductive: 1.15, caring: 1.1,
+    warm: 1.05, happy: 1, focused: 0.95, playful: 0.95, annoyed: 0.92,
+    excited: 0.88, urgent: 0.85,
+  };
+
   function detectEmotion(text) {
     const s = String(text).toLowerCase();
     let best = null, bestScore = 0;
@@ -440,7 +449,10 @@
     else if (SOFT_END.test(s)) ms = 65;
     else ms = 55;
     if (OPENER.test(String(next || '').trim())) ms += 40;
-    return clamp(ms, 40, 320);
+    /* The feeling holds or shortens the gap: a tired or sad line hangs, an
+       excited one runs on. Mirrors FEELING_PAUSE in web/src/voice.ts. */
+    ms *= PAUSE_FEELING[detectEmotion(clause) || ''] || 1;
+    return clamp(Math.round(ms), 40, 420);
   }
 
   /* Turn one clause into provider-ready prosody. */

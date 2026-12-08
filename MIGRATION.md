@@ -218,6 +218,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 77 | The server voice put every feeling on the same note: `clause_delivery()` added only the question/exclaim/lead lift, never the feeling's baseline height, so on the ElevenLabs/MiniMax path (the default when a key is set) "main thak gaya hoon" came out at a neutral pitch while the panel and the phone already lowered it. `EMOTION_PITCH` now carries the panel's own numbers into `server/tts.py`, added only when the caller did not shape pitch itself | a client sending its own `pitch` is not lowered twice; the lift, breath, pause and clipped rules are unchanged | revert this commit |
 
+| 78 | The gap between clauses was the punctuation's length alone, so a tired line and an excited one took the same breath between sentences. `PAUSE_FEELING` in `js/voice.js` and `FEELING_PAUSE` in `web/src/voice.ts` scale that gap by the feeling (tired 1.3, sad 1.25 … excited 0.88, urgent 0.85); the panel's clamp rose 320→420 ms so a held gap is not cut back to a comma's length | every unfelt line keeps its old gap; the mark lengths, the +40 ms opener and the server's streaming (the client owns the gap) are unchanged | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
