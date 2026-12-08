@@ -291,6 +291,27 @@
     return full;
   }
 
+  /* Google AI Studio answers the OpenAI shape only under /v1beta/openai; the
+     bare host returns 404 for /chat/completions, which reads as "cannot reach
+     it" even though the key is good. */
+  function isGoogleAI(url) {
+    try { return /(^|\.)generativelanguage\.googleapis\.com$/i.test(new URL(String(url)).host); }
+    catch (e) { return false; }
+  }
+
+  /* A model a free AI Studio key can actually reach: gemini-flash-lite-latest is
+     the lightest current name; a retired or paid-only one answers 404/429. */
+  const GOOGLE_MODEL = 'gemini-flash-lite-latest';
+
+  function cloudModel(url, model) {
+    const m = String(model || '').trim();
+    if (isGoogleAI(url)) {
+      if (!m || /^gpt-|^o[134]-|^claude|^deepseek|^llama|^mixtral|^mistral/i.test(m)) return GOOGLE_MODEL;
+      return m;
+    }
+    return m || 'gpt-4o-mini';
+  }
+
   /* A bare host such as https://openrouter.ai is missing the API prefix that
      every OpenAI-compatible service puts in the path; without it
      /chat/completions is answered with the website's HTML and the browser
@@ -300,6 +321,12 @@
     if (!clean) return '';
     try {
       const u = new URL(clean);
+      if (isGoogleAI(clean)) {
+        const path = u.pathname.replace(/\/+$/, '');
+        if (/\/openai$/.test(path)) return `${u.origin}${path}`;
+        if (/\/v1beta$/.test(path) || /\/v1$/.test(path)) return `${u.origin}${path}/openai`;
+        return `${u.origin}/v1beta/openai`;
+      }
       if (u.pathname === '' || u.pathname === '/') return `${clean}/api/v1`;
     } catch (e) { /* leave whatever was typed */ }
     return clean;
@@ -327,7 +354,7 @@
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
         body: JSON.stringify({
-          model, messages, stream: true,
+          model: cloudModel(url, model), messages, stream: true,
           temperature: cfg.temperature,
           // A spoken answer is short. Capping it ends the stream sooner, which is
           // most of the wait on a cloud turn.
@@ -395,7 +422,7 @@
       const res = await fetch(`${cloudBase(cfg.cloudUrl)}/chat/completions`, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.cloudKey}` },
-        body: JSON.stringify({ model: cfg.cloudModel || 'gpt-4o-mini', messages, max_tokens: 400 }),
+        body: JSON.stringify({ model: cloudModel(cfg.cloudUrl, cfg.cloudModel), messages, max_tokens: 400 }),
       });
       if (!res.ok) throw new Error(`cloud ${res.status}`);
       const json = await res.json();
@@ -771,7 +798,7 @@
         T.record({
           kind: 'llm',
           provider: usedProvider === 'local' ? 'ollama' : (usedProvider || 'none'),
-          model: usedRoute === 'local' ? cfg.localModel : cfg.cloudModel,
+          model: usedRoute === 'local' ? cfg.localModel : cloudModel(cfg.cloudUrl, cfg.cloudModel),
           ms: Math.round(performance.now() - t0),
           tokensIn: T.estimateTokens(messages.map((m) => (typeof m.content === 'string' ? m.content : '')).join(' ')),
           tokensOut: T.estimateTokens(full),

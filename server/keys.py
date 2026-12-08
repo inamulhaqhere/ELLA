@@ -34,10 +34,18 @@ PATH = Path(os.environ.get("ELLA_KEYS_FILE") or (ROOT / "var" / "keys.json"))
 # (name, label, group, secret)
 VOICE_SLOTS: tuple[tuple[str, str, str, bool], ...] = (
     ("ELLA_ELEVEN_KEY", "ElevenLabs key", "voice", True),
+    ("ELEVEN_LABS_KEY", "ElevenLabs key — another name for ELLA_ELEVEN_KEY", "voice", True),
+    ("ELLA_ELEVEN_KEY_2", "ElevenLabs key · spare — speaks when the first has no characters left", "voice", True),
+    ("ELLA_ELEVEN_KEY_3", "ElevenLabs key · third spare", "voice", True),
     ("ELLA_ELEVEN_VOICE", "ElevenLabs voice id", "voice", False),
+    ("ELLA_GEMINI_KEY", "Google AI Studio key for her Gemini voice (GEMINI_API_KEY works too)", "voice", True),
+    ("ELLA_GEMINI_VOICE", "Gemini voice id (Kore, Aoede, Puck…)", "voice", False),
+    ("ELLA_TTS_CHAIN", "Voice order — the first provider that answers speaks (e.g. gemini,elevenlabs)", "voice", False),
     ("ELLA_MINIMAX_KEY", "MiniMax key", "voice", True),
     ("ELLA_MINIMAX_GROUP", "MiniMax group id", "voice", False),
     ("ELLA_MINIMAX_VOICE", "MiniMax voice id", "voice", False),
+    ("ELLA_OPENAI_VOICE", "OpenAI voice id (nova, shimmer, onyx…)", "voice", False),
+    ("ELLA_CARTESIA_VOICE", "Cartesia voice id", "voice", False),
     ("CARTESIA_API_KEY", "Cartesia key", "voice", True),
     ("DEEPGRAM_API_KEY", "Deepgram key", "voice", True),
     ("PLAYHT_API_KEY", "PlayHT key", "voice", True),
@@ -52,6 +60,7 @@ BRAIN_EXTRA_SLOTS: tuple[tuple[str, str, str, bool], ...] = (
     ("ELLA_OLLAMA_URL", "Ollama URL (local brain)", "brain", False),
     ("ELLA_CUSTOM_LLM_URL", "Custom brain URL (OpenAI-compatible)", "brain", False),
     ("ELLA_CUSTOM_LLM_KEY", "Custom brain key", "brain", True),
+    ("ELLA_LLM_PROVIDER", "Main brain (provider id: google, anthropic, openai…)", "brain", False),
 )
 
 GROUPS = ("brain", "voice", "connectors")
@@ -69,6 +78,12 @@ def _catalog() -> list[tuple[str, str, str, bool]]:
     slots: list[tuple[str, str, str, bool]] = []
     for p in providers.REGISTRY:
         slots.append((p.key_env, f"{p.label} key", "brain", True))
+        # The same key under another name it is commonly exported as (a Google
+        # AI Studio key saved as GOOGLE_AI_STUDIO_KEY feeds the same brain).
+        for alias in p.aliases:
+            words = alias.replace("_API_KEY", "").replace("_KEY", "").split("_")
+            pretty = " ".join(w if w in ("AI", "LLM", "API", "URL") else w.capitalize() for w in words)
+            slots.append((alias, f"{pretty} key — another name for {p.key_env}", "brain", True))
     slots.extend(BRAIN_EXTRA_SLOTS)
     slots.extend(VOICE_SLOTS)
     for c in connectors.CONNECTORS:
@@ -196,9 +211,10 @@ def slot(name: str) -> dict[str, Any]:
             }
             # A brain key can say which models it reaches; the editor uses this
             # to offer the vendor's free ones right under the field.
-            p = next((p for p in providers.REGISTRY if p.key_env == n), None)
+            p = next((p for p in providers.REGISTRY if n in p.key_envs()), None)
             if p is not None:
-                out.update({"provider": p.id, "model_env": p.model_env, "model": p.model()})
+                out.update({"provider": p.id, "model_env": p.model_env, "model": p.model(),
+                            "alias": n != p.key_env, "main": providers.main_id() == p.id})
             return out
     for env, pid in _model_envs().items():
         if env == name:

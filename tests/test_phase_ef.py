@@ -12,7 +12,7 @@ import aiosqlite
 import httpx
 import pytest
 
-from server import crash, ops, stt, tts, update
+from server import crash, keys, ops, stt, tts, update
 
 
 def run(coro):
@@ -1967,3 +1967,310 @@ def test_a_doubled_percent_is_said_once():
     assert tts.speakable("Growth 50.5% raha.") == "Growth 50.5 percent raha."
     panel = (Path(__file__).resolve().parents[1] / "js" / "voice.js").read_text()
     assert ".replace(/%+/g, '%')" in panel
+
+
+# --- Google AI Studio key as the main brain ---------------------------------
+
+def _google_brain(monkeypatch, key: str = "g-studio") -> None:
+    from server import providers
+    for env in ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "ELLA_LLM_PROVIDER",
+                "ELLA_LLM_CHAIN", "ELLA_LLM_URL", "ELLA_CUSTOM_LLM_URL"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setenv("GOOGLE_AI_STUDIO_KEY", key)
+
+
+def test_a_google_ai_studio_key_is_the_same_brain(monkeypatch):
+    """The owner's key is exported as GOOGLE_AI_STUDIO_KEY, which the registry
+    only knew as GEMINI_API_KEY — so her brain looked keyless while the key sat
+    right there in the environment."""
+    from server import keys, providers
+    _google_brain(monkeypatch)
+    p = providers.BY_ID["google"]
+    assert "GOOGLE_AI_STUDIO_KEY" in p.key_envs()
+    assert p.key() == "g-studio"
+    assert p.configured() is True
+    slot = keys.slot("GOOGLE_AI_STUDIO_KEY")
+    assert slot["provider"] == "google" and slot["alias"] is True
+    names = {s["name"] for s in keys.catalog()["slots"]}
+    assert "GOOGLE_AI_STUDIO_KEY" in names and "ELLA_LLM_PROVIDER" in names
+
+
+def test_the_models_of_a_google_ai_studio_key_are_listed(monkeypatch):
+    """The model list looked the key up under GEMINI_API_KEY only, so an alias
+    key answered "paste the key" even though it was saved."""
+    from server import keymodels, providers
+    _google_brain(monkeypatch)
+    keymodels._CACHE.clear()
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["key"] = request.headers.get("x-goog-api-key", "")
+        return httpx.Response(200, json={"models": [
+            {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+            {"name": "models/gemini-3-pro", "supportedGenerationMethods": ["generateContent"]},
+        ]})
+
+    async def run_it():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as c:
+            return await keymodels.models_for("GOOGLE_AI_STUDIO_KEY", c)
+
+    out = asyncio.run(run_it())
+    assert seen["key"] == "g-studio"
+    assert out["ok"] and [m["id"] for m in out["models"]][0] == "gemini-3.5-flash", "free ones first"
+    assert out["key_envs"] == ["GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY"]
+    assert providers.BY_ID["google"].key() == "g-studio"
+
+
+def test_a_chosen_brain_leads_and_the_others_stay_as_fallback(monkeypatch):
+    """Forcing one provider used to drop every other brain, so a Google quota
+    error left her silent instead of failing over."""
+    from server import providers
+    _google_brain(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("ELLA_LLM_PROVIDER", "google")
+    chain = providers.chain()
+    assert chain[0].id == "google"
+    assert [p.id for p in chain[1:]] == ["openai"], "the others stay behind it"
+    assert providers.main_id() == "google"
+    g = next(p for p in providers.catalog() if p["id"] == "google")
+    assert g["main"] is True and "GOOGLE_AI_STUDIO_KEY" in g["aliases"]
+
+
+def test_the_panel_offers_every_model_and_a_main_brain_tap():
+    """The panel showed only free chips and three paid ids in a sentence, so
+    the owner could not see — or pick — the rest of what the key reaches."""
+    src = Path("js/keys.js").read_text()
+    assert "out.models || []" in src, "every model is a chip, not just the free ones"
+    assert "MAKE MAIN BRAIN" in src and "ELLA_LLM_PROVIDER" in src
+    assert ".slice(0, 3)" not in src, "the paid half is no longer hidden in a sentence"
+
+
+def _js_function(src: str, name: str) -> str:
+    """The source of one `function name(...) {...}` block, braces matched."""
+    start = src.index(f"function {name}(")
+    i, depth = src.index("{", start), 0
+    while i < len(src):
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+        if depth == 0:
+            return src[start:i]
+    raise AssertionError(f"unbalanced braces in {name}")
+
+
+def test_a_google_ai_studio_endpoint_is_called_at_its_openai_route():
+    """The panel asked https://generativelanguage.googleapis.com/chat/completions,
+    which Google answers 404 — so a good AI Studio key read as "cannot reach it".
+    Google serves the OpenAI shape only under /v1beta/openai, and gpt-4o-mini is
+    not one of its models."""
+    import json
+    import subprocess
+    src = Path("js/brain.js").read_text()
+    parts = [_js_function(src, n) for n in ("isGoogleAI", "cloudBase", "cloudModel")]
+    script = ("const GOOGLE_MODEL = 'gemini-flash-lite-latest';\n" + "\n".join(parts) + """
+const g = 'https://generativelanguage.googleapis.com';
+console.log(JSON.stringify({
+  bare: cloudBase(g),
+  v1beta: cloudBase(g + '/v1beta'),
+  already: cloudBase(g + '/v1beta/openai/'),
+  openrouter: cloudBase('https://openrouter.ai'),
+  openai: cloudBase('https://api.openai.com/v1'),
+  wrongModel: cloudModel(g, 'gpt-4o-mini'),
+  geminiModel: cloudModel(g, 'gemini-3.5-flash'),
+  empty: cloudModel(g, ''),
+  notGoogle: cloudModel('https://api.openai.com/v1', ''),
+}));""")
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+    assert out["bare"] == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert out["v1beta"] == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert out["already"] == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert out["openrouter"] == "https://openrouter.ai/api/v1"
+    assert out["openai"] == "https://api.openai.com/v1"
+    assert out["wrongModel"] == "gemini-flash-lite-latest"
+    assert out["geminiModel"] == "gemini-3.5-flash"
+    assert out["empty"] == "gemini-flash-lite-latest"
+    assert out["notGoogle"] == "gpt-4o-mini"
+    assert "model: cloudModel(url, model)" in src, "the chat body uses the resolved model"
+
+
+def test_elevenlabs_reads_the_key_under_the_vault_name(monkeypatch):
+    """The Vault keeps the key as ELEVEN_LABS_KEY, while the server only looked
+    at ELLA_ELEVEN_KEY — so her best voice read as unconfigured."""
+    from server import tts
+    for name in tts.ELEVEN_KEY_ENVS:
+        monkeypatch.delenv(name, raising=False)
+    assert tts.eleven_key() == "" and tts.providers()[0] == ("elevenlabs", False)
+    monkeypatch.setenv("ELEVEN_LABS_KEY", "el-test")
+    assert tts.eleven_key() == "el-test"
+    assert tts.providers()[0] == ("elevenlabs", True), "ElevenLabs still leads the chain"
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", "own-key")
+    assert tts.eleven_key() == "own-key", "her own variable still wins"
+
+
+def test_the_panel_borrows_the_server_elevenlabs_voice_by_default():
+    """The panel's untouched default is the browser voice, which ignored the key
+    the server holds, so she sounded robotic until a key was pasted by hand."""
+    src = Path("js/voice.js").read_text()
+    assert "const chain = [lead];" in src
+    assert "cfg.provider === 'browser' && api.providerReady('server')" in src
+
+
+def test_a_refused_voice_says_the_vendors_own_reason():
+    """A failed synthesis used to say only "elevenlabs: HTTPStatusError", which
+    hides the one line the owner can act on: the plan's characters are used up."""
+    import httpx
+    from server import tts
+    refused = httpx.Response(401, json={"detail": {
+        "code": "quota_exceeded", "message": "You have 3 credits remaining."}})
+    assert "3 credits remaining" in tts._vendor_why(refused)
+    assert tts._vendor_why(httpx.Response(500, text="<html>boom</html>")) == ""
+    src = Path("server/tts.py").read_text()
+    assert "' '.join(str(exc).split())" in src, "the chain keeps the reason on one line"
+
+
+# ── her voice: the Google AI Studio key, a spare ElevenLabs key, and picking
+#    a voice by the sound it has instead of by id ──────────────────────────
+
+def _clear_voice_env(monkeypatch) -> None:
+    for name in ("ELLA_ELEVEN_KEY", "ELEVEN_LABS_KEY", "ELEVENLABS_API_KEY", "ELEVEN_LAB_API_KEY",
+                 "ELLA_ELEVEN_KEY_2", "ELLA_ELEVEN_KEY_3", "ELLA_ELEVEN_VOICE",
+                 "ELLA_GEMINI_KEY", "GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "GOOGLE_API_KEY",
+                 "ELLA_GEMINI_VOICE", "ELLA_TTS_CHAIN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_google_ai_studio_key_is_also_her_gemini_voice(monkeypatch):
+    """The key saved as the brain's Google AI Studio key was invisible to the
+    voice chain, so Gemini TTS reported "no key" while the brain worked."""
+    _clear_voice_env(monkeypatch)
+    monkeypatch.setenv("GOOGLE_AI_STUDIO_KEY", fake_key())
+    assert tts.google_key() == fake_key()
+    assert dict(tts.providers())["gemini"] is True
+
+
+def test_a_spare_eleven_key_speaks_when_the_first_is_out_of_characters(monkeypatch):
+    """A spent free plan answers 402 quota_exceeded; the next key keeps her in
+    her own voice instead of dropping to the browser voice for the month."""
+    _clear_voice_env(monkeypatch)
+    monkeypatch.setenv("ELLA_ELEVEN_KEY", "first-key")
+    monkeypatch.setenv("ELLA_ELEVEN_KEY_2", "second-key")
+    assert tts.eleven_keys() == ["first-key", "second-key"]
+    assert tts.eleven_key() == "first-key"
+
+    class Spent:
+        def __init__(self):
+            self.keys = []
+
+        async def post(self, url, **kwargs):
+            key = kwargs["headers"]["xi-api-key"]
+            self.keys.append(key)
+            if key != "first-key":
+                return _Reply()
+            reply = _Reply(b"", {"detail": {"code": "quota_exceeded"}})
+            reply.status_code = 402
+
+            def refuse():
+                raise httpx.HTTPStatusError(
+                    "402 quota", request=httpx.Request("POST", url),
+                    response=httpx.Response(402, json={"detail": {"code": "quota_exceeded"}}))
+            reply.raise_for_status = refuse
+            return reply
+
+    spent = Spent()
+    tts._BLOCKED_VOICE.clear()
+    tts._KEY_AT[0] = 0
+    try:
+        run(tts._elevenlabs(spent, "raat ho gayi", tts.preset("night"), tts.Context()))
+        assert spent.keys[0] == "first-key" and spent.keys[-1] == "second-key"
+        assert tts._KEY_AT[0] == 1
+        spent.keys.clear()
+        run(tts._elevenlabs(spent, "aur", tts.preset("night"), tts.Context()))
+        assert spent.keys[0] == "second-key", "a spent key must not be tried on every clause"
+    finally:
+        tts._BLOCKED_VOICE.clear()
+        tts._KEY_AT[0] = 0
+
+
+def test_voice_choices_offer_voices_by_name_and_mark_the_one_in_use(monkeypatch):
+    _clear_voice_env(monkeypatch)
+    monkeypatch.setenv("ELLA_GEMINI_VOICE", "Aoede")
+    choices = tts.voice_choices()
+    assert choices["first"] == choices["chain"][0]
+    gemini = next(p for p in choices["providers"] if p["id"] == "gemini")
+    assert gemini["env"] == "ELLA_GEMINI_VOICE" and gemini["current"] == "Aoede"
+    names = [v["name"] for v in gemini["voices"]]
+    assert len(names) >= 30 and any(n.startswith("Kore") for n in names)
+    eleven = next(p for p in choices["providers"] if p["id"] == "elevenlabs")
+    assert any(v["id"] == tts.DEFAULT_ELEVEN_VOICE for v in eleven["voices"])
+
+
+def test_a_chosen_voice_is_saved_and_can_be_made_to_speak_first(monkeypatch, tmp_path):
+    _clear_voice_env(monkeypatch)
+    monkeypatch.setenv("ELLA_GEMINI_VOICE", "")
+    monkeypatch.setenv("ELLA_TTS_CHAIN", "")
+    monkeypatch.setattr(keys, "PATH", tmp_path / "keys.json")
+    assert tts.pick_voice("gemini", "Kore") == {"name": "ELLA_GEMINI_VOICE", "value": "Kore"}
+    with pytest.raises(ValueError):
+        tts.pick_voice("telepathy", "Kore")
+    with pytest.raises(ValueError):
+        tts.pick_voice("gemini", "not a voice id")
+
+    from fastapi.testclient import TestClient
+    from server import security
+    from server.app import app
+    monkeypatch.setattr(security, "MODE", "off")
+    with TestClient(app) as client:
+        r = client.post("/api/tts/voice", json={"provider": "gemini", "voice": "Kore", "first": True})
+        assert r.status_code == 200
+        body = r.json()
+        assert body["slot"]["name"] == "ELLA_GEMINI_VOICE" and body["slot"]["set"]
+        assert body["order"][0] == "gemini" and body["chain"]["name"] == "ELLA_TTS_CHAIN"
+        assert client.get("/api/tts/voices").json()["first"] == "gemini"
+    assert keys.value("ELLA_GEMINI_VOICE") == "Kore"
+
+
+def test_a_clipped_feeling_does_not_climb():
+    """"Clipped but not raised" is the annoyed preset's own direction, but
+    `annoyed` rode the pushed path: "Tumne aisa kyun kiya?" lifted 1.45 semitones
+    like a delighted question, and an irritated remark was pushed back from the
+    microphone with the excited lines."""
+    plain = tts.clause_delivery("Tumne aisa kyun kiya?", 0, 2).pitch
+    annoyed = tts.clause_delivery("Tumne aisa kyun kiya?", 0, 2,
+                                  tts.Delivery(emotion="annoyed")).pitch
+    tired = tts.clause_delivery("Tumne aisa kyun kiya?", 0, 2,
+                                tts.Delivery(emotion="tired")).pitch
+    glad = tts.clause_delivery("Tumne aisa kyun kiya?", 0, 2,
+                               tts.Delivery(emotion="excited")).pitch
+    assert annoyed < tired < plain < glad
+    # A clipped exclamation stays close to the listener instead of pulling back.
+    annoyed_bang = tts.clause_delivery("Bas ab!", 1, 2, tts.Delivery(emotion="annoyed")).breath
+    glad_bang = tts.clause_delivery("Bas ab!", 1, 2, tts.Delivery(emotion="excited")).breath
+    assert annoyed_bang > glad_bang
+
+
+def test_a_clipped_closing_line_does_not_sigh():
+    """The last clause settles 0.8 semitones, which turns an irritated sign-off
+    into a hurt one; a clipped feeling stays level."""
+    annoyed = tts.clause_delivery("Sab theek hai.", 1, 2,
+                                  tts.Delivery(emotion="annoyed")).pitch
+    plain = tts.clause_delivery("Sab theek hai.", 1, 2).pitch
+    assert annoyed > plain
+    # Away from the closing line nothing changed.
+    annoyed_mid = tts.clause_delivery("Sab theek hai.", 0, 2,
+                                      tts.Delivery(emotion="annoyed")).pitch
+    plain_mid = tts.clause_delivery("Sab theek hai.", 0, 2).pitch
+    assert annoyed_mid == plain_mid
+
+
+def test_the_panel_and_the_hud_clip_the_lift_too():
+    """A rule only the server knows makes the same irritated line climb on the
+    panel and on the phone."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    assert "CLIPPED_EMOTIONS" in Path(tts.__file__).read_text()
+    for src in (panel, hud):
+        assert "CLIPPED_FEELINGS" in src
+        clipped = src.split("const CLIPPED_FEELINGS")[1].split(";")[0]
+        assert "'annoyed'" in clipped or '"annoyed"' in clipped
+    assert panel.split("function askScale(")[1].split("}")[0].count("CLIPPED_FEELINGS") == 1
+    assert hud.split("function askLift(")[1].split("}")[0].count("CLIPPED_FEELINGS") == 1

@@ -18,11 +18,12 @@ type ToolOut = { name: string; description: string; side_effect: boolean };
 type KeySlot = {
   name: string; label: string; group: "brain" | "voice" | "connectors";
   secret: boolean; set: boolean; source: string; hint: string;
-  provider?: string; model_env?: string; model?: string;
+  provider?: string; model_env?: string; model?: string; main?: boolean;
 };
 
 type KeyModels = {
   ok: boolean; label: string; detail: string; model: string; current: string;
+  models: { id: string; free: boolean; note: string }[];
   free: { id: string; note: string }[]; paid: string[]; fallback: boolean;
 };
 
@@ -115,18 +116,28 @@ export function KeyEditor({ slot, onSaved }: { slot: KeySlot; onSaved: () => voi
       {slot.provider && (
         <div className="key-models">
           <button className="top-btn" type="button" disabled={asking || !slot.set} onClick={() => void listModels()}>
-            {asking ? "…" : "FREE MODELS"}
+            {asking ? "…" : "MODELS"}
           </button>
-          {models && <span className="key-models-state">{models.detail}</span>}
-          {(models?.free?.length || models?.model) ? (
+          <button className="top-btn" type="button" disabled={busy || !slot.set}
+            title="answer from this key first; the other brains stay as fallback"
+            onClick={() => { void call("/api/keys", { name: "ELLA_LLM_PROVIDER", value: slot.provider })
+              .then(() => { setMsg(`${slot.label} is her main brain now`); onSaved(); })
+              .catch((err) => setMsg(String((err as Error).message || err))); }}>
+            {slot.main ? "MAIN BRAIN" : "MAKE MAIN BRAIN"}
+          </button>
+          {models && <span className="key-models-state">
+            {models.detail}{(models.models?.length ? ` · ${models.models.length} models available` : "")}
+          </span>}
+          {(models?.models?.length || models?.model) ? (
             <div className="key-model-list">
               {models?.model && <span className="key-model is-cur">using {models.model}</span>}
-              {models?.free?.map((m) => (
-                <button className="key-model is-free" type="button" key={m.id} title={m.note}
-                  onClick={() => void useModel(m.id)}>{m.id}</button>
+              {models?.models?.map((m) => (
+                <button className={`key-model${m.free ? " is-free" : ""}`} type="button" key={m.id}
+                  title={m.note || (m.free ? "free" : "paid per token")}
+                  onClick={() => void useModel(m.id)}>{m.free ? `${m.id} · free` : m.id}</button>
               ))}
             </div>
-          ) : models?.ok ? <span className="key-models-state">no free model here{models.paid.length ? ` · paid: ${models.paid.slice(0, 3).join(", ")}` : ""}</span> : null}
+          ) : models?.ok ? <span className="key-models-state">the key answered, but its model list was empty</span> : null}
         </div>
       )}
     </form>

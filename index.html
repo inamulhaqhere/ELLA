@@ -552,8 +552,12 @@
           <input type="password" id="bCloudKey" placeholder="sk_…" autocomplete="off">
         </label>
         <label class="field"><span>CLOUD MODEL</span>
-          <input type="text" id="bCloudModel" placeholder="gpt-4o-mini">
+          <input type="text" id="bCloudModel" placeholder="gpt-4o-mini · a Gemini key uses gemini-flash-lite-latest">
         </label>
+        <p class="d-lead" id="bGoogleHint">Pasting a Gemini (Google AI Studio) key needs no path work:
+          <code>https://generativelanguage.googleapis.com</code> is called at its
+          <code>/v1beta/openai</code> route and a non-Gemini model name becomes
+          <code>gemini-flash-lite-latest</code>.</p>
         <label class="slider"><span>ESCALATE ABOVE <b id="bTokensOut">40</b> words</span>
           <input type="range" id="bTokens" min="10" max="200" step="5" value="40">
         </label>

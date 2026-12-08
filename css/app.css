@@ -1230,6 +1230,18 @@ input:focus,select:focus,textarea:focus{border-color:var(--cyan);box-shadow:0 0 
 .key-model.is-free:hover{border-color:rgba(127,227,168,.7)}
 .key-model.is-cur{color:var(--cyan);border-color:var(--cyan);cursor:default}
 .key-foot{margin:16px 0 6px;font-size:10.5px;line-height:1.5;color:var(--dim-2)}
+/* her voice, by name: one row per backend, the voice in use marked */
+.key-voice{margin:12px 0 4px;padding:10px 0 0;border-top:1px dashed var(--line)}
+.key-voice-list{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.key-voice-row{display:flex;flex-direction:column;gap:6px}
+.key-voice-head{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.key-voice-name{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;color:var(--dim)}
+.key-voice-chips{display:flex;flex-wrap:wrap;gap:6px}
+.key-voice-chips .btn{min-height:32px}
+.key-voice-chips .btn[aria-pressed="true"]{cursor:default}
+@media (max-width:560px){
+  .key-voice-chips .btn{min-height:44px;padding:0 12px}
+}
 .linkish{background:none;border:0;padding:0;font:inherit;color:var(--cyan);text-decoration:underline;cursor:pointer}
 
 /* phone width: 16px stops iOS Safari from zooming the page on focus, which is

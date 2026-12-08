@@ -5,7 +5,7 @@ Presets carry the character (night = low, slow, breathy; warm; studio; playful)
 and are translated per provider, because each one exposes emotion differently.
 
 Env:
-  ELLA_ELEVEN_KEY     ElevenLabs API key
+  ELLA_ELEVEN_KEY     ElevenLabs API key (also read as ELEVEN_LABS_KEY)
   ELLA_ELEVEN_VOICE   voice id (default: a soft female premade voice)
   ELLA_MINIMAX_KEY    MiniMax API key
   ELLA_MINIMAX_GROUP  MiniMax group id (required by their endpoint)
@@ -267,7 +267,7 @@ def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Prese
 
 def google_key() -> str:
     """Google AI Studio key under any of the names people actually paste it as."""
-    for name in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY"):
+    for name in ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY"):
         value = os.environ.get(name, "").strip()
         if value:
             return value
@@ -279,9 +279,37 @@ def providers() -> list[tuple[str, bool]]:
     return [(name, _has(name)) for name in _chain_names()]
 
 
+# The ElevenLabs key arrives under whichever name the environment uses: Ella's
+# own file says ELLA_ELEVEN_KEY, the Vault keeps it as ELEVEN_LABS_KEY.
+ELEVEN_KEY_ENVS = ("ELLA_ELEVEN_KEY", "ELEVEN_LABS_KEY", "ELEVENLABS_API_KEY", "ELEVEN_LAB_API_KEY")
+# A spare key and a third one: a free plan's 10,000 characters are gone in a
+# day, and the next key speaks the same voice instead of the chain falling to
+# the browser voice for the rest of the month.
+ELEVEN_SPARE_ENVS = ("ELLA_ELEVEN_KEY_2", "ELLA_ELEVEN_KEY_3")
+# Which key speaks next, so a spent key is not retried on every clause.
+_KEY_AT = [0]
+
+
+def eleven_keys() -> list[str]:
+    """Every ElevenLabs key that is set, the working one first, no duplicates."""
+    keys: list[str] = []
+    for env in ELEVEN_KEY_ENVS + ELEVEN_SPARE_ENVS:
+        value = os.environ.get(env, "").strip()
+        if value and value not in keys:
+            keys.append(value)
+    return keys
+
+
+def eleven_key() -> str:
+    keys = eleven_keys()
+    if not keys:
+        return ""
+    return keys[_KEY_AT[0] % len(keys)]
+
+
 def _has(name: str) -> bool:
     if name == "elevenlabs":
-        return bool(os.environ.get("ELLA_ELEVEN_KEY"))
+        return bool(eleven_key())
     if name == "minimax":
         return bool(os.environ.get("ELLA_MINIMAX_KEY")) and bool(os.environ.get("ELLA_MINIMAX_GROUP"))
     if name == "openai":
@@ -335,6 +363,88 @@ VOICES: dict[str, dict[str, Any]] = {
                "note": "Any OpenAI-compatible /audio/speech endpoint."},
 }
 
+# Voices offered by name in the KEYS tab, so the owner picks by the sound it
+# has ("velvety", "British, playful") instead of hunting for an id. A voice id
+# typed by hand is still accepted and sent as it is.
+VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
+    "elevenlabs": [
+        ("21m00Tcm4TlvDq8ikWAM", "Rachel · calm, warm"),
+        ("EXAVITQu4vr4xnSDxMaL", "Sarah · soft, young"),
+        ("XB0fDUnXU5powFXDhCwa", "Charlotte · seductive, slow"),
+        ("ThT5KcBeYPX3keUQqHPh", "Dorothy · British, playful"),
+        ("pFZP5JQG7iQjIQuC4Bku", "Lily · velvety"),
+        ("XrExE9yKIg1WjnnlVkGX", "Matilda · expressive"),
+        ("pNInz6obpgDQGcFmaJgB", "Adam · deep male"),
+        ("ErXwobaYiN019PkySvjV", "Antoni · soft male"),
+        ("yoZ06aMxZJJ28mfd3POQ", "Sam · young male"),
+    ],
+    "gemini": [
+        ("Kore", "Kore · firm, female"),
+        ("Aoede", "Aoede · breezy, female"),
+        ("Leda", "Leda · youthful, female"),
+        ("Zephyr", "Zephyr · bright, female"),
+        ("Autonoe", "Autonoe · bright, female"),
+        ("Callirrhoe", "Callirrhoe · easy-going, female"),
+        ("Despina", "Despina · smooth, female"),
+        ("Erinome", "Erinome · clear, female"),
+        ("Laomedeia", "Laomedeia · upbeat, female"),
+        ("Achernar", "Achernar · soft, female"),
+        ("Gacrux", "Gacrux · mature, female"),
+        ("Pulcherrima", "Pulcherrima · forward, female"),
+        ("Vindemiatrix", "Vindemiatrix · gentle, female"),
+        ("Sulafat", "Sulafat · warm, female"),
+        ("Puck", "Puck · upbeat, male"),
+        ("Charon", "Charon · informative, male"),
+        ("Fenrir", "Fenrir · excitable, male"),
+        ("Orus", "Orus · firm, male"),
+        ("Enceladus", "Enceladus · breathy, male"),
+        ("Iapetus", "Iapetus · clear, male"),
+        ("Umbriel", "Umbriel · easy-going, male"),
+        ("Algieba", "Algieba · smooth, male"),
+        ("Algenib", "Algenib · gravelly, male"),
+        ("Rasalgethi", "Rasalgethi · informative, male"),
+        ("Alnilam", "Alnilam · firm, male"),
+        ("Schedar", "Schedar · even, male"),
+        ("Achird", "Achird · friendly, male"),
+        ("Zubenelgenubi", "Zubenelgenubi · casual, male"),
+        ("Sadachbia", "Sadachbia · lively, male"),
+        ("Sadaltager", "Sadaltager · knowledgeable, male"),
+    ],
+    "minimax": [
+        ("English_Graceful_Lady", "Graceful lady · warm"),
+        ("English_Soft_Sister", "Soft sister · gentle"),
+        ("English_Whispering_girl", "Whispering girl · close"),
+        ("English_radiant_girl", "Radiant girl · bright"),
+        ("English_ConfidentWoman", "Confident woman · steady"),
+        ("English_Trustworth_Man", "Trustworthy man · calm"),
+    ],
+    "openai": [
+        ("nova", "Nova · warm, female"),
+        ("shimmer", "Shimmer · soft, female"),
+        ("sage", "Sage · calm, female"),
+        ("coral", "Coral · bright, female"),
+        ("alloy", "Alloy · neutral"),
+        ("fable", "Fable · British, storytelling"),
+        ("onyx", "Onyx · deep male"),
+        ("echo", "Echo · steady male"),
+    ],
+    "cartesia": [
+        ("694f9389-aac1-45b6-b726-9d9369183238", "Sonic · her default"),
+        ("a0e99841-438c-4a64-b679-ae501e7d6091", "Barbershop man · calm"),
+        ("79a125e8-cd45-4c13-8a67-188112f4dd22", "British lady · precise"),
+    ],
+    "deepgram": [
+        ("aura-asteria-en", "Asteria · female"),
+        ("aura-luna-en", "Luna · female"),
+        ("aura-orpheus-en", "Orpheus · male"),
+    ],
+    "azure": [
+        ("en-US-AvaMultilingualNeural", "Ava · US, warm"),
+        ("en-GB-SoniaNeural", "Sonia · UK, soft"),
+        ("en-IN-NeerjaNeural", "Neerja · India, Hindi-friendly"),
+    ],
+}
+
 
 def status() -> dict[str, Any]:
     return {
@@ -345,7 +455,51 @@ def status() -> dict[str, Any]:
         "default": DEFAULT_PRESET,
         "chain": _chain_names(),
         "eleven_voice": eleven_voice(preset(DEFAULT_PRESET)),
+        "eleven_keys": len(eleven_keys()),
     }
+
+
+def voice_choices() -> dict[str, Any]:
+    """Every backend in her chain, the voice each one is set to, and the voices
+    worth picking — what the KEYS tab turns into chips."""
+    out = []
+    for name in _chain_names():
+        spec = VOICES.get(name) or {}
+        var, default = _VOICE_VAR.get(name, ("", ""))
+        out.append({
+            "id": name,
+            "label": spec.get("label", name),
+            "key_env": spec.get("env", ""),
+            "configured": _has(name),
+            "env": var,
+            "current": os.environ.get(var, default) if var else "",
+            "voices": [{"id": i, "name": n} for i, n in VOICE_OPTIONS.get(name, [])],
+        })
+    chain = _chain_names()
+    return {"providers": out, "chain": chain, "first": chain[0] if chain else ""}
+
+
+def voice_env(provider: str) -> str:
+    """The variable a chosen voice is stored in, so it survives a restart."""
+    if provider not in _VOICE_VAR:
+        raise ValueError(f"{provider or '(blank)'} has no voice to choose — pick one of: "
+                         f"{', '.join(_VOICE_VAR)}")
+    return _VOICE_VAR[provider][0]
+
+
+def pick_voice(provider: str, voice: str) -> dict[str, str]:
+    """Validate a chosen voice and name the variable it belongs in.
+
+    The KEYS endpoint stores what comes back, so the choice is written with the
+    other keys rather than living only in this process's environment.
+    """
+    name = voice_env(provider)
+    clean = str(voice or "").strip()
+    if not clean:
+        raise ValueError("a voice id is needed")
+    if len(clean) > 80 or re.search(r"\s", clean):
+        raise ValueError(f"{clean[:40]} is not a voice id")
+    return {"name": name, "value": clean}
 
 
 # ── cache ───────────────────────────────────────────────────
@@ -519,6 +673,21 @@ def _retry_voice(r: httpx.Response, voice: str, p: Preset) -> str | None:
     return None if alt == voice else alt
 
 
+def _quota_spent(r: httpx.Response) -> bool:
+    """Whether this key itself is out of characters, so a spare key is worth
+    trying. The vendor says so in the body — 402 with a ``quota`` code — while a
+    blocked voice says ``paid_plan_required``, which is a different question,
+    handled by ``_retry_voice``."""
+    if r.status_code != 402:
+        return False
+    try:
+        detail = (r.json() or {}).get("detail") or {}
+    except ValueError:
+        return False
+    code = str(detail.get("code") or "").lower() if isinstance(detail, dict) else ""
+    return code.startswith("quota") or code == "credits_exceeded"
+
+
 async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
                      ctx: Context | None = None) -> bytes:
     voice = eleven_voice(p)
@@ -540,25 +709,56 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
     if language:
         body["language_code"] = language
 
-    async def speak(voice_id: str) -> httpx.Response:
+    async def speak(voice_id: str, key: str) -> httpx.Response:
         return await client.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}",
             params={"output_format": "mp3_44100_128"},
-            headers={"xi-api-key": os.environ["ELLA_ELEVEN_KEY"], "accept": "audio/mpeg"},
+            headers={"xi-api-key": key, "accept": "audio/mpeg"},
             json=body,
             timeout=25.0,
         )
 
-    r = await speak(voice)
-    alt = _retry_voice(r, voice, p)
-    if alt:
-        _BLOCKED_VOICE[voice] = alt
-        voice = alt
-        r = await speak(voice)
-    r.raise_for_status()
+    # A spent key answers 402 quota_exceeded; the next key speaks the same voice
+    # instead of the whole chain falling back to the browser voice.
+    keys = eleven_keys() or [""]
+    start = _KEY_AT[0] % len(keys)
+    for step in range(len(keys)):
+        at = (start + step) % len(keys)
+        r = await speak(voice, keys[at])
+        alt = _retry_voice(r, voice, p)
+        if alt:
+            _BLOCKED_VOICE[voice] = alt
+            voice = alt
+            r = await speak(voice, keys[at])
+        if step + 1 < len(keys) and _quota_spent(r):
+            continue
+        _KEY_AT[0] = at
+        break
+    try:
+        r.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        why = _vendor_why(r)
+        if not why:
+            raise
+        raise httpx.HTTPStatusError(f"{why} (HTTP {exc.response.status_code if exc.response is not None else '?'})",
+                                    request=exc.request, response=exc.response) from exc
     if not r.content:
         raise RuntimeError("empty audio")
     return r.content
+
+
+def _vendor_why(r: httpx.Response) -> str:
+    """The vendor's own words for a refused call: "quota_exceeded — 3 credits
+    remaining" tells the owner what to do, "HTTPStatusError" does not."""
+    try:
+        detail = (r.json() or {}).get("detail")
+    except ValueError:
+        return ""
+    if isinstance(detail, dict):
+        return str(detail.get("message") or detail.get("code") or "")[:160]
+    if isinstance(detail, str):
+        return detail[:160]
+    return ""
 
 
 MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
@@ -712,6 +912,13 @@ EMOTION_MAP: dict[str, dict[str, Any]] = {
 # into lower stability (more variation) and more softening on the provider.
 SOFT_EMOTIONS = frozenset({"seductive", "caring", "sad", "apologetic", "tired"})
 PUSHED_EMOTIONS = frozenset({"excited", "happy", "playful", "angry", "urgent", "annoyed"})
+
+# A clipped feeling is pushed but does not climb: irritation is said flat and
+# close, so an annoyed question lifts a third of a question's rise and is not
+# pushed back from the microphone. Before this, `annoyed` rode the PUSHED path
+# and "Tumne aisa kyun kiya?" rose 1.45 semitones like a delighted one, the
+# opposite of its own direction, "clipped but not raised".
+CLIPPED_EMOTIONS = frozenset({"annoyed", "angry"})
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.
@@ -1102,7 +1309,7 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
                 audio = (await fn(client, spoken, p, context) if name in _CTX_AWARE
                          else await fn(client, spoken, p))
             except Exception as exc:  # provider down, quota, bad key: next in chain
-                tried.append(f"{name}: {type(exc).__name__}")
+                tried.append(f"{name}: {' '.join(str(exc).split())[:200]}")
                 continue
             _cache_put(key, (audio, name))
             _disk_put(key, audio, name)
@@ -1271,8 +1478,14 @@ def clause_delivery(piece: str, index: int, total: int,
     # A question lifts, but not by the same amount whatever she is feeling: a
     # tired or sad question rises barely at all, an excited one nearly sings. The
     # lift used to be a flat 1.2 semitones for every feeling.
-    ask = 0.85 if emotion in SOFT_EMOTIONS else 1.45 if emotion in PUSHED_EMOTIONS else 1.2
-    lift = ask if question else 0.9 if exclaim else 0.4 if lead else -0.8 if last else 0.0
+    ask = (0.5 if emotion in CLIPPED_EMOTIONS
+           else 0.85 if emotion in SOFT_EMOTIONS
+           else 1.45 if emotion in PUSHED_EMOTIONS else 1.2)
+    # A clipped feeling does not settle either: an irritated last line drops away
+    # like a sighed one otherwise, which reads as hurt rather than annoyed.
+    settle = 0.0 if emotion in CLIPPED_EMOTIONS else -0.8
+    lift = (ask if question else 0.9 if exclaim else 0.4 if lead
+            else settle if last else 0.0)
     drift = clause_drift(text, index)
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)
@@ -1289,7 +1502,10 @@ def clause_delivery(piece: str, index: int, total: int,
     breath = (float(d.breath or 0.0) * (1.12 if last else 1.0)
               + (0.30 if trailing else 0.0)
               + (0.20 if emotion in SOFT_EMOTIONS else 0.0)
-              - (0.20 if exclaim or emotion in PUSHED_EMOTIONS else 0.0)
+              # A clipped line stays where it is: it was pushed back with the
+              # excited ones, so an irritated remark arrived from across the room.
+              - (0.05 if emotion in CLIPPED_EMOTIONS
+                 else 0.20 if exclaim or emotion in PUSHED_EMOTIONS else 0.0)
               + (0.10 if short and not exclaim else 0.0)
               + (0.12 if last else 0.0))
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),

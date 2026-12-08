@@ -314,8 +314,12 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
    clause_delivery() in server/tts.py and askScale() in js/voice.js. */
 const SOFT_FEELINGS = new Set(["seductive", "caring", "sad", "apologetic", "tired"]);
 const PUSHED_FEELINGS = new Set(["excited", "happy", "playful", "urgent", "annoyed"]);
+/* Clipped, not raised: an annoyed question lifts a third of a plain one, the same
+   rule as CLIPPED_EMOTIONS in server/tts.py and askScale() in js/voice.js. */
+const CLIPPED_FEELINGS = new Set(["annoyed", "angry"]);
 
 function askLift(feeling: string): number {
+  if (CLIPPED_FEELINGS.has(feeling)) return 0.6;
   if (SOFT_FEELINGS.has(feeling)) return 1.02;
   if (PUSHED_FEELINGS.has(feeling)) return 1.74;
   return 1.2;

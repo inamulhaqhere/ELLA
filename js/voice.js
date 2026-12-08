@@ -453,8 +453,12 @@
      as clause_delivery() in server/tts.py, so both paths bend the same way. */
   const SOFT_FEELINGS = new Set(['seductive', 'caring', 'sad', 'apologetic', 'tired']);
   const PUSHED_FEELINGS = new Set(['excited', 'happy', 'playful', 'urgent', 'annoyed']);
+  /* A clipped feeling is pushed but does not climb: irritation is flat and close,
+     so its question lifts a third of a plain one (server CLIPPED_EMOTIONS). */
+  const CLIPPED_FEELINGS = new Set(['annoyed', 'angry']);
 
   function askScale(emo) {
+    if (CLIPPED_FEELINGS.has(emo)) return 0.42;
     if (SOFT_FEELINGS.has(emo)) return 0.71;
     if (PUSHED_FEELINGS.has(emo)) return 1.21;
     return 1;
@@ -1363,8 +1367,13 @@
       return s;
     });
 
-    const chain = [cfg.provider];
-    if (cfg.fallback && cfg.fallback !== cfg.provider) chain.push(cfg.fallback);
+    /* Her ElevenLabs key lives on the server (the Vault keeps it as
+       ELEVEN_LABS_KEY), so an untouched panel — which defaults to the browser
+       voice — borrows it: the server speaks with ElevenLabs and the browser
+       voice stays the last resort. A key pasted in KEYS still wins outright. */
+    const lead = (cfg.provider === 'browser' && api.providerReady('server')) ? 'server' : cfg.provider;
+    const chain = [lead];
+    if (cfg.fallback && cfg.fallback !== lead) chain.push(cfg.fallback);
     if (!chain.includes('browser')) chain.push('browser');
 
     let provider = chain[0];

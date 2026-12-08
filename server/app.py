@@ -867,6 +867,37 @@ async def tts_status():
     return tts.status() | tts.metrics()
 
 
+class VoicePick(BaseModel):
+    provider: str
+    voice: str = ""
+    first: bool = False
+
+
+@app.get("/api/tts/voices")
+async def tts_voices():
+    """Every backend, the voice it is set to, and the voices worth picking."""
+    return tts.voice_choices()
+
+
+@app.post("/api/tts/voice")
+async def tts_voice(req: VoicePick):
+    """Choose the voice one backend speaks with, and optionally hear it first.
+
+    The choice is saved through ``keys.set_value``, so it lives in var/keys.json
+    with the other credentials and is still there after a restart.
+    """
+    try:
+        pick = tts.pick_voice(req.provider, req.voice)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    out: dict[str, Any] = {"slot": keys.set_value(pick["name"], pick["value"])}
+    if req.first:
+        chain = [req.provider] + [n for n in tts.status()["chain"] if n != req.provider]
+        out["chain"] = keys.set_value("ELLA_TTS_CHAIN", ",".join(chain))
+        out["order"] = chain
+    return out
+
+
 @app.get("/api/tts/stream")
 async def tts_stream(text: str, style: str = "warm", pace: float = 1.0, pitch: float = 0.0,
                      intensity: float | None = None, breath: float = 0.0, voice: str = "",
@@ -985,6 +1016,11 @@ async def key_catalog():
 @app.post("/api/keys")
 async def key_save(req: KeyWrite):
     try:
+        if (req.name or "").strip() == "ELLA_LLM_PROVIDER":
+            pid = (req.value or "").strip()
+            ids = {p.id for p in providers.REGISTRY}
+            if pid and pid not in ids:
+                raise ValueError(f"{pid!r} is not a brain — pick one of: {', '.join(sorted(ids))}")
         return {"ok": True, "slot": keys.set_value(req.name, req.value), **keys.catalog()}
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
@@ -1014,18 +1050,26 @@ async def key_test(req: KeyWrite):
         raise HTTPException(400, f"{name or '(blank)'} is not a key ELLA uses")
     if not keys.value(name):
         raise HTTPException(400, f"{name} is empty")
-    if name in {p.key_env for p in providers.REGISTRY}:
-        p = next(p for p in providers.REGISTRY if p.key_env == name)
+    if name in {e for p in providers.REGISTRY for e in p.key_envs()}:
+        p = next(p for p in providers.REGISTRY if name in p.key_envs())
         answer = await providers.chat(
             [{"role": "user", "content": "Reply with the single word: ready"}],
             only=p.id, max_tokens=16, timeout=25.0,
         )
         return {"ok": bool(answer and answer.text), "detail": (answer.text if answer else "no answer"), "id": p.id}
-    if name.startswith(("ELLA_ELEVEN", "ELLA_MINIMAX")):
+    if name == "ELLA_LLM_PROVIDER":
+        main = providers.main_id()
+        return {"ok": bool(main), "id": main,
+                "detail": f"main brain: {main}" if main else "no brain key is set — she cannot answer"}
+    if name.startswith(("ELLA_ELEVEN", "ELLA_MINIMAX")) or name in tts.ELEVEN_KEY_ENVS:
         reach = {p["name"]: p["configured"] for p in tts.status()["providers"]}
-        which = "eleven" if name.startswith("ELLA_ELEVEN") else "minimax"
+        which = "minimax" if name.startswith("ELLA_MINIMAX") else "elevenlabs"
         return {"ok": bool(reach.get(which)),
                 "detail": f"{which} key present — speak a line in the VOICE panel to hear it"}
+    if name in ("ELLA_GEMINI_KEY", "GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY"):
+        reach = {p["name"]: p["configured"] for p in tts.status()["providers"]}
+        return {"ok": bool(reach.get("gemini")),
+                "detail": "gemini voice key present — press a voice chip, then a mood to hear it"}
     for c in connectors.CONNECTORS:
         if c.env == name:
             out = await connectors.test(c.id)

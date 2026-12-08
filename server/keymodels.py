@@ -144,19 +144,28 @@ async def _ask(client: httpx.AsyncClient, p: providers.Provider, key: str) -> li
 
 
 def _provider_for(name: str) -> providers.Provider | None:
-    return next((p for p in providers.REGISTRY if p.key_env == name), None)
+    return next((p for p in providers.REGISTRY if name in p.key_envs()), None)
+
+
+def _key_of(p: providers.Provider, name: str) -> str:
+    """The key saved under the name the panel asked about, else any alias of
+    the same provider (GOOGLE_AI_STUDIO_KEY and GEMINI_API_KEY are one brain)."""
+    return keys.value(name) or p.key()
 
 
 def _payload(p: providers.Provider | None, rows: list[dict[str, Any]], detail: str,
              fallback: bool = False) -> dict[str, Any]:
-    models = _split(rows)
+    # Free ones first, so the panel's list opens with what costs nothing.
+    models = sorted(_split(rows), key=lambda m: not m["free"])
     free = [m for m in models if m["free"]]
     return {
         "ok": bool(models),
         "provider": p.id if p else "",
         "label": p.label if p else "",
         "key_env": p.key_env if p else "",
+        "key_envs": list(p.key_envs()) if p else [],
         "model_env": p.model_env if p else "",
+        "main": bool(p) and providers.main_id() == p.id,
         "current": p.model() if p else "",
         "model": p.model() if p else "",
         "models": models[:40],
@@ -178,7 +187,7 @@ async def models_for(name: str, client: httpx.AsyncClient | None = None) -> dict
     if hit and time.time() - hit[0] < CACHE_TTL:
         return hit[1]
 
-    key = keys.value(p.key_env)
+    key = _key_of(p, name)
     if not key and p.id not in ("ollama", "custom"):
         return _payload(p, [], f"{p.key_env} is not set yet — paste the key first")
     if p.id == "custom":

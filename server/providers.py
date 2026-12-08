@@ -12,7 +12,7 @@ cost ledger so the HUD can show spend per provider.
 
 Env
   ELLA_LLM_CHAIN        order, e.g. "anthropic,openai,google,openrouter"
-  ELLA_LLM_PROVIDER     force one provider id
+  ELLA_LLM_PROVIDER     main brain: that provider answers first, the rest stay as fallback
   ELLA_LLM_MODEL        force one model id (any provider)
   ELLA_LLM_MAX_TOKENS   hard cap for one reply (default 900)
   ANTHROPIC_API_KEY / OPENAI_API_KEY / GEMINI_API_KEY / OPENROUTER_API_KEY
@@ -51,9 +51,21 @@ class Provider:
     price_in: float = 0.0          # USD per 1M input tokens
     price_out: float = 0.0         # USD per 1M output tokens
     note: str = ""
+    aliases: tuple[str, ...] = ()  # other names the same key is saved under
+
+    def key_envs(self) -> tuple[str, ...]:
+        """Every variable this key may live in: its own, then the aliases.
+
+        A Google AI Studio key is often exported as GOOGLE_AI_STUDIO_KEY, and
+        the brain has to find it there too, not only under GEMINI_API_KEY."""
+        return (self.key_env, *self.aliases)
 
     def key(self) -> str:
-        return os.environ.get(self.key_env, "").strip()
+        for env in self.key_envs():
+            value = os.environ.get(env, "").strip()
+            if value:
+                return value
+        return ""
 
     def model(self) -> str:
         return os.environ.get(self.model_env, "").strip() or self.default_model
@@ -92,13 +104,14 @@ REGISTRY: tuple[Provider, ...] = (
         note="Fastest general answer, good JSON adherence.",
     ),
     Provider(
-        id="google", label="Gemini", kind="google",
+        id="google", label="Gemini (Google AI Studio)", kind="google",
         base_url="https://generativelanguage.googleapis.com/v1beta",
         key_env="GEMINI_API_KEY", model_env="ELLA_GEMINI_MODEL",
         default_model="gemini-flash-latest",
-        models=("gemini-flash-latest", "gemini-3.5-flash"),
+        models=("gemini-flash-latest", "gemini-3.5-flash", "gemini-pro-latest"),
         price_in=0.3, price_out=2.5,
         note="Very large context; good for long transcripts. flash-latest follows Google's current model.",
+        aliases=("GOOGLE_AI_STUDIO_KEY",),
     ),
     Provider(
         id="openrouter", label="OpenRouter", kind="openai",
@@ -223,17 +236,28 @@ def ledger() -> dict[str, Any]:
 
 def chain() -> list[Provider]:
     forced = os.environ.get("ELLA_LLM_PROVIDER", "").strip().lower()
-    if forced in BY_ID:
-        return [BY_ID[forced]] if BY_ID[forced].configured() else []
     names = [n.strip().lower() for n in os.environ.get("ELLA_LLM_CHAIN", "").split(",") if n.strip()]
     order = names or list(DEFAULT_CHAIN)
     if (os.environ.get("ELLA_LLM_URL") or os.environ.get("ELLA_CUSTOM_LLM_URL")) and "custom" not in order:
         order.append("custom")
-    return [BY_ID[n] for n in order if n in BY_ID and BY_ID[n].configured()]
+    rest = [BY_ID[n] for n in order if n in BY_ID and BY_ID[n].configured()]
+    if forced in BY_ID:
+        # A "main brain" leads, and the others stay behind it as fallback: a
+        # Google quota error must not leave her without a voice.
+        first = BY_ID[forced] if BY_ID[forced].configured() else None
+        return ([first] if first else []) + [p for p in rest if p.id != forced]
+    return rest
 
 
 def configured() -> bool:
     return bool(chain())
+
+
+def main_id() -> str:
+    """Which brain answers first: the one forced by ELLA_LLM_PROVIDER, else the
+    first configured provider in the chain. Empty when no brain has a key."""
+    ordered = chain()
+    return ordered[0].id if ordered else ""
 
 
 def catalog() -> list[dict[str, Any]]:
@@ -243,7 +267,9 @@ def catalog() -> list[dict[str, Any]]:
             "id": p.id, "label": p.label, "kind": p.kind,
             "configured": p.configured(),
             "model": p.model(), "models": list(p.models),
-            "key_env": p.key_env, "model_env": p.model_env, "note": p.note,
+            "key_env": p.key_env, "key_envs": list(p.key_envs()), "aliases": list(p.aliases),
+            "model_env": p.model_env, "note": p.note,
+            "main": p.id == main_id(),
             "price_in": _price(p, "in"), "price_out": _price(p, "out"),
         }
         for p in REGISTRY

@@ -2,7 +2,7 @@
    go to the network; nothing private is ever cached. */
 'use strict';
 
-const CACHE = 'ella-shell-v6';
+const CACHE = 'ella-shell-v8';
 const SHELL = [
   './',
   'index.html',
