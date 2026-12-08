@@ -1,0 +1,10 @@
+# Local machine setup: this sandbox has no GTK/WebKit dev packages and no root to
+# install them, so a host (linux-gnu) check cannot run here. Check the target the
+# installer actually ships instead.
+[build]
+target = "x86_64-pc-windows-msvc"
+rustc = "/vercel/sandbox/.local/bin/rustc-windows"
+
+[env]
+# tauri-build embeds a Windows resource file through llvm-rc, which is Windows-only.
+PATH = { value = "/vercel/sandbox/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin", force = true }

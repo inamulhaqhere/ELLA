@@ -2586,3 +2586,33 @@ def test_the_panel_sends_minimax_a_whole_semitone():
     # The server's own numbers are a whole semitone, so the two paths agree.
     d = tts.clause_delivery("Tum kaise ho?", 0, 1)
     assert tts.preset("warm", d).pitch == round(d.pitch) or abs(tts.preset("warm", d).pitch) == 1
+
+
+def test_every_character_is_close_mic_on_the_panel_too():
+    """voice_modify is MiniMax's close-mic knob. The panel sent it only above
+    breath 0.55, so warm (0.45), studio (0.22) and playful (0.30) went out with
+    no close-mic while the server sent it for every character (softening 0.35 /
+    0.10 / 0.22). It also ignored the character's own closeness and read the
+    feeling's breath instead of the clause's, so the same line was close to the
+    ear on the server path and flat one step further away on the panel's."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    chars = panel.split("const CHARACTERS = {", 1)[1].split("\n  };", 1)[0]
+    panel_soft = {name: float(v) for name, v in
+                  re.findall(r"(\w+): \{[^}]*softening: ([0-9.]+)", chars)}
+    server_soft = {name: p.softening for name, p in tts.PRESETS.items()}
+    assert panel_soft and panel_soft == server_soft, (panel_soft, server_soft)
+    # The server's rule, both halves of it, and no breath gate.
+    block = panel.split("// voice_modify is the close-mic knob", 1)[1].split("\n", 6)
+    code = "\n".join(block)
+    assert "* 0.5" in code and "breath * 0.7" in code and "(1 - intensity) * 0.3" in code
+    assert "soft > 0.02" in code and "breath > 0.55" not in code
+    assert "shaped.breath" in code and "shaped.intensity" in code
+    # The same numbers as the server's `_apply`, character by character.
+    for name, p in tts.PRESETS.items():
+        heard = tts._apply(p, tts.Delivery(pace=1.0, pitch=0.0, breath=0.45, intensity=0.62))
+        panel_value = (p.softening * 0.5 + (0.45 * 0.7 + (1 - 0.62) * 0.3) * 0.5)
+        assert round(heard.softening, 6) == round(min(1.0, panel_value), 6), name
+        # Every character is close-mic'd, even a level plain line.
+        plain = p.softening * 0.5 + (0.0 * 0.7 + (1 - 0.4) * 0.3) * 0.5
+        assert plain > 0.02, name

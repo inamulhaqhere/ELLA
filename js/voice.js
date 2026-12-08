@@ -57,12 +57,15 @@
   /* `similarity` is each character's own, the same numbers as the server's
      PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
      and playful voices more alike than the server's. `stability` is the base the
-     feeling and the breathiness move (see the ElevenLabs body below). */
+     feeling and the breathiness move (see the ElevenLabs body below).
+     `softening` is how close this character is said, again the server's own
+     numbers (PRESETS.softening): it is the base the MiniMax close-mic knob
+     starts from. */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62 },
-    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45, style: 0.45 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62, softening: 0.62 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45, style: 0.45, softening: 0.35 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25, softening: 0.10 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72, softening: 0.22 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
@@ -1038,10 +1041,16 @@
         audio_setting: { sample_rate: 32000, bitrate: 128000, format: 'mp3', channel: 1 },
       };
       // voice_modify is the close-mic knob: +intensity softer, -timbre fuller.
-      const breath = Number(shaped.profile.breath || 0);
-      const intensity = shaped.profile.intensity == null ? 0.6 : Number(shaped.profile.intensity);
-      if (breath > 0.55 || emotion === 'whisper') {
-        const soft = clamp(0.55 * breath + 0.45 * (1 - intensity), 0, 1);
+      // The server folds the character's own closeness with the clause's breath
+      // and intensity (`_apply`), so every character comes out close-mic'd. The
+      // panel sent it only above breath 0.55, which left warm (0.45), studio
+      // (0.22) and playful (0.30) with no close-mic at all, and it read the
+      // feeling's breath instead of the clause's.
+      const breath = Number(shaped.breath || 0);
+      const intensity = shaped.intensity == null ? 0.6 : Number(shaped.intensity);
+      const soft = clamp((cfg.softening == null ? 0.35 : Number(cfg.softening)) * 0.5
+        + (breath * 0.7 + (1 - intensity) * 0.3) * 0.5, 0, 1);
+      if (soft > 0.02 || emotion === 'whisper') {
         body.voice_modify = { intensity: Math.round(soft * 70), timbre: -Math.round(soft * 40) };
       }
       const group = cfg.group || '';
