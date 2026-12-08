@@ -1085,12 +1085,20 @@
     }
 
     if (provider === 'cartesia') {
+      // speed and volume belong under generation_config (server/tts.py
+      // `_cartesia` sends them there). Sent at the top level, Cartesia ignores
+      // them, so a line whose pace and loudness were shaped came out at one
+      // fixed speed and level — the same reply was paced on the server path and
+      // flat on this one. The clamp is the server's 0.7..1.2 too.
       const body = {
         model_id: model() || 'sonic-2',
         transcript: shaped.text,
         voice: { mode: 'id', id: voiceId() },
         output_format: { container: 'mp3', bit_rate: 128000, sample_rate: 44100 },
-        speed: clamp(shaped.pace, 0.6, 1.5),
+        generation_config: {
+          speed: clamp(shaped.pace, 0.7, 1.2),
+          volume: 1.0,
+        },
         emotion: shaped.profile.cartesia,
       };
       const url = 'https://api.cartesia.ai/tts/bytes';

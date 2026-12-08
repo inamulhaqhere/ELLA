@@ -2616,3 +2616,24 @@ def test_every_character_is_close_mic_on_the_panel_too():
         # Every character is close-mic'd, even a level plain line.
         plain = p.softening * 0.5 + (0.0 * 0.7 + (1 - 0.4) * 0.3) * 0.5
         assert plain > 0.02, name
+
+
+def test_the_panel_paces_cartesia_the_way_the_server_does():
+    """Cartesia takes speed and volume under generation_config. The panel sent
+    `speed` at the top level, where it is ignored, and no volume at all, so a
+    line whose pace and loudness were shaped came out at one fixed speed and
+    level while the server path paced it. Same field shape as `_cartesia`."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    body = panel.split("if (provider === 'cartesia') {", 1)[1].split("const url", 1)[0]
+    assert "generation_config: {" in body
+    assert "speed: clamp(shaped.pace, 0.7, 1.2)" in body
+    assert "volume: 1.0" in body
+    # No bare top-level speed, and the old wide clamp is gone.
+    assert "\n        speed:" not in body and "0.6, 1.5" not in body
+    # The server half of the same contract, so the two cannot drift apart.
+    src = (root / "server" / "tts.py").read_text()
+    server = src.split("async def _cartesia(", 1)[1].split("async def", 1)[0]
+    assert '"generation_config": {"speed": p.speed, "volume": p.volume}' in server
+    assert 0.7 <= tts.PRESETS["night"].speed <= 1.2
+    assert 0.7 <= tts.PRESETS["playful"].speed <= 1.2
