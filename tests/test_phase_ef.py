@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
 from pathlib import Path
 
@@ -2274,3 +2275,20 @@ def test_the_panel_and_the_hud_clip_the_lift_too():
         assert "'annoyed'" in clipped or '"annoyed"' in clipped
     assert panel.split("function askScale(")[1].split("}")[0].count("CLIPPED_FEELINGS") == 1
     assert hud.split("function askLift(")[1].split("}")[0].count("CLIPPED_FEELINGS") == 1
+
+
+def test_the_three_sad_lists_agree():
+    """The HUD's own sad list missed the cues "o" and "laga", so "o asaan nahi
+    tha" and "aisa laga" played at full pace on the phone while the same line
+    slowed down on the server and the desktop."""
+    assert tts.infer_emotion("O, aisa laga aaj.") == "sad"
+    root = Path(__file__).resolve().parents[1]
+    for cue in ("udaas", "afsos", "dukh", "dil dukha", "o", "laga"):
+        assert cue in tts.EMOTION_CUES["sad"]
+    for name, path in (("hud", "web/src/voice.ts"), ("panel", "js/voice.js")):
+        src = (root / path).read_text()
+        assert "EMOTION_WORDS" in src
+        body = src.split("sad: [", 1)[1].split("]", 1)[0]
+        items = re.findall(r"['\"]([^'\"]+)['\"]", body)
+        for cue in ("o", "laga", "udaas", "afsos", "dukh", "dil dukha"):
+            assert cue in items, f"{name} missing {cue}"

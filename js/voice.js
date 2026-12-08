@@ -161,7 +161,7 @@
     apologetic: ['sorry', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now', 'jaldi batao', 'jaldi karo', 'jaldi se', 'fatafat', 'abhi batao'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
-    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'dukh', 'bura hua', 'dil dukha'],
+    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'o', 'dukh', 'bura hua', 'dil dukha', 'laga'],
     tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori'],
     annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'hadd ho gayi', 'naraz', 'naaraz', 'naraz kar', 'naraz ho', 'narazgi', 'bakwas', 'kya bakwas'],
     happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga'],

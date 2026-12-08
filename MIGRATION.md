@@ -210,6 +210,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 73 | A clipped feeling climbed like a glad one: `annoyed` (and `angry`) sit on the pushed path, so "Tumne aisa kyun kiya?" lifted 1.45 semitones like a delighted question and a short irritated line was pushed back from the microphone — the opposite of its own direction, "clipped but not raised". `CLIPPED_EMOTIONS` now lifts a question 0.5 semitones, keeps the line level at the mic (−0.05 instead of −0.20) and drops the closing settle, so an irritated sign-off does not sound hurt; `CLIPPED_FEELINGS` in `js/voice.js` (askScale 0.42) and `web/src/voice.ts` (askLift 0.6) carry the same rule on the panel and the phone | every other feeling's lift, breath and settle are unchanged; the set membership of `annoyed` in PUSHED_EMOTIONS and its MiniMax mapping are untouched, so the provider still gets `angry` | revert this commit — no data or config step |
 
+| 74 | The HUD heard fewer sad lines than the server and the panel: its `sad` list had neither "o" nor "laga", so "o asaan nahi tha" and "aisa laga" stayed at full pace. Both join `web/src/voice.ts`, and the same two join the server and panel lists so all three agree | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

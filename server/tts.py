@@ -802,7 +802,7 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa",
             # One missing "o" turned "afsos" into a neutral word, and "bura hua"
             # is how the same thing is said without "laga".
-            "afsos", "dukh", "bura hua", "dil dukha"),
+            "afsos", "o", "dukh", "bura hua", "dil dukha", "laga"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
               "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
     # The two things a tired user says most, and neither was heard at all: the
