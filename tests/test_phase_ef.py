@@ -2394,3 +2394,26 @@ def test_the_panel_sends_one_pace_on_every_elevenlabs_call():
     assert "settingsBody.speed" in nontag
     # The streaming socket keeps the same rule, so the two paths agree.
     assert "speed: clamp(shaped.pace, 0.7, 1.2)" in panel.split("wss://api.elevenlabs.io", 1)[1]
+
+
+def test_the_phone_picks_the_same_fallback_voice_as_the_panel():
+    """The phone's browser voice looked for a female name only under an exact
+    language, so a phone whose only female voice is en-IN picked the default
+    while the panel picked the warm one. They now share one name list and one
+    language-family rule."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+
+    def names(src):
+        found = re.search(r"/([^/\n]*female[^/\n]*)/i", src)
+        assert found, "female voice list not found"
+        return {w.strip() for w in found.group(1).split("|") if w.strip()}
+
+    assert names(hud) == names(panel)
+    # Language family, not exact match, plus a remembered pick first.
+    assert "function pickBrowserVoice(want: string, chosen?: string)" in hud
+    assert 'startsWith(family)' in hud
+    assert "if (chosen)" in hud
+    # And the fallback actually uses it.
+    assert "pickBrowserVoice(s.lang)" in hud

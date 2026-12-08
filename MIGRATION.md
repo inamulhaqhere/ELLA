@@ -224,6 +224,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 80 | The panel's ElevenLabs request and its streaming socket disagreed on pace: the socket sent `voice_settings.speed`, the normal request never did, so the same key said one line fast and the next at the character's own speed (night 0.92, studio 1.0). The non-tag branch now sends `speed: clamp(shaped.pace, 0.7, 1.2)`, the socket's own rule and the API's accepted range | v3/v4 are untouched (they ignore speed); stability, style, similarity and the tags are unchanged | revert this commit |
 
+| 81 | The panel and the phone chose the browser's fallback voice by two different rules. The phone searched female names under an exact language and knew no Indian ones, so a phone whose only female voice is `en-IN` (setting `en-US`) picked the default — often a male voice — while the panel picked the warm one. `pickBrowserVoice()` in `web/src/voice.ts` now carries the panel's list (kalpana, heera, lekha, aditi …), a remembered pick first and a language-family match | the panel's own rule is unchanged; the audio providers are untouched (this is only the no-key floor) | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

@@ -349,6 +349,27 @@ const FEELING_PAUSE: Record<string, number> = {
   excited: 0.88, urgent: 0.85,
 };
 
+/* The browser's own voice, chosen the way the panel chooses it (pickBrowserVoice
+   in js/voice.js): a remembered pick first, then a warm female name — including
+   the Indian ones — inside the same language family, then that language's own
+   default. An exact-language search alone fell through to the default voice on
+   a phone whose only female voice is en-IN while the setting says en-US. */
+const FEMALE_VOICE = /samantha|zira|aria|jenny|female|google uk english female|sonia|libby|natasha|hazel|susan|karen|moira|tessa|veena|kalpana|heera|lekha|aditi|ananya|google हिन्दी/i;
+
+function pickBrowserVoice(want: string, chosen?: string): SpeechSynthesisVoice | undefined {
+  const voices = speechSynthesis.getVoices();
+  if (chosen) {
+    const exact = voices.find((v) => v.name === chosen || v.voiceURI === chosen);
+    if (exact) return exact;
+  }
+  const family = String(want || "en-US").slice(0, 2).toLowerCase();
+  const same = voices.filter((v) => (v.lang || "").toLowerCase().startsWith(family));
+  const pool = same.length ? same : voices;
+  return pool.find((v) => FEMALE_VOICE.test(v.name))
+    ?? voices.find((v) => v.lang === want)
+    ?? voices[0];
+}
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
 /* The sentence marks of the scripts she answers in: Urdu ۔, Devanagari ।,
@@ -495,10 +516,7 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
       // The same feeling height as the audio paths, scaled for a 0..2 pitch.
       + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35;
     u.volume = Math.min(1, c.gain);
-    const voices = speechSynthesis.getVoices();
-    const want = voices.find((v) => v.lang === s.lang && /female|samantha|aria|zira|swara|google uk english female/i.test(v.name))
-      ?? voices.find((v) => v.lang === s.lang)
-      ?? voices[0];
+    const want = pickBrowserVoice(s.lang);
     if (want) u.voice = want;
     u.onend = () => resolve();
     u.onerror = () => resolve();
