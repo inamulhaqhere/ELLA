@@ -2381,3 +2381,16 @@ def test_a_feeling_sets_how_long_she_breathes():
     assert "FEELING_PAUSE[feeling] ?? 1" in hud
     # The clamp was raised so a held sad gap is not cut back to a comma's length.
     assert "return clamp(Math.round(ms), 40, 420);" in panel
+
+
+def test_the_panel_sends_one_pace_on_every_elevenlabs_call():
+    """The panel's streaming socket sent voice_settings.speed and its normal
+    request did not, so the same key said the same line at two speeds — and the
+    character's own pace (night 0.92) was lost on the normal path."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    # It sits in the non-tag branch, where v2 models accept it; v3/v4 ignore speed.
+    nontag = panel.split("if (!tagModel) {", 1)[1].split("}", 1)[0]
+    assert "settingsBody.speed" in nontag
+    # The streaming socket keeps the same rule, so the two paths agree.
+    assert "speed: clamp(shaped.pace, 0.7, 1.2)" in panel.split("wss://api.elevenlabs.io", 1)[1]

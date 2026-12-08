@@ -222,6 +222,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 79 | Step 77 was a no-op at the provider: `_apply()` rounds a clause's pitch to whole semitones, so the panel's own height (−0.11 for tired) became 0 and MiniMax never moved. `EMOTION_STEP` now gives the provider one whole semitone where it reads as that feeling (seductive/apologetic/sad/tired −1, excited/happy/playful +1, annoyed and urgent flat by character), added only when the caller shaped no pitch of its own | the panel's and the phone's fractional heights are untouched; the question/exclaim/lead lift, breath, pause and clipped rules are unchanged; a client `pitch` is still not compounded | revert this commit |
 
+| 80 | The panel's ElevenLabs request and its streaming socket disagreed on pace: the socket sent `voice_settings.speed`, the normal request never did, so the same key said one line fast and the next at the character's own speed (night 0.92, studio 1.0). The non-tag branch now sends `speed: clamp(shaped.pace, 0.7, 1.2)`, the socket's own rule and the API's accepted range | v3/v4 are untouched (they ignore speed); stability, style, similarity and the tags are unchanged | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →

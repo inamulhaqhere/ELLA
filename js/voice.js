@@ -922,6 +922,10 @@
       };
       if (!tagModel) {
         settingsBody.style = clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1);
+        // The pace every other path sends: the character's speed times the
+        // clause's own. The streaming socket below has always sent it, so the
+        // same key said one line fast and the next at the character's speed.
+        settingsBody.speed = clamp(shaped.pace, 0.7, 1.2);
         settingsBody.use_speaker_boost = true;
       }
       const body = {
