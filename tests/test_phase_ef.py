@@ -1855,12 +1855,11 @@ def test_a_tired_question_lifts_less_than_a_glad_one():
     tired = tts.clause_delivery("Kya karun?", 0, 2, tts.Delivery(emotion="tired")).pitch
     glad = tts.clause_delivery("Kya karun?", 0, 2, tts.Delivery(emotion="excited")).pitch
     assert tired < plain < glad
-    # A statement has no question lift to scale, so the feeling moves it only by
-    # its own baseline height — not by the question rule.
+    # A statement has no question lift to scale, and the feeling's own height is
+    # applied where the provider is built (EMOTION_STEP), not in this contour.
     quiet = tts.clause_delivery("Sab theek hai.", 0, 2, tts.Delivery(emotion="tired")).pitch
     bright = tts.clause_delivery("Sab theek hai.", 0, 2, tts.Delivery(emotion="excited")).pitch
-    assert bright - quiet == pytest.approx(
-        tts.EMOTION_PITCH["excited"] - tts.EMOTION_PITCH["tired"])
+    assert quiet == bright
 
 
 def test_the_panel_and_the_hud_scale_the_question_lift_too():
@@ -2258,12 +2257,12 @@ def test_a_clipped_closing_line_does_not_sigh():
                                   tts.Delivery(emotion="annoyed")).pitch
     plain = tts.clause_delivery("Sab theek hai.", 1, 2).pitch
     assert annoyed > plain
-    # Away from the closing line only the feeling's own height applies; nothing
-    # of the settle bleeds in.
+    # Away from the closing line nothing settles, and the feeling's own height is
+    # the provider's business (EMOTION_STEP), not this contour's.
     annoyed_mid = tts.clause_delivery("Sab theek hai.", 0, 2,
                                       tts.Delivery(emotion="annoyed")).pitch
     plain_mid = tts.clause_delivery("Sab theek hai.", 0, 2).pitch
-    assert plain_mid - annoyed_mid == pytest.approx(-tts.EMOTION_PITCH["annoyed"])
+    assert annoyed_mid == plain_mid
 
 
 def test_the_panel_and_the_hud_clip_the_lift_too():
@@ -2340,25 +2339,23 @@ def test_the_phone_hears_each_feelings_height():
 
 
 def test_the_server_voice_hears_a_feelings_height():
-    """The panel and the phone lowered a tired clause by its own height, but the
-    server path (ElevenLabs/MiniMax, the default when a key is configured) put
-    every feeling on the same note, so "main thak gaya hoon" was tired in its
-    words only."""
-    tired = tts.clause_delivery("Main thak gaya hoon.", 0, 2).pitch
-    plain = tts.clause_delivery("Sab theek hai.", 0, 2).pitch
-    glad = tts.clause_delivery("Yay, ho gaya!", 0, 2).pitch
-    assert tired < plain < glad
-    # A caller that shaped the pitch itself is not lowered twice.
-    shaped = tts.clause_delivery("Main thak gaya hoon.", 0, 2,
-                                 tts.Delivery(pitch=-2.0)).pitch
-    assert shaped < -1.9
-    # The server's numbers are the panel's, so the three paths agree.
-    root = Path(__file__).resolve().parents[1]
-    hud = (root / "web" / "src" / "voice.ts").read_text()
-    hb = hud[hud.index("const EMOTION_PITCH"):]
-    hb = hb[:hb.index("};")]
-    hud_pitch = {name: float(v) for name, v in re.findall(r"(\w+):\s*(-?[0-9.]+)", hb)}
-    assert tts.EMOTION_PITCH == hud_pitch
+    """_apply() rounded a clause's pitch to whole semitones, so the panel's own
+    height (-0.11 for tired) became 0 and the feeling never reached MiniMax.
+    The provider now gets one whole semitone in the feeling's direction."""
+    warm = tts.preset("warm")
+    tired = tts.preset("warm", tts.Delivery(emotion="tired"))
+    glad = tts.preset("warm", tts.Delivery(emotion="excited"))
+    assert tired.pitch == warm.pitch - 1
+    assert glad.pitch == warm.pitch + 1
+    # A feeling that is flat by character is not moved.
+    assert tts.preset("warm", tts.Delivery(emotion="annoyed")).pitch == warm.pitch
+    assert tts.preset("warm", tts.Delivery(emotion="urgent")).pitch == warm.pitch
+    # A caller that shaped the pitch itself is not lowered a second time.
+    shaped = tts.preset("warm", tts.Delivery(emotion="tired", pitch=-2.0))
+    assert shaped.pitch == warm.pitch - 2
+    # The step is what the MiniMax body carries, and it stays a whole number.
+    assert isinstance(tired.pitch, int)
+    assert set(tts.EMOTION_STEP.values()) <= {-1, 1}
 
 
 def test_a_feeling_sets_how_long_she_breathes():

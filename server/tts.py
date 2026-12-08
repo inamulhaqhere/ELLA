@@ -249,7 +249,10 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
         stability=clamp(p.stability - breath * 0.12 + float(shift.get("stability", 0.0)), 0.05, 0.95),
         style=clamp(p.style * 0.6 + intensity * 0.4 + float(shift.get("style", 0.0)), 0.0, 1.0),
         speed=clamp(p.speed * pace, 0.5, 1.5),
-        pitch=max(-12, min(12, p.pitch + round(float(d.pitch or 0.0)))),
+        # A whole semitone: the provider cannot say a fraction (see EMOTION_STEP).
+        # A client that shaped its own pitch already carries the height.
+        pitch=max(-12, min(12, p.pitch + round(float(d.pitch or 0.0))
+                           + (0 if (d.pitch or 0) else EMOTION_STEP.get(said, 0)))),
         voice=(d.voice or "").strip() or p.voice,
         softening=clamp(p.softening * 0.5 + (breath * 0.7 + (1.0 - intensity) * 0.3) * 0.5, 0.0, 1.0),
     )
@@ -925,10 +928,24 @@ CLIPPED_EMOTIONS = frozenset({"annoyed", "angry"})
 # tired and sad lower, excited lifts. The server never applied it, so a tired
 # clause on the ElevenLabs/MiniMax path came out at a neutral height while the
 # panel and the phone dropped it.
+# Each feeling sits at its own baseline height on the paths that can say a
+# fraction (the panel's own providers and the phone). MiniMax takes whole
+# semitones and ElevenLabs takes no pitch at all, so the server's own height
+# lives in EMOTION_STEP below rather than here.
 EMOTION_PITCH: dict[str, float] = {
     "warm": -0.03, "seductive": -0.08, "playful": 0.06, "caring": -0.04,
     "focused": -0.02, "excited": 0.10, "apologetic": -0.07, "urgent": 0.04,
     "sad": -0.09, "happy": 0.07, "tired": -0.11, "annoyed": -0.04,
+}
+
+# MiniMax takes `voice_setting.pitch` in whole semitones and ElevenLabs takes no
+# pitch at all, so a height of -0.11 semitones was rounded to zero by _apply():
+# the feeling never reached the provider. This is the same intent at the
+# smallest step a provider can say — one semitone, and only where it reads as
+# that feeling (an annoyed line is flat by character, so it gets none).
+EMOTION_STEP: dict[str, int] = {
+    "seductive": -1, "apologetic": -1, "sad": -1, "tired": -1,
+    "excited": 1, "happy": 1, "playful": 1,
 }
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
@@ -1498,11 +1515,10 @@ def clause_delivery(piece: str, index: int, total: int,
     lift = (ask if question else 0.9 if exclaim else 0.4 if lead
             else settle if last else 0.0)
     drift = clause_drift(text, index)
-    # A caller that shaped the pitch itself (a client sending its own delivery)
-    # already carries the feeling's height, so it is added only when it did not.
-    base_pitch = float(d.pitch or 0.0)
-    feeling_pitch = 0.0 if base_pitch else EMOTION_PITCH.get(emotion, 0.0)
-    pitch = (base_pitch + feeling_pitch + lift * arc + (0.4 if trailing else 0.0)
+    # The feeling's own height is a whole semitone and is applied where the
+    # provider is built (`_apply`, EMOTION_STEP): a fraction here was rounded to
+    # zero on the way to MiniMax, so it never reached the voice.
+    pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)
     # MiniMax and the Gemini direction take the note in whole semitones, so a
     # drift under half a semitone was rounded to zero and two plain clauses

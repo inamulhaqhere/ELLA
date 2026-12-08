@@ -220,6 +220,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 78 | The gap between clauses was the punctuation's length alone, so a tired line and an excited one took the same breath between sentences. `PAUSE_FEELING` in `js/voice.js` and `FEELING_PAUSE` in `web/src/voice.ts` scale that gap by the feeling (tired 1.3, sad 1.25 … excited 0.88, urgent 0.85); the panel's clamp rose 320→420 ms so a held gap is not cut back to a comma's length | every unfelt line keeps its old gap; the mark lengths, the +40 ms opener and the server's streaming (the client owns the gap) are unchanged | revert this commit |
 
+| 79 | Step 77 was a no-op at the provider: `_apply()` rounds a clause's pitch to whole semitones, so the panel's own height (−0.11 for tired) became 0 and MiniMax never moved. `EMOTION_STEP` now gives the provider one whole semitone where it reads as that feeling (seductive/apologetic/sad/tired −1, excited/happy/playful +1, annoyed and urgent flat by character), added only when the caller shaped no pitch of its own | the panel's and the phone's fractional heights are untouched; the question/exclaim/lead lift, breath, pause and clipped rules are unchanged; a client `pitch` is still not compounded | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
