@@ -494,8 +494,11 @@
     // lead-ins sat at a different pace than the server's and the HUD's.
     const question = /[?？؟]["'”’)\]]*$/.test(String(clause || '').trim());
     const lead = /[:：]["'”’)\]]*$/.test(String(clause || '').trim());
-    // sentence-final decay: the last clause of a thought softens
-    const decay = human && isLast && !exclaim ? 0.96 : 1;
+    // sentence-final decay: the last clause of a thought softens. A question or a
+    // colon lead-in closes a reply but is not a finished thought, so it keeps its
+    // pace — the server (clause_delivery) and the HUD (spokenClauses) let those
+    // two win over `last`, and only the panel slowed a closing "Samajh rahe ho?".
+    const decay = human && isLast && !exclaim && !question && !lead ? 0.96 : 1;
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
     const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);

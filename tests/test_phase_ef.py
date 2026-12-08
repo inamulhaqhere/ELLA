@@ -1427,7 +1427,8 @@ def test_both_clients_carry_the_exclamation_rule():
     lift = panel.split("function clausePitchOffset(", 1)[1].split("function ", 1)[0]
     assert "/[!！][" in lift and "return 0.05;" in lift
     assert "const exclaim = /[!！][" in panel
-    assert "const decay = human && isLast && !exclaim ? 0.96 : 1;" in panel
+    decay = panel.split("const decay =", 1)[1].split(";", 1)[0]
+    assert "!exclaim" in decay and decay.count("? 0.96 : 1") == 1
 
     assert "const EXCLAIM_END = /[!！]$/;" in hud
     assert "const exclaim = EXCLAIM_END.test(said);" in hud
@@ -2292,3 +2293,20 @@ def test_the_three_sad_lists_agree():
         items = re.findall(r"['\"]([^'\"]+)['\"]", body)
         for cue in ("o", "laga", "udaas", "afsos", "dukh", "dil dukha"):
             assert cue in items, f"{name} missing {cue}"
+
+
+def test_a_closing_question_keeps_its_pace_everywhere():
+    """A reply that ends in "Samajh rahe ho?" was slowed 4% by the panel while the
+    server and the HUD let the question win over the last-clause settle, so the
+    same sentence ran at two paces depending on which path spoke it."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    server = (root / "server" / "tts.py").read_text()
+    decay = panel.split("const decay =")[1].split(";")[0]
+    assert "!question" in decay and "!lead" in decay
+    # The other two already order the marks ahead of the settle; keep them there.
+    assert "1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last" in server
+    assert "question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1" in hud
+    # A closing statement still softens on the panel.
+    assert "? 0.96 : 1" in decay

@@ -212,6 +212,8 @@ Order: confirm provider fields from vendor docs → server request shape → cli
 
 | 74 | The HUD heard fewer sad lines than the server and the panel: its `sad` list had neither "o" nor "laga", so "o asaan nahi tha" and "aisa laga" stayed at full pace. Both join `web/src/voice.ts`, and the same two join the server and panel lists so all three agree | revert this commit |
 
+| 75 | A reply that ends in a question was slowed by the panel alone: `shape()` applied its last-clause decay (0.96) after the question bend, so "Samajh rahe ho?" ran 4% slower there while `clause_delivery()` and the HUD's `spokenClauses()` let the question and the colon lead-in win over the settle. The decay now skips both marks | every other clause's pace unchanged; the closing-statement soften (0.96) still applies | revert this commit |
+
 ### Hands-on phase (`server/pc.py`) — current
 
 Order: action registry and permission model → the spoken grammar → HTTP boundary →
