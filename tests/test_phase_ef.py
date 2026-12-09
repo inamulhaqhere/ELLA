@@ -3133,3 +3133,33 @@ def test_the_arc_never_moves_the_feelings_own_height():
     last = tts.clause_delivery("Haan, suno,", 2, 3, base)
     assert abs((first.pitch - tts.clause_drift("Haan, suno,", 0)) - 1.2) < 0.05
     assert abs((last.pitch - tts.clause_drift("Haan, suno,", 2)) - (1.2 - 0.8 * 0.86)) < 0.1
+
+
+def test_the_energy_curve_is_one_curve():
+    """The phone's energy ran a private three-step curve.
+
+    intensityArc() in the panel and clause_arc in the server are the same curve
+    (0.94 → 1.06 at a third, down to 0.86); the phone held every middle clause at
+    0.97 and gave an excited ending 0.99 where the server settles it like any
+    other. The phone now carries that curve too, so a five-clause reply rises and
+    falls the same way whichever half of her speaks.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    body = ["const n = Math.max(1, total | 0);", "if (n === 1) return 0.98;",
+            "const x = clamp(index / (n - 1), 0, 1);", "const peak = 0.3;",
+            "if (x <= peak) return 0.94 + 0.12 * (x / peak);",
+            "return 1.06 - 0.2 * ((x - peak) / (1 - peak));"]
+    for src in (panel, phone):
+        lines = [ln.strip() for ln in src.splitlines()]
+        assert body == lines[lines.index(body[0]):lines.index(body[0]) + len(body)]
+    assert "const arc = clauseArc(index, total);" in phone
+    assert "exclaim ? 0.99 : index === 0 ? 1" not in phone
+
+    # The server's curve is the same numbers (peak a third through, settling to 0.86).
+    assert [round(tts.clause_arc(i, 5), 3) for i in range(5)] == [0.94, 1.04, 1.003, 0.931, 0.86]
+    assert tts.clause_arc(0, 1) == 0.98

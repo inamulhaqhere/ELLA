@@ -414,6 +414,20 @@ function clauseDrift(text: string, index: number) {
   return (h / 997 - 0.5) * 0.36 + (index % 2 ? 0.05 : -0.05);
 }
 
+/* How much energy a clause carries: gathered, leaning in, then settling — the
+   same curve as intensityArc() in js/voice.js and clause_arc in server/tts.py,
+   so the phone rises and falls where the other two do. The private three-step
+   version (1 / 0.97 / 0.92) held every middle clause flat and exempted an
+   excited ending that the server settles like any other. */
+function clauseArc(index: number, total: number) {
+  const n = Math.max(1, total | 0);
+  if (n === 1) return 0.98;
+  const x = clamp(index / (n - 1), 0, 1);
+  const peak = 0.3;
+  if (x <= peak) return 0.94 + 0.12 * (x / peak);
+  return 1.06 - 0.2 * ((x - peak) / (1 - peak));
+}
+
 function contour(index: number, total: number, clause: string, character: Character) {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
@@ -430,8 +444,8 @@ function contour(index: number, total: number, clause: string, character: Charac
   const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
   /* A question lifts, an exclamation lifts and runs on, a closing line settles
      and slows, a short line is said softer — the same moves a person makes
-     across one reply. An excited line keeps its energy to the end. */
-  const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
+     across one reply. The energy curve is the shared one (`clauseArc`). */
+  const arc = clauseArc(index, total);
   const feelingPitch = EMOTION_PITCH[feeling] ?? 0;
   /* A clipped feeling does not settle either: an irritated last line would drop
      away like a sighed one and read as hurt, not annoyed. The server's rule
