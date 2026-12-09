@@ -440,6 +440,17 @@
      server said it as an apology (`SELF_SUFFICIENT` in server/tts.py). */
   const SELF_SUFFICIENT = new Set(['apologetic']);
 
+  /* How much one cue is worth, the server's rule (`infer_emotion`): a longer cue
+     carries more, up to four, and a cue said twice insists — "bas bas" is not
+     one "bas". The panel counted every cue once at 1 or 2, so a repeated or long
+     cue stayed under the two-point floor here while the server heard the
+     feeling. */
+  function cueWeight(s, cue) {
+    const said = s.split(cue).length - 1;
+    const weight = cue.length <= 5 ? 1 : Math.min(4, 1 + Math.floor(cue.length / 6));
+    return weight * Math.max(1, said);
+  }
+
   function detectEmotion(text) {
     const s = String(text).toLowerCase();
     let best = null, bestScore = 0;
@@ -447,7 +458,7 @@
       let score = 0;
       for (const w of words) {
         if (!hits(s, w)) continue;
-        score += negated(s, w) ? 0 : (w.length > 5 ? 2 : 1);
+        score += negated(s, w) ? 0 : cueWeight(s, w);
       }
       if (score > bestScore) { bestScore = score; best = emo; }
     }

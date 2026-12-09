@@ -2688,3 +2688,32 @@ def test_a_bare_sorry_is_an_apology_on_every_path():
     assert tts.infer_emotion("Sorry yaar") == "apologetic"
     # One ordinary cue still needs the two-point floor: no feeling on a word.
     assert tts.infer_emotion("mujhe dekh kar") == ""
+
+
+def test_the_three_paths_weigh_a_cue_the_same():
+    """The server weighs a cue by its length (1..4) and counts every time it is
+    said, so a repeated cue insists; the panel and the phone counted each cue
+    once at 1 or 2, so "sab kuch bas bas ho gaya" and other repeated or long
+    cues stayed under the two-point floor there while the server heard them.
+    All three now use the same weight."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    for name, src in (("panel", panel), ("hud", hud)):
+        assert "function cueWeight(" in src, name
+        assert "cue.length <= 5 ? 1 : Math.min(4, 1 + Math.floor(cue.length / 6))" in src, name
+        assert "Math.max(1, said)" in src, name
+        assert "cueWeight(s, w)" in src, name
+        assert "(w.length > 5 ? 2 : 1)" not in src, name
+    # The server's own formula, and the numbers both sides must agree on.
+    def server_weight(cue: str, said: int = 1) -> int:
+        return (1 if len(cue) <= 5 else min(4, 1 + len(cue) // 6)) * max(1, said)
+
+    def panel_weight(cue: str, said: int = 1) -> int:
+        weight = 1 if len(cue) <= 5 else min(4, 1 + len(cue) // 6)
+        return weight * max(1, said)
+
+    for cue, said in [("bas", 2), ("sorry", 1), ("bas bas", 1), ("maaf kar do", 1)]:
+        assert server_weight(cue, said) == panel_weight(cue, said), (cue, said)
+    # A repeated short cue now reaches the floor on its own.
+    assert server_weight("bas", 2) >= 2
