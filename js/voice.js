@@ -373,6 +373,16 @@
       })
       .replace(/\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)/gi, '$1:$2 ')
       .replace(/\b(\d{1,3})[-–](\d{1,3})\b/g, '$1 se $2')
+      // Grouping commas are formatting, not words: "1,00,000" and "1,000,000"
+      // lose them, an ambiguous "12,30" keeps its comma (server `_ungroup`). The
+      // panel had no such rule, so a locally spoken amount went to the engine as
+      // digits with commas in the middle.
+      .replace(/(?<![\d.])\d[\d,]*(?:\.\d+)?(?!\d)/g, (num) => {
+        if (!num.includes(',')) return num;
+        const whole = num.split('.')[0];
+        const grouped = /^\d{1,3}(?:,\d{3})+$/.test(whole) || /^\d{1,2}(?:,\d{2})*,\d{3}$/.test(whole);
+        return grouped ? num.replace(/,/g, '') : num;
+      })
       .replace(/(?<=\d)\s*[x*×]\s*(?=\d)/g, ' times ')
       .replace(/(?<=\d)\s*=\s*(?=\d)/g, ' equals ')
       .replace(/([!?])\1+/g, '$1')

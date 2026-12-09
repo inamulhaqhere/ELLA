@@ -2925,3 +2925,19 @@ def test_every_feeling_has_its_loudness():
     inner = tables["panel"]
     assert inner["sad"] < inner["happy"], "a sad line must not be as loud as a happy one"
     assert inner["sad"] < 1 <= inner["happy"]
+
+
+def test_the_panel_drops_grouping_commas():
+    """The server drops the commas that are grouping ("1,00,000", "1,000,000")
+    and keeps an ambiguous "12,30". The panel mirrored the dates, ranges and
+    money but not that rule, so a locally spoken amount reached the engine as
+    digits with commas in the middle."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    assert "const grouped = " in panel
+    assert r"/^\d{1,3}(?:,\d{3})+$/" in panel
+    assert r"/^\d{1,2}(?:,\d{2})*,\d{3}$/" in panel
+    # The server's own answers, which the panel now matches.
+    assert tts.speakable("1,00,000 rupaye") == "100000 rupaye"
+    assert tts.speakable("1,000,000") == "1000000"
+    assert tts.speakable("12,30") == "12,30"
