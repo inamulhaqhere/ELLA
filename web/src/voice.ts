@@ -556,9 +556,75 @@ function play(audio: AudioBuffer, gain: number, rate: number): Promise<void> {
 }
 
 /* The phone cannot act a tag, it would say "sighs" out loud. */
+/* The map the panel and the server share: only the fractions a person writes in
+   a recipe are words; "5/12" is a date in this house, not five twelfths. */
+const SPOKEN_FRACTIONS: Record<string, string> = {
+  "1/2": "half", "1/4": "a quarter", "3/4": "three quarters",
+  "1/3": "a third", "2/3": "two thirds", "1/8": "an eighth", "3/8": "three eighths",
+};
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+  "August", "September", "October", "November", "December"];
+
+function spokenDate(day: string, month: string, year: string) {
+  const name = MONTHS[Number(month) - 1];
+  return name ? `${Number(day)} ${name} ${year}` : null;
+}
+
+/* What she says, before any engine reads it. The panel (shape() in js/voice.js)
+   and the server (speakable() in server/tts.py) carry this rule set; the phone
+   only stripped tags, so the browser voice — the one she actually speaks with
+   now — read "₹500" as a symbol, "1/2 cup" as "one slash two", "25°C" as "25 C"
+   and "1,00,000" with commas in the middle of the number. */
 function speaksAloud(text: string): string {
-  return text.replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
-    Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m).replace(/\s{2,}/g, " ").trim();
+  let s = text
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
+      Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m);
+
+  s = s.replace(/&&/g, " and ")
+    .replace(/\s*&\s*/g, " and ")
+    .replace(/\s*→\s*/g, " to ")
+    .replace(/\s*->\s*/g, " to ")
+    .replace(/\s+×\s+/g, " times ")
+    .replace(/%+/g, "%")
+    .replace(/(\d)\s*%/g, "$1 percent")
+    .replace(/₹\s*(\d[\d,]*(?:\.\d+)?)/g, "$1 rupees")
+    .replace(/€\s*(\d[\d,]*(?:\.\d+)?)/g, "$1 euros")
+    .replace(/\$\s*(\d[\d,]*(?:\.\d+)?)/g, "$1 dollars")
+    .replace(/(\d[\d,]*(?:\.\d+)?)\s*\$/g, "$1 dollars")
+    .replace(/\b(?:Rs\.?|INR)\s*(\d[\d,]*(?:\.\d+)?)/gi, "$1 rupees")
+    .replace(/\s*\+\s*/g, " plus ")
+    .replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g,
+      (m, d, mo, y) => spokenDate(d, mo, y) ?? m)
+    .replace(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g,
+      (m, y, mo, d) => spokenDate(d, mo, y) ?? m)
+    .replace(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g,
+      (m, d, mo, y) => spokenDate(d, mo, y) ?? m)
+    .replace(/\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)/gi, "$1:$2 ")
+    .replace(/\b(\d{1,3})[-–](\d{1,3})\b/g, "$1 se $2")
+    .replace(/(?<![\d.])\d[\d,]*(?:\.\d+)?(?![\d])/g, (num) => {
+      if (!num.includes(",")) return num;
+      const whole = num.split(".")[0];
+      const grouped = /^\d{1,3}(?:,\d{3})+$/.test(whole) || /^\d{1,2}(?:,\d{2})*,\d{3}$/.test(whole);
+      return grouped ? num.replace(/,/g, "") : num;
+    })
+    .replace(/(?<=\d)\s*[x*×]\s*(?=\d)/g, " times ")
+    .replace(/(?<=\d)\s*=\s*(?=\d)/g, " equals ")
+    .replace(/(\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|mbps|ms|hrs?|mins?|secs?)\b/gi, "$1 $2")
+    .replace(/(\d)\s*°\s*C\b/gi, "$1 degrees celsius")
+    .replace(/(\d)\s*°\s*F\b/gi, "$1 degrees fahrenheit")
+    .replace(/(?<![\d/.])(1\/2|1\/4|3\/4|1\/3|2\/3|1\/8|3\/8)(?![\d/.])/g,
+      (m) => SPOKEN_FRACTIONS[m] || m)
+    .replace(/([!?])\1+/g, "$1")
+    .replace(/\s+([,.;:!?…])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return s;
 }
 
 function browserClause(clause: string, style: Character, c: ReturnType<typeof contour>,

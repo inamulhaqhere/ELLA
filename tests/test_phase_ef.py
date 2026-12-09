@@ -3163,3 +3163,36 @@ def test_the_energy_curve_is_one_curve():
     # The server's curve is the same numbers (peak a third through, settling to 0.86).
     assert [round(tts.clause_arc(i, 5), 3) for i in range(5)] == [0.94, 1.04, 1.003, 0.931, 0.86]
     assert tts.clause_arc(0, 1) == 0.98
+
+
+def test_the_phone_says_the_same_words_as_the_server():
+    """The phone's browser voice read the raw text: it only stripped tags.
+
+    shape() in the panel and speakable() in the server turn "₹500", "1/2 cup",
+    "25°C" and "1,00,000" into words; the phone carried none of those rules, so
+    the voice she actually speaks with now read a currency sign as nothing, a
+    fraction as "one slash two", a degree as "25 C" and an Indian-grouped amount
+    with commas in the middle of the number. It now carries the same rule set,
+    and these are the words the server says for the same lines.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    for rule in ("$1 rupees", "$1 dollars", "$1 euros", "$1 percent",
+                 "$1 degrees celsius", "$1 degrees fahrenheit",
+                 "SPOKEN_FRACTIONS[m]", "$1 se $2", '" equals "',
+                 "const SPOKEN_FRACTIONS", '1/2": "half"',
+                 "function spokenDate(day: string, month: string, year: string)"):
+        assert rule in phone, rule
+    assert "function speaksAloud(text: string): string" in phone
+
+    assert tts.speakable("₹500 bache hain") == "500 rupees bache hain"
+    assert tts.speakable("1,00,000 rupaye") == "100000 rupaye"
+    assert tts.speakable("1/2 cup chai") == "half cup chai"
+    assert tts.speakable("25°C hai") == "25 degrees celsius hai"
+    assert tts.speakable("05.12.2026 ko") == "5 December 2026 ko"
+    assert tts.speakable("4GB") == "4 GB"
+    assert tts.speakable("50% log") == "50 percent log"
+    assert tts.speakable("5*3 = 15") == "5 times 3 equals 15"
