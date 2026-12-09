@@ -2781,3 +2781,25 @@ def test_no_path_promises_a_feeling_it_cannot_return():
     assert "playful" not in hud_body
     assert tts.infer_emotion("Kya karun?") == ""
     assert tts.infer_emotion("Tum theek ho?") == ""
+
+
+def test_the_server_voice_gets_the_character_you_picked():
+    """The second argument of the panel's /api/tts call is the server's preset
+    name. The panel sent the *feeling* there ('seductive' for Night, 'focused'
+    for Studio), and neither is a preset, so `preset()` fell through to
+    DEFAULT_PRESET: picking Night or Studio was heard as Warm on the server path
+    while the panel shaped that character's delivery. Warm and Playful only
+    worked because their feelings happen to share their names."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    body = panel.split("if (provider === 'server') {", 1)[1].split("if (provider ===", 1)[0]
+    assert "A.tts(shaped.text, cfg.character || 'night'" in body
+    assert "shaped.emotion || cfg.emotion || 'night'" not in panel
+    # Every character the panel offers is a real preset on the server, so the
+    # fallback to DEFAULT_PRESET can no longer swallow a choice.
+    chars = panel.split("const CHARACTERS = {", 1)[1].split("\n  };", 1)[0]
+    keys = re.findall(r"^\s*(\w+): \{", chars, re.M)
+    assert set(keys) == set(tts.PRESETS), (keys, list(tts.PRESETS))
+    # And the feelings are not preset names — the reason this was silent.
+    assert tts.preset("seductive") == tts.PRESETS[tts.DEFAULT_PRESET]
+    assert tts.preset("night") == tts.PRESETS["night"]

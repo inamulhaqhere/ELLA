@@ -972,8 +972,14 @@
       const A = window.ELLA && window.ELLA.api;
       if (!A) throw new Error('server voice: api client missing');
       // the clause's own emotion and shaping, not the reply's opening mood —
-      // otherwise a question and the closing line are said identically
-      const out = await A.tts(shaped.text, shaped.emotion || cfg.emotion || 'night', {
+      // otherwise a question and the closing line are said identically.
+      // The second argument is the server's preset name, so it must be the
+      // character's key (night/warm/studio/playful): the feeling is not one of
+      // them, and 'seductive' or 'focused' fell through to the default preset,
+      // so a chosen Night or Studio was heard as Warm on this path while the
+      // panel shaped that character's delivery. The feeling travels in
+      // `emotion` below, where the server reads it.
+      const out = await A.tts(shaped.text, cfg.character || 'night', {
         pace: shaped.pace,
         pitch: shaped.pitch,
         intensity: shaped.intensity,
