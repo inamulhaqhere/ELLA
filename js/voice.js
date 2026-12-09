@@ -597,7 +597,7 @@
      path: a question rose 0.06 st there where the phone rises 1.2. */
   const CLAUSE_PITCH = { question: 1.2, exclaim: 0.9, lead: 0.4, stop: -0.8 };
 
-  function clausePitchOffset(text, index, isLast) {
+  function clausePitchOffset(text, index, isLast, emo) {
     const s = String(text || '');
     if (/[?؟？]["'”’)]*$/.test(s)) return CLAUSE_PITCH.question;
     // An exclamation lifts too, a little under a question: `!` read as a full
@@ -605,7 +605,12 @@
     if (/[!！]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.exclaim;
     // A colon announces what follows and rises into it, just under an exclamation.
     if (/[:：]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.lead;
-    if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) return CLAUSE_PITCH.stop;
+    // A clipped feeling does not settle either: an irritated last line drops
+    // away like a sighed one otherwise, which reads as hurt rather than annoyed.
+    // The server's rule (clause_delivery: `settle`).
+    if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) {
+      return CLIPPED_FEELINGS.has(emo) ? 0 : CLAUSE_PITCH.stop;
+    }
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
     return (h / 997 - 0.5) * 0.4 + (index % 2 ? 0.08 : -0.08);
@@ -637,7 +642,7 @@
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
     const contour = human
-      ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) * (question ? askScale(emo) : 1)
+      ? clausePitchOffset(clause, index, isLast, emo) * (0.5 + intensity) * (question ? askScale(emo) : 1)
       : 0;
     // The character's and feeling's own pitch is a fraction; the contour is
     // semitones. The sum is what the server reads as `Delivery.pitch` and what

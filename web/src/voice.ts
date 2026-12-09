@@ -423,9 +423,13 @@ function contour(index: number, total: number, clause: string, character: Charac
      across one reply. An excited line keeps its energy to the end. */
   const arc = exclaim ? 0.99 : index === 0 ? 1 : last ? 0.92 : 0.97;
   const feelingPitch = EMOTION_PITCH[feeling] ?? 0;
+  /* A clipped feeling does not settle either: an irritated last line would drop
+     away like a sighed one and read as hurt, not annoyed. The server's rule
+     (clause_delivery: `settle`) and the panel's (clausePitchOffset). */
+  const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;
   const delivery: Delivery = {
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp(feelingPitch + (question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? -0.8 : 0) + (trailing ? 0.4 : 0), -6, 6),
+    pitch: clamp(feelingPitch + (question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? settle : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
     emotion: feeling,
@@ -532,7 +536,7 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     u.lang = s.lang;
     u.rate = slow * c.rate;
     u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
-      + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last ? -0.06 : 0)
+      + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
       // The same feeling height as the audio paths, scaled for a 0..2 pitch.
       + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35;
     u.volume = Math.min(1, c.gain);

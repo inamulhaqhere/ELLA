@@ -2972,3 +2972,41 @@ def test_a_recipe_amount_is_words():
     # The map is the panel's map, so the two cannot drift apart.
     for key, word in tts._FRACTIONS.items():
         assert f"'{key}': '{word}'" in panel, key
+
+
+def test_a_fed_up_line_does_not_sigh_away():
+    """An irritated last line settles to a sigh if every closing clause gets -0.8.
+
+    `clause_delivery` gives a clipped feeling settle 0.0, so "Bas bas ho gaya."
+    ends firm. Both clients carried the flat -0.8: the panel's clausePitchOffset
+    took no feeling at all, and the phone's contour and browser fallback applied
+    the same drop to an annoyed line as to a sad one — read as hurt, not fed up.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    assert tts.CLIPPED_EMOTIONS == {"annoyed", "angry"}
+    assert "const CLIPPED_FEELINGS = new Set(['annoyed', 'angry']);" in panel
+    assert 'const CLIPPED_FEELINGS = new Set(["annoyed", "angry"]);' in phone
+
+    assert "function clausePitchOffset(text, index, isLast, emo)" in panel
+    assert "return CLIPPED_FEELINGS.has(emo) ? 0 : CLAUSE_PITCH.stop;" in panel
+    assert "clausePitchOffset(clause, index, isLast, emo)" in panel
+
+    assert "const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;" in phone
+    assert "last ? settle : 0" in phone
+    assert ("c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0"
+            in phone)
+
+    annoyed = tts.clause_delivery("Bas bas ho gaya.", 1, 2,
+                                  tts.Delivery(emotion="annoyed"))
+    warm = tts.clause_delivery("Bas bas ho gaya.", 1, 2,
+                               tts.Delivery(emotion="warm"))
+    assert annoyed.pitch - warm.pitch > 0.5
+    # A sad closing line still settles, as it should.
+    sad = tts.clause_delivery("Bas bas ho gaya.", 1, 2,
+                              tts.Delivery(emotion="sad"))
+    assert sad.pitch - warm.pitch < 0.1
