@@ -2717,3 +2717,26 @@ def test_the_three_paths_weigh_a_cue_the_same():
         assert server_weight(cue, said) == panel_weight(cue, said), (cue, said)
     # A repeated short cue now reaches the floor on its own.
     assert server_weight("bas", 2) >= 2
+
+
+def test_the_panel_says_money_as_words():
+    """The server turns "₹500" and "Rs 500" into "500 rupees", but the panel's
+    own cleanup had no money rule at all, so a locally spoken line dropped the
+    unit (or had the engine read a stray symbol). Same words, same order."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    rules = [
+        r"/₹\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 rupees'",
+        r"/€\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 euros'",
+        r"/\$\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 dollars'",
+        r"/(\d[\d,]*(?:\.\d+)?)\s*\$/g, '$1 dollars'",
+        r"/\b(?:Rs\.?|INR)\s*(\d[\d,]*(?:\.\d+)?)/gi, '$1 rupees'",
+    ]
+    at = [panel.index(rule) for rule in rules]
+    assert at == sorted(at), "the panel applies the money rules out of order"
+    # The server's half, so the two cannot drift apart.
+    assert tts.speakable("₹500 bache hain") == "500 rupees bache hain"
+    assert tts.speakable("Rs 500 bache hain") == "500 rupees bache hain"
+    assert tts.speakable("Rs.500") == "500 rupees"
+    assert tts.speakable("INR 250") == "250 rupees"
+    assert tts.speakable("that is 5$") == "that is 5 dollars"

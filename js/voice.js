@@ -333,6 +333,15 @@
       .replace(/\s+×\s+/g, ' times ')
       .replace(/%+/g, '%')
       .replace(/(\d)\s*%/g, '$1 percent')
+      // Money said as words: an engine reads "₹" and a trailing "$" as nothing
+      // or as a stray symbol, so "₹500 bache hain" lost the unit. Same words as
+      // speakable() in server/tts.py, in the same order (symbol, then the
+      // written forms).
+      .replace(/₹\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 rupees')
+      .replace(/€\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 euros')
+      .replace(/\$\s*(\d[\d,]*(?:\.\d+)?)/g, '$1 dollars')
+      .replace(/(\d[\d,]*(?:\.\d+)?)\s*\$/g, '$1 dollars')
+      .replace(/\b(?:Rs\.?|INR)\s*(\d[\d,]*(?:\.\d+)?)/gi, '$1 rupees')
       .replace(/\s*\+\s*/g, ' plus ')
       // A date and a clock time as this house writes them, a range of small
       // numbers, and doubled marks (mirrors speakable() in server/tts.py).
