@@ -2762,3 +2762,22 @@ def test_the_panel_moves_her_pitch_on_minimax():
     assert abs(tts.PRESETS["night"].pitch) + 1 == 3
     # A full-swing fraction becomes a real semitone, not zero.
     assert round(0.19 * 3) == 1
+
+
+def test_no_path_promises_a_feeling_it_cannot_return():
+    """The panel carried a question fallback — a question that is not clearly
+    another feeling becomes playful — but the line right after it returned null
+    unless the score cleared two, so the fallback could never run: a bare
+    "Kya karun?" was neutral there. The server has no question rule either, so
+    the branch is gone and the three paths now agree by construction."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    body = panel.split("function detectEmotion(", 1)[1].split("\n  }", 1)[0]
+    assert "playful" not in body
+    assert "?؟？" not in body
+    # Both remaining paths return the same answer for a bare question.
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    hud_body = hud.split("function detectEmotion(", 1)[1].split("\n}", 1)[0]
+    assert "playful" not in hud_body
+    assert tts.infer_emotion("Kya karun?") == ""
+    assert tts.infer_emotion("Tum theek ho?") == ""

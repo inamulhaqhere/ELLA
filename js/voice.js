@@ -471,9 +471,6 @@
       }
       if (score > bestScore) { bestScore = score; best = emo; }
     }
-    if (/[?؟？]$/.test(s.trim())) {
-      best = best && bestScore > 1 ? best : 'playful';
-    }
     return bestScore >= 2 || (bestScore >= 1 && SELF_SUFFICIENT.has(best)) ? best : null;
   }
 
