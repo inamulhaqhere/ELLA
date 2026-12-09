@@ -112,6 +112,18 @@ def _month_name(value: str) -> str | None:
     return _MONTHS[n - 1] if 1 <= n <= 12 else None
 
 
+# The fractions a person writes in a recipe, and how they are said. Anything
+# else with a slash ("5/12", "and/or") is left alone.
+_FRACTIONS = {
+    "1/2": "half", "1/4": "a quarter", "3/4": "three quarters",
+    "1/3": "a third", "2/3": "two thirds", "1/8": "an eighth", "3/8": "three eighths",
+}
+
+
+def _fraction(m: "re.Match[str]") -> str:
+    return _FRACTIONS.get(m.group(0), m.group(0))
+
+
 def _date_dmy(m: "re.Match[str]") -> str:
     """15/12/2026 → 15 December 2026 (India writes the day first)."""
     day, month, year = m.group(1), m.group(2), m.group(3)
@@ -223,6 +235,10 @@ def speakable(text: str) -> str:
     # A degree is a word, not a symbol: "25°C" would be read "25 C".
     s = re.sub(r"(?<=\d)\s*°\s*C\b", " degrees celsius", s, flags=re.I)
     s = re.sub(r"(?<=\d)\s*°\s*F\b", " degrees fahrenheit", s, flags=re.I)
+    # A recipe amount ("1/2 cup chai") is read "one slash two". Only the common
+    # fractions are words — "5/12" stays, because in this house that is a date
+    # (day/month), not five twelfths.
+    s = re.sub(r"(?<![\d/.])(1/2|1/4|3/4|1/3|2/3|1/8|3/8)(?![\d/.])", _fraction, s)
     s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 

@@ -2954,3 +2954,21 @@ def test_a_degree_is_a_word():
     assert tts.speakable("25°C bahar") == "25 degrees celsius bahar"
     assert tts.speakable("98.6°F") == "98.6 degrees fahrenheit"
     assert tts.speakable("36 °x") == "36 °x"   # a stray sign is not a unit
+
+
+def test_a_recipe_amount_is_words():
+    """A voice reads "1/2 cup chai" as "one slash two". Only the fractions a
+    person writes in a recipe become words; "5/12" stays, because in this house
+    that is a date (day/month) and not five twelfths."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    assert "'1/2': 'half', '1/4': 'a quarter', '3/4': 'three quarters'" in panel
+    assert tts.speakable("1/2 cup chai") == "half cup chai"
+    assert tts.speakable("3/4 glass") == "three quarters glass"
+    assert tts.speakable("2/3 hissa") == "two thirds hissa"
+    # A date-shaped pair and a word with a slash keep their slash.
+    assert tts.speakable("5/12 ko") == "5/12 ko"
+    assert tts.speakable("and/or") == "and/or"
+    # The map is the panel's map, so the two cannot drift apart.
+    for key, word in tts._FRACTIONS.items():
+        assert f"'{key}': '{word}'" in panel, key

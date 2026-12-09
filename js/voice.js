@@ -406,6 +406,13 @@
       // for units (same lookbehind, so "25 C" typed by hand is untouched).
       .replace(/(\d)\s*°\s*C\b/gi, '$1 degrees celsius')
       .replace(/(\d)\s*°\s*F\b/gi, '$1 degrees fahrenheit')
+      // A recipe amount ("1/2 cup chai") is read "one slash two". Only the
+      // common fractions are words — "5/12" stays, because in this house that
+      // is a date (day/month), not five twelfths. Same map as server/tts.py.
+      .replace(/(?<![\d/.])(1\/2|1\/4|3\/4|1\/3|2\/3|1\/8|3\/8)(?![\d/.])/g, (m) => ({
+        '1/2': 'half', '1/4': 'a quarter', '3/4': 'three quarters',
+        '1/3': 'a third', '2/3': 'two thirds', '1/8': 'an eighth', '3/8': 'three eighths',
+      }[m] || m))
       .replace(/\s+([,.;:!?…])/g, '$1')
       .replace(/\s{2,}/g, ' ')
       .trim();
