@@ -2804,3 +2804,18 @@ def test_the_server_voice_gets_the_character_you_picked():
     # And the feelings are not preset names — the reason this was silent.
     assert tts.preset("seductive") == tts.PRESETS[tts.DEFAULT_PRESET]
     assert tts.preset("night") == tts.PRESETS["night"]
+
+
+def test_a_dotted_date_is_a_date():
+    """This house writes dates with dots ("05.12.2026"). The server expanded
+    d/m/yyyy and the ISO form but not that one, so the engine read it as three
+    numbers — and the panel had the same hole. Both now expand it, while a plain
+    decimal keeps its dot."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    assert r"/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g" in panel
+    assert tts.speakable("05.12.2026 ko milte hain") == "5 December 2026 ko milte hain"
+    assert tts.speakable("15.12.2026") == "15 December 2026"
+    # A real decimal is untouched, and so is an impossible month.
+    assert tts.speakable("pi 3.14.1592") == "pi 3.14.1592"
+    assert tts.speakable("99.99.2026") == "99.99.2026"

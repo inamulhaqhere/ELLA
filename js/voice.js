@@ -355,6 +355,13 @@
           'August','September','October','November','December'][Number(mo) - 1];
         return name ? `${Number(d)} ${name} ${y}` : m;
       })
+      // The dotted form ("05.12.2026"), the same three parts and a four-digit
+      // year; a plain "5.12" stays a decimal.
+      .replace(/\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/g, (m, d, mo, y) => {
+        const name = ['January','February','March','April','May','June','July',
+          'August','September','October','November','December'][Number(mo) - 1];
+        return name ? `${Number(d)} ${name} ${y}` : m;
+      })
       .replace(/\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)/gi, '$1:$2 ')
       .replace(/\b(\d{1,3})[-–](\d{1,3})\b/g, '$1 se $2')
       .replace(/(?<=\d)\s*[x*×]\s*(?=\d)/g, ' times ')

@@ -186,6 +186,9 @@ def speakable(text: str) -> str:
     # was read as three numbers and two slashes. India writes day first.
     s = re.sub(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b", _date_dmy, s)
     s = re.sub(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b", _date_ymd, s)
+    # And with dots ("05.12.2026"), the form this house writes by hand. Three
+    # parts with a four-digit year is never a decimal; a plain "5.12" stays one.
+    s = re.sub(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b", _date_dmy, s)
     # A clock time with a dot ("12.30 baje") is a time, not a decimal.
     s = re.sub(r"\b(\d{1,2})\.(\d{2})(?=\s*(?:baje|bje|am|pm)\b)", r"\1:\2 ", s, flags=re.I)
     # A range between small numbers ("2-3 din", "50-60 log") is spoken as a
