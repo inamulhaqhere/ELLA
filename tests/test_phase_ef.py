@@ -2668,3 +2668,23 @@ def test_the_streamed_voice_is_acted_like_the_buffered_one():
     assert "(cfg.style ?? 0.45) * 0.6 + cfg.intensity * 0.4" in body
     assert "FEELING_STYLE[shaped.emotion] ?? 0), 0, 1)" in body
     assert "speed = clamp(shaped.pace, 0.7, 1.2)" in body
+
+
+def test_a_bare_sorry_is_an_apology_on_every_path():
+    """`SELF_SUFFICIENT` lets the server say "Sorry!" as an apology on one hit;
+    the panel and the phone required two, so the same line was read flat there
+    while the server said it as one. All three now share the floor."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    for name, src in (("panel", panel), ("hud", hud)):
+        assert "SELF_SUFFICIENT" in src, name
+        body = src.split("function detectEmotion", 1)[1].split("\n}", 1)[0]
+        assert "SELF_SUFFICIENT.has(best)" in body, name
+        assert "bestScore >= 2 ||" in body, name
+    assert tts.SELF_SUFFICIENT == {"apologetic"}
+    # The server's own behaviour, which the two other paths now match.
+    assert tts.infer_emotion("Sorry!") == "apologetic"
+    assert tts.infer_emotion("Sorry yaar") == "apologetic"
+    # One ordinary cue still needs the two-point floor: no feeling on a word.
+    assert tts.infer_emotion("mujhe dekh kar") == ""

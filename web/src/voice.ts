@@ -279,6 +279,11 @@ function hits(s: string, cue: string): boolean {
   return new RegExp("(^|[^a-z])" + esc + "s?([^a-z]|$)").test(s);
 }
 
+/* A word that means the feeling by itself reaches the floor alone: "sorry" is
+   never small talk, so a bare "Sorry!" was read flat on the phone while the
+   server said it as an apology (`SELF_SUFFICIENT` in server/tts.py). */
+const SELF_SUFFICIENT = new Set(["apologetic"]);
+
 /* Which clause is said with which feeling. Null means "leave the preset alone". */
 function detectEmotion(text: string): string | null {
   const s = text.toLowerCase();
@@ -292,7 +297,8 @@ function detectEmotion(text: string): string | null {
     }
     if (score > bestScore) { bestScore = score; best = emo; }
   }
-  return bestScore >= 2 ? best : null;
+  return bestScore >= 2 || (bestScore >= 1 && best !== null && SELF_SUFFICIENT.has(best))
+    ? best : null;
 }
 
 /* Per-clause delivery. Deterministic: the same line is read the same way twice. */

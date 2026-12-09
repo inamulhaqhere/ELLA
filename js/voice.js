@@ -435,6 +435,11 @@
     excited: 0.88, urgent: 0.85,
   };
 
+  /* A word that means the feeling by itself reaches the floor alone: "sorry" is
+     never small talk, so a bare "Sorry!" was read flat on the panel while the
+     server said it as an apology (`SELF_SUFFICIENT` in server/tts.py). */
+  const SELF_SUFFICIENT = new Set(['apologetic']);
+
   function detectEmotion(text) {
     const s = String(text).toLowerCase();
     let best = null, bestScore = 0;
@@ -449,7 +454,7 @@
     if (/[?؟？]$/.test(s.trim())) {
       best = best && bestScore > 1 ? best : 'playful';
     }
-    return bestScore >= 2 ? best : null;
+    return bestScore >= 2 || (bestScore >= 1 && SELF_SUFFICIENT.has(best)) ? best : null;
   }
 
   function hash(str) {
