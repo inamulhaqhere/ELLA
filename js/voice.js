@@ -1030,10 +1030,13 @@
           voice_id: voiceId() || 'English_Graceful_Lady',
           speed: clamp(shaped.pace, 0.5, 2),
           vol: 1,
-          // MiniMax's pitch is already whole semitones (-12..12), the same unit
-          // the server sends p.pitch in. Multiplying by six put a question's
-          // +1.18 semitone out as +7 — a fifth, not a lift.
-          pitch: clamp(Math.round(shaped.pitch), -12, 12),
+          // MiniMax takes whole semitones (-12..12). The panel's shaped pitch is a
+          // fraction in -1..1 (shape() clamps it there), so rounding it straight
+          // gave 0 for every clause: her tone never moved on this path, though
+          // the server sends the preset's own semitones (-2 night, +2 playful)
+          // and a feeling step. Three semitones is the server's ceiling (preset
+          // 2 + step 1 + contour), so the fraction is scaled to that.
+          pitch: clamp(Math.round(shaped.pitch * 3), -12, 12),
           emotion,
         },
         text_normalization_mode: 'basic',
