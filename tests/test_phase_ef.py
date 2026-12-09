@@ -2828,9 +2828,36 @@ def test_the_panel_and_the_server_ask_for_the_same_voice_model():
     at Hinglish) through the server."""
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
-    assert "elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_multilingual_v2' }" in panel
+    assert "model: 'eleven_multilingual_v2' }" in panel
     assert "eleven_flash_v2_5" not in panel
     src = (root / "server" / "tts.py").read_text()
     assert '"ELLA_ELEVEN_MODEL", "eleven_multilingual_v2"' in src
     page = (root / "index.html").read_text()
     assert 'placeholder="eleven_multilingual_v2"' in page
+
+
+def test_the_panel_and_the_server_pick_the_same_woman():
+    """Same key, same provider — a different default voice id on each side meant
+    two different women depending on which half spoke: Sarah on the panel and
+    Rachel through the server, shimmer against nova, two Cartesia ids. Every
+    panel default is now the server's own `ELLA_*_VOICE` fallback."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    server = (root / "server" / "tts.py").read_text()
+    pairs = [
+        ("elevenlabs", "21m00Tcm4TlvDq8ikWAM", 'DEFAULT_ELEVEN_VOICE = "21m00Tcm4TlvDq8ikWAM"'),
+        ("openai", "nova", '"ELLA_OPENAI_VOICE", "nova"'),
+        ("minimax", "English_Graceful_Lady", '"ELLA_MINIMAX_VOICE", "English_Graceful_Lady"'),
+        ("gemini", "Kore", '"ELLA_GEMINI_VOICE", "Kore"'),
+        ("cartesia", "694f9389-aac1-45b6-b726-9d9369183238",
+         '"ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238"'),
+    ]
+    for provider, voice, server_rule in pairs:
+        assert f"voiceId: '{voice}'" in panel, provider
+        assert server_rule in server, provider
+    # The ids and names that used to differ are gone, and the request bodies
+    # fall back to the same voice the table names — the OpenAI body still sent
+    # 'shimmer' after the table said nova.
+    for gone in ("EXAVITQu4vr4xnSDxMaL", "|| 'shimmer'", "f786b574-daa5-4673-aa0c-cbe3e8534c02"):
+        assert gone not in panel, gone
+    assert "voice: voiceId() || 'nova'" in panel

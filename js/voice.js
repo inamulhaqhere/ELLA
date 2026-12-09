@@ -224,10 +224,15 @@
     // eleven_multilingual_v2). The panel asked flash v2.5 instead, so the same
     // key and voice came back as two different voices — flat and quick on the
     // panel, warmer and better at Hinglish through the server.
-    elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_multilingual_v2' },
+    // every default here is the server's own (server/tts.py, the
+    // `ELLA_*_VOICE` fallbacks). They had drifted apart — Sarah on the panel
+    // and Rachel through the server, shimmer against nova, two different
+    // Cartesia ids — so the same key and provider gave two different women
+    // depending on which half spoke.
+    elevenlabs: { voiceId: '21m00Tcm4TlvDq8ikWAM', model: 'eleven_multilingual_v2' },
     minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
-    cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
-    openai: { voiceId: 'shimmer', model: 'gpt-4o-mini-tts' },
+    cartesia: { voiceId: '694f9389-aac1-45b6-b726-9d9369183238', model: 'sonic-2' },
+    openai: { voiceId: 'nova', model: 'gpt-4o-mini-tts' },
     google: { voiceId: 'Kore', model: 'gemini-2.5-flash-preview-tts' },
     local: { voiceId: 'af_heart', model: 'kokoro' },
     browser: { voiceId: '', model: '' },
@@ -1144,7 +1149,7 @@
         (cfg.humanise ? ' Take small audible breaths at commas; let the last words of a sentence soften.' : '');
       const body = {
         model: model() || 'gpt-4o-mini-tts',
-        voice: voiceId() || 'shimmer',
+        voice: voiceId() || 'nova',
         input: shaped.text,
         instructions,
         speed: clamp(shaped.pace, 0.25, 4),
