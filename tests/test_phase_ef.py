@@ -2890,7 +2890,7 @@ def test_the_server_hears_the_clause_pace_once():
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("if (provider === 'server') {", 1)[1].split("if (provider ===", 1)[0]
-    assert "const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);" in body
+    assert "const clausePace = clamp(shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1)), 0.6, 1.4);" in body
     assert "pace: clausePace," in body
     assert "pace: shaped.pace," not in body
     # The panel really does multiply the character's pace into its own.
@@ -3048,3 +3048,30 @@ def test_the_breath_moves_clause_by_clause_off_the_server():
     excited = tts.clause_delivery("Theek hai!", 1, 3,
                                   tts.Delivery(breath=0.5, emotion="excited"))
     assert sad.breath - excited.breath > 0.3
+
+
+def test_a_sentence_mark_is_bent_once_on_the_way_to_the_server():
+    """The panel sent its closing decay and question bend, then the server bent again.
+
+    `shape()` folds the mark into `pace` (decay 0.96 on a closing line, bend 1.03
+    on a question) and the send path divided out only the character's pace, so a
+    closing line left at 0.96 and arrived at 0.96 × 0.9, a question at 1.03 × 1.03.
+    The phone sends its rate alone. The panel now sends `markPace` out as well.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    assert "markPace: decay * bend" in panel
+    assert "shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1))" in panel
+    assert "shaped.pace / (cfg.pace || 1)" not in panel
+    # The phone sends no bend at all, which is what the panel now matches.
+    assert "pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4)" in phone
+
+    last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
+    mid = tts.clause_delivery("Theek hai.", 1, 3, tts.Delivery(pace=1.0))
+    assert last.pace < mid.pace
+    q = tts.clause_delivery("Theek hai?", 1, 3, tts.Delivery(pace=1.0))
+    assert q.pace > mid.pace

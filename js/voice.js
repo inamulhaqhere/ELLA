@@ -673,7 +673,7 @@
       + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
       + (isLast ? 0.12 : 0), 0, 1);
 
-    return { text: spoken, pace, pitch, breath, profile, intensity };
+    return { text: spoken, pace, markPace: decay * bend, pitch, breath, profile, intensity };
   }
 
   function providerText(shaped, provider, cfg) {
@@ -1052,7 +1052,12 @@
       // the full product slowed a slow character twice — Night went out at 0.83
       // where the panel says 0.90 — and quickened Playful twice. The phone sends
       // its clause rate alone for the same reason.
-      const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);
+      // The sentence marks come out too (markPace: the closing decay and the
+      // question/exclamation bend): `clause_delivery` bends them itself, so a
+      // closing line went out at 0.96 × 0.9 and a question at 1.03 × 1.03 —
+      // shaped twice where the phone shapes once. What is left is the feeling's
+      // own pace and the wobble, which only the panel knows.
+      const clausePace = clamp(shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1)), 0.6, 1.4);
       const out = await A.tts(shaped.text, cfg.character || 'night', {
         pace: clausePace,
         pitch: shaped.pitch,
