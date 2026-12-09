@@ -2879,3 +2879,25 @@ def test_the_panel_does_not_multiply_her_pitch_again():
     # added to the preset's own (warm sits at 0) and clamped at 6.
     assert tts._apply(tts.preset("warm"), tts.Delivery(pitch=6.0)).pitch == 6
     assert tts._apply(tts.preset("warm"), tts.Delivery(pitch=1.2)).pitch == 1
+
+
+def test_the_server_hears_the_clause_pace_once():
+    """The server folds a delivery pace into the preset's own speed
+    (`_apply`: speed = p.speed × pace), and each preset already carries the
+    character's pace. The panel sent the whole product, so the character's pace
+    was applied twice on the server voice: Night went out at 0.83 where the
+    panel says 0.90, and Playful was quickened twice."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    body = panel.split("if (provider === 'server') {", 1)[1].split("if (provider ===", 1)[0]
+    assert "const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);" in body
+    assert "pace: clausePace," in body
+    assert "pace: shaped.pace," not in body
+    # The panel really does multiply the character's pace into its own.
+    shape = panel.split("function shape(", 1)[1].split("\n  }", 1)[0]
+    assert "(cfg.pace || 1)" in shape
+    # And the server's rule is the one the fix assumes: p.speed × pace.
+    d = tts.Delivery(pace=0.9)
+    night = tts._apply(tts.preset("night"), d)
+    assert round(night.speed, 4) == round(tts.PRESETS["night"].speed * 0.9, 4)
+    assert night.speed < 0.9   # the character's own pace is part of the preset

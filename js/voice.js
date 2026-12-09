@@ -1005,8 +1005,15 @@
       // so a chosen Night or Studio was heard as Warm on this path while the
       // panel shaped that character's delivery. The feeling travels in
       // `emotion` below, where the server reads it.
+      // The clause's own pace, not the character's whole speed: the server folds
+      // a delivery pace into the preset's own (`_apply`: speed = p.speed × pace),
+      // and the preset already carries the character's 0.92/0.97/1.00/1.06. Sending
+      // the full product slowed a slow character twice — Night went out at 0.83
+      // where the panel says 0.90 — and quickened Playful twice. The phone sends
+      // its clause rate alone for the same reason.
+      const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);
       const out = await A.tts(shaped.text, cfg.character || 'night', {
-        pace: shaped.pace,
+        pace: clausePace,
         pitch: shaped.pitch,
         intensity: shaped.intensity,
         breath: shaped.breath,
