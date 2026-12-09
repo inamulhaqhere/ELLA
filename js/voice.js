@@ -965,33 +965,7 @@
     }
 
     if (provider === 'elevenlabs') {
-      // v3/v4 are tuned around 0.0 creative / 0.5 natural / 1.0 robust and
-      // ignore style, so an in-between number was read as neither and the
-      // expressive presets lost their variation (same rule as server/tts.py).
-      const tagModel = /^eleven_(v3|v4)/.test(model());
-      // The stability the server sends: the character's own base, lowered by
-      // breathiness (a breathy line is a less steady voice) and moved by the
-      // feeling. The panel used the feeling's absolute number alone, so night
-      // was not as close-mic and studio not as steady as through the server.
-      const raw = clamp((cfg.stability ?? 0.45)
-        - shaped.breath * 0.12 + (FEELING_STABILITY[shaped.emotion] ?? 0), 0.05, 0.95);
-      const settingsBody = {
-        stability: !tagModel ? raw : raw >= 0.8 ? 1 : raw < 0.5 ? 0 : 0.5,
-        similarity_boost: cfg.similarity ?? 0.82,
-      };
-      if (!tagModel) {
-        // The server's expression knob: the character's own style, the intensity
-        // the listener chose, and the feeling's nudge. The panel multiplied the
-        // feeling by intensity alone, so warm came out at 0.22 where the server
-        // sends 0.57 — her panel voice was barely acted at all.
-        settingsBody.style = clamp((cfg.style ?? 0.45) * 0.6 + cfg.intensity * 0.4
-          + (FEELING_STYLE[shaped.emotion] ?? 0), 0, 1);
-        // The pace every other path sends: the character's speed times the
-        // clause's own. The streaming socket below has always sent it, so the
-        // same key said one line fast and the next at the character's speed.
-        settingsBody.speed = clamp(shaped.pace, 0.7, 1.2);
-        settingsBody.use_speaker_boost = true;
-      }
+      const settingsBody = elevenSettings(shaped, cfg);
       const body = {
         text: providerText(shaped, provider, cfg),
         model_id: model(),
@@ -1188,6 +1162,32 @@
     throw new Error('unknown provider');
   }
 
+  /* The voice_settings every ElevenLabs request sends: the character's own
+     stability, lowered by breathiness and moved by the feeling; the expression
+     knob from the character, the intensity chosen and the feeling; and the
+     clause's pace. The streamed socket and the request path built these
+     separately, so the streamed style was still the old intensity-only number
+     (warm 0.22 where the server sends 0.57) and its stability ignored both the
+     character and the feeling. v3/v4 are tuned around 0.0 creative / 0.5
+     natural / 1.0 robust and ignore style, so their stability is snapped
+     (same rule as server/tts.py). */
+  function elevenSettings(shaped, cfg) {
+    const tagModel = /^eleven_(v3|v4)/.test(model());
+    const raw = clamp((cfg.stability ?? 0.45)
+      - shaped.breath * 0.12 + (FEELING_STABILITY[shaped.emotion] ?? 0), 0.05, 0.95);
+    const out = {
+      stability: !tagModel ? raw : raw >= 0.8 ? 1 : raw < 0.5 ? 0 : 0.5,
+      similarity_boost: cfg.similarity ?? 0.82,
+    };
+    if (!tagModel) {
+      out.style = clamp((cfg.style ?? 0.45) * 0.6 + cfg.intensity * 0.4
+        + (FEELING_STYLE[shaped.emotion] ?? 0), 0, 1);
+      out.speed = clamp(shaped.pace, 0.7, 1.2);
+      out.use_speaker_boost = true;
+    }
+    return out;
+  }
+
   /* Gemini TTS takes no style field, so the steer has to be spoken words in the
      prompt. The English direction already written for the OpenAI path is reused
      with this clause's own pace and breath, otherwise the Google voice reads
@@ -1331,15 +1331,10 @@
       ws.onopen = () => {
         ws.send(JSON.stringify({
           text: ' ',
-          voice_settings: {
-            // the same breath/pace rule the server applies, so the streamed
-            // voice and the request path do not drift apart
-            stability: clamp(shaped.profile.eleven.stability - shaped.breath * 0.12, 0.05, 0.95),
-            similarity_boost: cfg.similarity ?? 0.82,
-            style: clamp(shaped.profile.eleven.style * cfg.intensity * 2, 0, 1),
-            speed: clamp(shaped.pace, 0.7, 1.2),
-            use_speaker_boost: true,
-          },
+          // One settings rule for both paths: built by elevenSettings, the same
+          // function the request path uses, so a streamed line is acted exactly
+          // like a buffered one.
+          voice_settings: elevenSettings(shaped, cfg),
           generation_config: { chunk_length_schedule: [20, 60, 120, 200] },
           xi_api_key: key,
         }));

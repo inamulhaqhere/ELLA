@@ -2389,11 +2389,13 @@ def test_the_panel_sends_one_pace_on_every_elevenlabs_call():
     character's own pace (night 0.92) was lost on the normal path."""
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
-    # It sits in the non-tag branch, where v2 models accept it; v3/v4 ignore speed.
-    nontag = panel.split("if (!tagModel) {", 1)[1].split("}", 1)[0]
-    assert "settingsBody.speed" in nontag
-    # The streaming socket keeps the same rule, so the two paths agree.
-    assert "speed: clamp(shaped.pace, 0.7, 1.2)" in panel.split("wss://api.elevenlabs.io", 1)[1]
+    # It sits in the non-tag branch of the one shared builder, where v2 models
+    # accept it; v3/v4 ignore speed. Both paths call that builder, so the
+    # socket and the request cannot disagree again.
+    helper = panel.split("function elevenSettings(shaped, cfg) {", 1)[1].split("\n  }", 1)[0]
+    assert "out.speed = clamp(shaped.pace, 0.7, 1.2)" in helper
+    assert "const settingsBody = elevenSettings(shaped, cfg);" in panel
+    assert "voice_settings: elevenSettings(shaped, cfg)" in panel
 
 
 def test_the_phone_picks_the_same_fallback_voice_as_the_panel():
@@ -2527,8 +2529,10 @@ def test_each_character_keeps_its_own_similarity():
                  re.findall(r"(\w+): \{[^}]*similarity: ([0-9.]+)", chars)}
     server_sim = {name: p.similarity for name, p in tts.PRESETS.items()}
     assert panel_sim and panel_sim == server_sim, (panel_sim, server_sim)
-    # Both request bodies use it, neither hardcodes the flat value any more.
-    assert panel.count("similarity_boost: cfg.similarity ?? 0.82,") == 2
+    # One builder now feeds both request bodies, so it cannot be hardcoded in
+    # one path and forgotten in the other.
+    assert panel.count("similarity_boost: cfg.similarity ?? 0.82,") == 1
+    assert "voice_settings: elevenSettings(shaped, cfg)" in panel
     assert "similarity_boost: 0.82," not in panel
 
 
@@ -2569,7 +2573,7 @@ def test_the_panel_acts_her_the_way_the_server_does():
     panel_delta = {k: float(v) for k, v in re.findall(r"(\w+): (-?[0-9.]+)", table)}
     server_delta = {k: v["style"] for k, v in tts.EMOTION_MAP.items() if "style" in v}
     assert panel_delta == server_delta
-    body = panel.split("settingsBody.style =", 1)[1].split(";", 1)[0]
+    body = panel.split("out.style =", 1)[1].split(";", 1)[0]
     assert "* 0.6" in body and "* 0.4" in body and "FEELING_STYLE[shaped.emotion]" in body
 
 
@@ -2637,3 +2641,30 @@ def test_the_panel_paces_cartesia_the_way_the_server_does():
     assert '"generation_config": {"speed": p.speed, "volume": p.volume}' in server
     assert 0.7 <= tts.PRESETS["night"].speed <= 1.2
     assert 0.7 <= tts.PRESETS["playful"].speed <= 1.2
+
+
+def test_the_streamed_voice_is_acted_like_the_buffered_one():
+    """The panel has two ElevenLabs paths: a request and a socket. The request
+    path was fixed to send the character's stability moved by the feeling and a
+    style built from character, intensity and feeling; the socket still sent the
+    old style (feeling × intensity × 2 — warm came out 0.22 where the server
+    sends 0.57) and a stability that ignored the character and the feeling, so
+    the same reply was acted differently depending on which path spoke it."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    # One builder, used by both paths.
+    assert panel.count("function elevenSettings(shaped, cfg)") == 1
+    buffered = panel.split("const settingsBody = elevenSettings(shaped, cfg);", 1)[1]
+    assert "voice_settings: settingsBody" in buffered[:400]
+    socket = panel.split("async function streamEleven(", 1)[1].split("async function", 1)[0]
+    assert "voice_settings: elevenSettings(shaped, cfg)" in socket
+    # The old socket-only numbers are gone.
+    assert "eleven.style * cfg.intensity * 2" not in panel
+    assert "profile.eleven.stability - shaped.breath * 0.12" not in panel
+    # The builder carries the server's rule.
+    body = panel.split("function elevenSettings(shaped, cfg) {", 1)[1].split("\n  }", 1)[0]
+    assert "(cfg.stability ?? 0.45)" in body
+    assert "FEELING_STABILITY[shaped.emotion] ?? 0)" in body
+    assert "(cfg.style ?? 0.45) * 0.6 + cfg.intensity * 0.4" in body
+    assert "FEELING_STYLE[shaped.emotion] ?? 0), 0, 1)" in body
+    assert "speed = clamp(shaped.pace, 0.7, 1.2)" in body
