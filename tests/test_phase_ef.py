@@ -2901,3 +2901,27 @@ def test_the_server_hears_the_clause_pace_once():
     night = tts._apply(tts.preset("night"), d)
     assert round(night.speed, 4) == round(tts.PRESETS["night"].speed * 0.9, 4)
     assert night.speed < 0.9   # the character's own pace is part of the preset
+
+
+def test_every_feeling_has_its_loudness():
+    """sad and happy had no row in EMOTION_GAIN, so those two lines played at full
+    level while every other table (pitch, pause, stability, style) already gave a
+    sad line its own quieter, lower treatment — a sad sentence came out as loud as
+    a happy one."""
+    root = Path(__file__).resolve().parents[1]
+    sources = {
+        "panel": (root / "js" / "voice.js").read_text(),
+        "hud": (root / "web" / "src" / "voice.ts").read_text(),
+    }
+    tables = {}
+    for name, src in sources.items():
+        i = src.index("EMOTION_GAIN")
+        block = src[i:src.index("}", i)]
+        tables[name] = {k: float(v) for k, v in re.findall(r"(\w+): ([0-9.]+)", block)}
+    assert tables["panel"] == tables["hud"], tables
+    # Every feeling the server knows has a row here; `warm` is extra on purpose,
+    # because it is also a character name the panel speaks in.
+    assert set(tts.EMOTION_CUES) - set(tables["panel"]) == set()
+    inner = tables["panel"]
+    assert inner["sad"] < inner["happy"], "a sad line must not be as loud as a happy one"
+    assert inner["sad"] < 1 <= inner["happy"]

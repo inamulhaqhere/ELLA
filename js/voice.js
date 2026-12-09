@@ -673,6 +673,9 @@
     seductive: 0.72, caring: 0.82, apologetic: 0.8, warm: 1,
     playful: 1, focused: 1, excited: 1.05, urgent: 1.08,
     tired: 0.78, annoyed: 1.02,
+    // sad and happy had no row, so a sad line played as loud as a happy one
+    // while every other table already gave it its own quieter, lower treatment.
+    sad: 0.8, happy: 1.02,
   };
 
   function emotionGain(emotion) {
