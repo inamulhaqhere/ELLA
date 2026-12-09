@@ -2819,3 +2819,18 @@ def test_a_dotted_date_is_a_date():
     # A real decimal is untouched, and so is an impossible month.
     assert tts.speakable("pi 3.14.1592") == "pi 3.14.1592"
     assert tts.speakable("99.99.2026") == "99.99.2026"
+
+
+def test_the_panel_and_the_server_ask_for_the_same_voice_model():
+    """Same key, same voice id, but the panel asked ElevenLabs for flash v2.5
+    while the server asks for eleven_multilingual_v2: the same reply came back
+    as two different voices, flat and quick on the panel and warmer (and better
+    at Hinglish) through the server."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    assert "elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_multilingual_v2' }" in panel
+    assert "eleven_flash_v2_5" not in panel
+    src = (root / "server" / "tts.py").read_text()
+    assert '"ELLA_ELEVEN_MODEL", "eleven_multilingual_v2"' in src
+    page = (root / "index.html").read_text()
+    assert 'placeholder="eleven_multilingual_v2"' in page

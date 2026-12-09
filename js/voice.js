@@ -220,7 +220,11 @@
 
   const DEFAULTS_BY_PROVIDER = {
     server: { voiceId: '', model: '' },
-    elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_flash_v2_5' },
+    // the server's default (server/tts.py: `ELLA_ELEVEN_MODEL`,
+    // eleven_multilingual_v2). The panel asked flash v2.5 instead, so the same
+    // key and voice came back as two different voices — flat and quick on the
+    // panel, warmer and better at Hinglish through the server.
+    elevenlabs: { voiceId: 'EXAVITQu4vr4xnSDxMaL', model: 'eleven_multilingual_v2' },
     minimax: { voiceId: 'English_Graceful_Lady', model: 'speech-02-hd' },
     cartesia: { voiceId: 'f786b574-daa5-4673-aa0c-cbe3e8534c02', model: 'sonic-2' },
     openai: { voiceId: 'shimmer', model: 'gpt-4o-mini-tts' },
