@@ -3010,3 +3010,41 @@ def test_a_fed_up_line_does_not_sigh_away():
     sad = tts.clause_delivery("Bas bas ho gaya.", 1, 2,
                               tts.Delivery(emotion="sad"))
     assert sad.pitch - warm.pitch < 0.1
+
+
+def test_the_breath_moves_clause_by_clause_off_the_server():
+    """Every clause of a panel or phone reply sat at one distance from the mic.
+
+    `clause_delivery` leans the last clause in (×1.12 + 0.12), draws a trailing
+    thought (0.30) and a soft feeling (0.20) close, pulls an excited, pushed or
+    clipped one back (-0.20 / -0.05), and gives a short aside 0.10. The panel's
+    shape() applied none of those marks and the phone carried only two of them,
+    so a whole answer arrived at one distance from the listener. Both now carry
+    the server's rule, and `angry` joins the pushed set the server already has.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    assert "pullback" in panel
+    for term in ("1.12", "0.30", "0.20", "0.10", "0.12"):
+        assert term in panel and term in phone
+    assert "(exclaim || PUSHED_FEELINGS.has(emo)) ? -0.20 : 0" in panel
+    assert "(exclaim || PUSHED_FEELINGS.has(feeling)) ? 0.20 : 0)" in phone
+    assert "'urgent', 'annoyed', 'angry']" in panel
+    assert '"urgent", "annoyed", "angry"]' in phone
+    assert tts.PUSHED_EMOTIONS == {"excited", "happy", "playful",
+                                   "urgent", "annoyed", "angry"}
+
+    base = tts.Delivery(breath=0.5, emotion="warm")
+    last = tts.clause_delivery("Theek hai.", 2, 3, base)
+    mid = tts.clause_delivery("Theek hai.", 1, 3, base)
+    assert last.breath - mid.breath > 0.15
+
+    sad = tts.clause_delivery("Theek hai.", 1, 3,
+                              tts.Delivery(breath=0.5, emotion="sad"))
+    excited = tts.clause_delivery("Theek hai!", 1, 3,
+                                  tts.Delivery(breath=0.5, emotion="excited"))
+    assert sad.breath - excited.breath > 0.3

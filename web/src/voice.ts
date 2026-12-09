@@ -330,7 +330,7 @@ const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number 
    question rises barely at all, an excited one nearly sings. The same numbers as
    clause_delivery() in server/tts.py and askScale() in js/voice.js. */
 const SOFT_FEELINGS = new Set(["seductive", "caring", "sad", "apologetic", "tired"]);
-const PUSHED_FEELINGS = new Set(["excited", "happy", "playful", "urgent", "annoyed"]);
+const PUSHED_FEELINGS = new Set(["excited", "happy", "playful", "urgent", "annoyed", "angry"]);
 /* Clipped, not raised: an annoyed question lifts a third of a plain one, the same
    rule as CLIPPED_EMOTIONS in server/tts.py and askScale() in js/voice.js. */
 const CLIPPED_FEELINGS = new Set(["annoyed", "angry"]);
@@ -431,7 +431,17 @@ function contour(index: number, total: number, clause: string, character: Charac
     pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
     pitch: clamp(feelingPitch + (question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? settle : 0) + (trailing ? 0.4 : 0), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
-    breath: clamp(mood.breath * (last ? 1.12 : 1) + (trailing ? 0.15 : 0), 0, 1),
+    /* Distance from the microphone, the server's rule (clause_delivery:
+       `breath`): the last line leans in, a trailing thought and a soft feeling
+       draw close, an excited or clipped one pulls back. Only the last-clause
+       and trailing terms were here. */
+    breath: clamp(mood.breath * (last ? 1.12 : 1)
+      + (trailing ? 0.30 : 0)
+      + (SOFT_FEELINGS.has(feeling) ? 0.20 : 0)
+      - (CLIPPED_FEELINGS.has(feeling) ? 0.05
+        : (exclaim || PUSHED_FEELINGS.has(feeling)) ? 0.20 : 0)
+      + (short && !exclaim ? 0.10 : 0)
+      + (last ? 0.12 : 0), 0, 1),
     emotion: feeling,
   };
   /* The silence a person leaves after a sentence: longer after a full stop or a

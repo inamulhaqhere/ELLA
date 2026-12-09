@@ -578,7 +578,7 @@
      question rises barely at all, an excited one nearly sings. The same numbers
      as clause_delivery() in server/tts.py, so both paths bend the same way. */
   const SOFT_FEELINGS = new Set(['seductive', 'caring', 'sad', 'apologetic', 'tired']);
-  const PUSHED_FEELINGS = new Set(['excited', 'happy', 'playful', 'urgent', 'annoyed']);
+  const PUSHED_FEELINGS = new Set(['excited', 'happy', 'playful', 'urgent', 'annoyed', 'angry']);
   /* A clipped feeling is pushed but does not climb: irritation is flat and close,
      so its question lifts a third of a plain one (server CLIPPED_EMOTIONS). */
   const CLIPPED_FEELINGS = new Set(['annoyed', 'angry']);
@@ -648,7 +648,9 @@
     // semitones. The sum is what the server reads as `Delivery.pitch` and what
     // MiniMax takes whole, so the bound is the server's (-6..6), not -1..1.
     const pitch = clamp((base + contour) * arc, -6, 6);
-    const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc, 0, 1);
+    // How close to the microphone this clause is said — the server's rule
+    // (clause_delivery: `breath`): the last line leans in, a trailing thought
+    // and a soft feeling draw close, an excited or clipped one pulls back.
 
     let spoken = clause;
 
@@ -661,6 +663,15 @@
       // trailing softener on very short lines reads as warm, not clipped
       if (spoken.length < 26 && !/[.!?…۔।؟！]$/.test(spoken)) spoken += '…';
     }
+
+    const trailingBreath = /(\u2026|\.\.\.)$/.test(spoken) ? 0.30 : 0;
+    const pullback = CLIPPED_FEELINGS.has(emo) ? -0.05
+      : (exclaim || PUSHED_FEELINGS.has(emo)) ? -0.20 : 0;
+    const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc
+      * (isLast ? 1.12 : 1) + trailingBreath
+      + (SOFT_FEELINGS.has(emo) ? 0.20 : 0) + pullback
+      + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
+      + (isLast ? 0.12 : 0), 0, 1);
 
     return { text: spoken, pace, pitch, breath, profile, intensity };
   }
