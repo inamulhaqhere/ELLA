@@ -210,8 +210,11 @@
       body: JSON.stringify({
         text, style: style || 'night',
         pace: Number.isFinite(p.pace) ? p.pace : 1,
-        // js/voice.js carries pitch as a ratio (-1..1); the server wants semitones
-        pitch: Number.isFinite(p.pitch) ? Math.max(-6, Math.min(6, p.pitch * 6)) : 0,
+        // js/voice.js carries pitch in semitones now (CLAUSE_PITCH, -6..6);
+        // the server's Delivery.pitch is read in the same unit, so it goes out
+        // as it is. This used to multiply by six for a -1..1 ratio, which turned
+        // a question's 1.2-semitone lift into six — a fourth, then clamped.
+        pitch: Number.isFinite(p.pitch) ? Math.max(-6, Math.min(6, p.pitch)) : 0,
         intensity: Number.isFinite(p.intensity) ? p.intensity : null,
         breath: Number.isFinite(p.breath) ? p.breath : 0,
         voice: p.voice || '',

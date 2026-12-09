@@ -904,12 +904,14 @@ def test_delivery_pitch_is_semitones_over_the_preset():
     assert tts.preset("night", tts.Delivery(pitch=99)).pitch == 12
 
 
-def test_pitch_ratio_to_semitones_matches_the_panel_js():
+def test_pitch_reaches_the_server_in_semitones():
+    """The panel carried pitch as a -1..1 ratio once, and api.js converted it
+    (x6, clamped). The panel now carries semitones itself (CLAUSE_PITCH), so the
+    value must go out as it is: the conversion turned a question's 1.2 into 6."""
     import pathlib
-    """js/api.js multiplies the -1..1 ratio by 6 (clamped), so a ratio of 0.4 is
-    2.4 semitones, not 0.4 — the bug this guards against."""
     src = (pathlib.Path(__file__).resolve().parents[1] / "js" / "api.js").read_text()
-    assert "p.pitch * 6" in src
+    assert "Math.min(6, p.pitch)" in src
+    assert "p.pitch * 6" not in src
 
 
 def test_one_reply_keeps_one_voice():
@@ -2861,3 +2863,19 @@ def test_the_panel_and_the_server_pick_the_same_woman():
     for gone in ("EXAVITQu4vr4xnSDxMaL", "|| 'shimmer'", "f786b574-daa5-4673-aa0c-cbe3e8534c02"):
         assert gone not in panel, gone
     assert "voice: voiceId() || 'nova'" in panel
+
+
+def test_the_panel_does_not_multiply_her_pitch_again():
+    """js/voice.js carries pitch in semitones (CLAUSE_PITCH, -6..6) and the
+    server reads `pitch` in the same unit, but js/api.js still multiplied by six
+    from the old -1..1 ratio, so a question's 1.2-semitone lift went out as 6 —
+    a fourth, clamped at the ceiling."""
+    root = Path(__file__).resolve().parents[1]
+    api = (root / "js" / "api.js").read_text()
+    body = api.split("async function tts(", 1)[1].split("});", 1)[0]
+    assert "Math.min(6, p.pitch)" in body
+    assert "p.pitch * 6" not in api
+    # The server's own bound, so the two cannot disagree: the delivery's pitch is
+    # added to the preset's own (warm sits at 0) and clamped at 6.
+    assert tts._apply(tts.preset("warm"), tts.Delivery(pitch=6.0)).pitch == 6
+    assert tts._apply(tts.preset("warm"), tts.Delivery(pitch=1.2)).pitch == 1
