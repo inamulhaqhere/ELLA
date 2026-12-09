@@ -3108,3 +3108,28 @@ def test_two_identical_sentences_are_not_one_note():
     # A rising index does not mean a rising pitch.
     drifts = [tts.clause_drift(f"baat {i}", i) for i in range(6)]
     assert any(d > 0 for d in drifts) and any(d < 0 for d in drifts)
+
+
+def test_the_arc_never_moves_the_feelings_own_height():
+    """The arc scaled the panel's whole pitch sum, so a mood sat at two heights.
+
+    `clause_arc` is documented to scale "the server's own shaping (the lift, the
+    settle), never the client's pitch", and `clause_delivery` keeps `d.pitch`
+    as it arrives. The panel multiplied `(base + contour)` by the arc, so a
+    seductive 1.2 semitones became 1.02 on a closing line and 1.27 on the first
+    — a thing you can hear when the same mood lands in two places.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+
+    assert "const pitch = clamp(base + contour * arc + drift, -6, 6);" in panel
+    assert "clamp((base + contour) * arc" not in panel
+
+    # The server leaves the feeling's height where it is, whatever the arc.
+    base = tts.Delivery(pitch=1.2, emotion="seductive")
+    first = tts.clause_delivery("Haan, suno,", 0, 3, base)
+    last = tts.clause_delivery("Haan, suno,", 2, 3, base)
+    assert abs((first.pitch - tts.clause_drift("Haan, suno,", 0)) - 1.2) < 0.05
+    assert abs((last.pitch - tts.clause_drift("Haan, suno,", 2)) - (1.2 - 0.8 * 0.86)) < 0.1
