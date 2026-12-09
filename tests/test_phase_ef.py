@@ -3075,3 +3075,36 @@ def test_a_sentence_mark_is_bent_once_on_the_way_to_the_server():
     assert last.pace < mid.pace
     q = tts.clause_delivery("Theek hai?", 1, 3, tts.Delivery(pace=1.0))
     assert q.pace > mid.pace
+
+
+def test_two_identical_sentences_are_not_one_note():
+    """A reply said every clause on the one pitch its marks gave it.
+
+    `clause_drift` gives each clause a deterministic drift under a quarter tone
+    (keyed on its text and index) so a person's pitch never holds one note; the
+    panel and the phone had no such term, so "Haan. Theek hai. Aata hoon." was
+    said flat. Both clients now carry the same function, the panel takes the
+    drift back out of the pitch it sends (the server adds it itself), and the
+    phone's browser voice — which speaks locally — keeps it.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    assert "function clauseDrift(text, index)" in panel
+    assert "function clauseDrift(text: string, index: number)" in phone
+    assert "pitch: shaped.pitch - (shaped.drift || 0)" in panel
+    assert "clauseDrift(clause, index) * 0.35" in phone
+    assert "browserClause(parts[i], character, c, i)" in phone
+
+    a = tts.clause_drift("Theek hai.", 0)
+    b = tts.clause_drift("Theek hai.", 1)
+    assert abs(a - b) > 0.05          # never the same note twice
+    assert abs(a) < 0.25 and abs(b) < 0.25   # still under a quarter tone
+    # Stable: the same clause always drifts the same way.
+    assert tts.clause_drift("Theek hai.", 1) == b
+    # A rising index does not mean a rising pitch.
+    drifts = [tts.clause_drift(f"baat {i}", i) for i in range(6)]
+    assert any(d > 0 for d in drifts) and any(d < 0 for d in drifts)

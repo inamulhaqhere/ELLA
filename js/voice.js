@@ -521,6 +521,18 @@
   /* Deterministic micro-variation, -0.5..0.5 from a string. A replayed line
      must breathe the same way twice: random jitter would make the cache lie,
      because the audio you hear the second time is the first take. */
+  /* A clause never lands on exactly the same note twice: the same drift the
+     server applies (clause_drift) — under a quarter tone, so a question still
+     sits above a closing line, with a small rise and fall clause to clause.
+     Without it two identical sentences are said at one pitch, which is the
+     read-not-said tell. */
+  function clauseDrift(text, index) {
+    let h = 0;
+    const s = String(text || '').slice(0, 120);
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+    return (h / 997 - 0.5) * 0.36 + (index % 2 ? 0.05 : -0.05);
+  }
+
   function wobble(text, salt) {
     const h = hash(`${salt || ''}|${text || ''}`);
     let n = 0;
@@ -647,7 +659,8 @@
     // The character's and feeling's own pitch is a fraction; the contour is
     // semitones. The sum is what the server reads as `Delivery.pitch` and what
     // MiniMax takes whole, so the bound is the server's (-6..6), not -1..1.
-    const pitch = clamp((base + contour) * arc, -6, 6);
+    const drift = human ? clauseDrift(clause, index) : 0;
+    const pitch = clamp((base + contour) * arc + drift, -6, 6);
     // How close to the microphone this clause is said — the server's rule
     // (clause_delivery: `breath`): the last line leans in, a trailing thought
     // and a soft feeling draw close, an excited or clipped one pulls back.
@@ -673,7 +686,7 @@
       + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
       + (isLast ? 0.12 : 0), 0, 1);
 
-    return { text: spoken, pace, markPace: decay * bend, pitch, breath, profile, intensity };
+    return { text: spoken, pace, markPace: decay * bend, pitch, drift, breath, profile, intensity };
   }
 
   function providerText(shaped, provider, cfg) {
@@ -1060,7 +1073,10 @@
       const clausePace = clamp(shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1)), 0.6, 1.4);
       const out = await A.tts(shaped.text, cfg.character || 'night', {
         pace: clausePace,
-        pitch: shaped.pitch,
+        // The drift is taken out: `clause_delivery` adds the same drift itself
+        // (clause_drift, keyed on the same text and index), so sending it too
+        // would bend the note twice.
+        pitch: shaped.pitch - (shaped.drift || 0),
         intensity: shaped.intensity,
         breath: shaped.breath,
         voice: (cfg.voices && cfg.voices.server) || '',

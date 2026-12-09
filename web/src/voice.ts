@@ -404,6 +404,16 @@ const EXCLAIM_END = /[!！]$/;
 const COLON_END = /[:：—–]$/;
 const SOFT_END = /[,;،؛]$/;
 
+/* A clause never lands on exactly the same note twice — the server's rule
+   (clause_drift): under a quarter tone, so a question still sits above a
+   closing line. Without it two identical sentences are said at one pitch. */
+function clauseDrift(text: string, index: number) {
+  let h = 0;
+  const s = String(text || "").slice(0, 120);
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+  return (h / 997 - 0.5) * 0.36 + (index % 2 ? 0.05 : -0.05);
+}
+
 function contour(index: number, total: number, clause: string, character: Character) {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
@@ -537,7 +547,8 @@ function speaksAloud(text: string): string {
     Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m).replace(/\s{2,}/g, " ").trim();
 }
 
-function browserClause(clause: string, style: Character, c: ReturnType<typeof contour>): Promise<void> {
+function browserClause(clause: string, style: Character, c: ReturnType<typeof contour>,
+                       index = 0): Promise<void> {
   return new Promise((resolve) => {
     if (typeof speechSynthesis === "undefined") return resolve();
     const s = readSettings();
@@ -547,8 +558,11 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     u.rate = slow * c.rate;
     u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
       + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
-      // The same feeling height as the audio paths, scaled for a 0..2 pitch.
-      + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35;
+      // The same feeling height as the audio paths, scaled for a 0..2 pitch, and
+      // the same small drift clause to clause (clause_drift) so two identical
+      // sentences are not said on one note.
+      + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35
+      + clauseDrift(clause, index) * 0.35;
     u.volume = Math.min(1, c.gain);
     const want = pickBrowserVoice(s.lang);
     if (want) u.voice = want;
@@ -658,7 +672,7 @@ export async function speak(text: string, style: string) {
       }
     }
     if (mine !== stopFlag) return;
-    await browserClause(parts[i], character, c);
+    await browserClause(parts[i], character, c, i);
     if (i + 1 < parts.length && mine === stopFlag) await gap(c);
   }
   if (prefetch) prefetch.catch(() => { /* nothing left to play */ });
