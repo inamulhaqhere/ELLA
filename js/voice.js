@@ -401,6 +401,11 @@
       })
       // A unit against the number is a unit once it has a space: "3km", "4GB".
       .replace(/(\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|mbps|ms|hrs?|mins?|secs?)\b/gi, '$1 $2')
+      // A degree is a word, not a symbol: "25°C" was read "25 C". Both forms —
+      // the sign and the written F/C — become words, as the server's rule does
+      // for units (same lookbehind, so "25 C" typed by hand is untouched).
+      .replace(/(\d)\s*°\s*C\b/gi, '$1 degrees celsius')
+      .replace(/(\d)\s*°\s*F\b/gi, '$1 degrees fahrenheit')
       .replace(/\s+([,.;:!?…])/g, '$1')
       .replace(/\s{2,}/g, ' ')
       .trim();

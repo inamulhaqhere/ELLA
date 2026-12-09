@@ -220,6 +220,9 @@ def speakable(text: str) -> str:
     # letter by letter by some engines; one space makes it a unit again.
     s = re.sub(r"(?<=\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|GBps|mbps|ms|hrs?|mins?|secs?)\b",
                r" \1", s, flags=re.I)
+    # A degree is a word, not a symbol: "25°C" would be read "25 C".
+    s = re.sub(r"(?<=\d)\s*°\s*C\b", " degrees celsius", s, flags=re.I)
+    s = re.sub(r"(?<=\d)\s*°\s*F\b", " degrees fahrenheit", s, flags=re.I)
     s = re.sub(r"\s+([,.;:!?…])", r"\1", s)
     return re.sub(r"\s{2,}", " ", s).strip()
 

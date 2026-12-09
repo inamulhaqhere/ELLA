@@ -2941,3 +2941,16 @@ def test_the_panel_drops_grouping_commas():
     assert tts.speakable("1,00,000 rupaye") == "100000 rupaye"
     assert tts.speakable("1,000,000") == "1000000"
     assert tts.speakable("12,30") == "12,30"
+
+
+def test_a_degree_is_a_word():
+    """Both engines read "25°C" as "25 C" — the unit rule spaced out km and kg
+    but left the degree sign, which a voice either drops or spells as a letter.
+    The panel and the server now both say "25 degrees celsius"."""
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    assert r"/(\d)\s*°\s*C\b/gi, '$1 degrees celsius'" in panel
+    assert r"/(\d)\s*°\s*F\b/gi, '$1 degrees fahrenheit'" in panel
+    assert tts.speakable("25°C bahar") == "25 degrees celsius bahar"
+    assert tts.speakable("98.6°F") == "98.6 degrees fahrenheit"
+    assert tts.speakable("36 °x") == "36 °x"   # a stray sign is not a unit
