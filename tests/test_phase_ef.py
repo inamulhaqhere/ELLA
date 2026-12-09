@@ -1425,7 +1425,7 @@ def test_both_clients_carry_the_exclamation_rule():
     hud = (root / "web" / "src" / "voice.ts").read_text()
 
     lift = panel.split("function clausePitchOffset(", 1)[1].split("function ", 1)[0]
-    assert "/[!！][" in lift and "return 0.05;" in lift
+    assert "/[!！][" in lift and "CLAUSE_PITCH.exclaim" in lift
     assert "const exclaim = /[!！][" in panel
     decay = panel.split("const decay =", 1)[1].split(";", 1)[0]
     assert "!exclaim" in decay and decay.count("? 0.96 : 1") == 1
@@ -1619,7 +1619,7 @@ def test_a_lead_in_rises_into_what_it_announces():
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     hud = (root / "web" / "src" / "voice.ts").read_text()
-    assert "if (/[:：][\"'”’)\\]" in panel and "return 0.03;" in panel
+    assert "if (/[:：][\"'”’)\\]" in panel and "CLAUSE_PITCH.lead" in panel
     assert "else if (/[:：—–]$/.test(s)) ms = 240;" in panel
     assert "const COLON_END = /[:：—–]$/;" in hud
     assert "COLON_END.test(said) ? 240" in hud
@@ -2578,15 +2578,15 @@ def test_the_panel_acts_her_the_way_the_server_does():
 
 
 def test_the_panel_sends_minimax_a_whole_semitone():
-    """MiniMax's voice_setting.pitch is whole semitones (-12..12). The panel's
-    shaped pitch is a -1..1 fraction, so it has to be scaled into semitones
-    (three, the server's ceiling) — without a scale it rounded to 0 every time
-    and her tone never moved."""
+    """MiniMax's voice_setting.pitch is whole semitones (-12..12), and the panel's
+    shaped pitch is semitones too (the contour in CLAUSE_PITCH, the character's
+    own share a fraction), so it goes out rounded and unscaled."""
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("if (provider === 'minimax') {", 1)[1]
     pitch = body.split("pitch:", 1)[1].split("\n", 1)[0]
-    assert "Math.round(shaped.pitch * 3)" in pitch and "* 6" not in pitch
+    assert "Math.round(shaped.pitch)" in pitch
+    assert "* 6" not in pitch and "* 3" not in pitch
     assert "clamp(" in pitch and "-12, 12" in pitch
     # The server's own numbers are a whole semitone, so the two paths agree.
     d = tts.clause_delivery("Tum kaise ho?", 0, 1)
@@ -2744,24 +2744,25 @@ def test_the_panel_says_money_as_words():
 
 
 def test_the_panel_moves_her_pitch_on_minimax():
-    """MiniMax takes whole semitones. The panel sent `Math.round(shaped.pitch)`
-    where shaped.pitch is a -1..1 fraction (shape() clamps it there), so every
-    clause rounded to 0 and her tone never moved on that path — while the server
-    sends the preset's own semitones (-2 night, +2 playful) and a feeling step.
-    A test had earlier pinned the no-scale form on the belief the value was
-    already semitones; it is not."""
+    """The panel's clause contour used to be a fraction of a semitone (0.06 for a
+    question), so the pitch sent to MiniMax and to the server was a rounding to
+    zero: her tone never moved, while the phone lifts 1.2 semitones and the
+    server's `Delivery.pitch` is read as semitones. The contour is semitones now
+    and shape() bounds it at the server's -6..6."""
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("voice_setting: {", 1)[1].split("},", 1)[0]
-    assert "pitch: clamp(Math.round(shaped.pitch * 3), -12, 12)" in body
-    assert "pitch: clamp(Math.round(shaped.pitch), -12, 12)" not in panel
-    # The fraction really is a fraction: shape() clamps it to -1..1.
+    assert "pitch: clamp(Math.round(shaped.pitch), -12, 12)" in body
     shape = panel.split("function shape(", 1)[1].split("\n  }", 1)[0]
-    assert "const pitch = clamp(" in shape and ", -1, 1)" in shape
-    # The scale lands inside the server's own ceiling: preset 2 + step 1.
-    assert abs(tts.PRESETS["night"].pitch) + 1 == 3
-    # A full-swing fraction becomes a real semitone, not zero.
-    assert round(0.19 * 3) == 1
+    assert "const pitch = clamp(" in shape and ", -6, 6)" in shape
+    # A question lifts as far here as it does on the phone.
+    assert "question: 1.2" in panel
+    hud = (root / "web" / "src" / "voice.ts").read_text()
+    hud_body = hud.split("function askLift(", 1)[1].split("\n}", 1)[0]
+    assert "return 1.2;" in hud_body
+    # The server's own delivery really is in semitones of that size.
+    d = tts.clause_delivery("Tum theek ho?", 0, 1)
+    assert 0.5 <= d.pitch <= 2.0
 
 
 def test_no_path_promises_a_feeling_it_cannot_return():

@@ -552,18 +552,25 @@
     return 1;
   }
 
+  /* How far a clause's own ending moves the pitch, in semitones — the same
+     numbers the phone uses (`askLift` etc. in web/src/voice.ts) and the same
+     unit the server's `Delivery.pitch` is read in. These were fractions of a
+     semitone (0.06 for a question), so the lift was inaudible on the server
+     path: a question rose 0.06 st there where the phone rises 1.2. */
+  const CLAUSE_PITCH = { question: 1.2, exclaim: 0.9, lead: 0.4, stop: -0.8 };
+
   function clausePitchOffset(text, index, isLast) {
     const s = String(text || '');
-    if (/[?؟？]["'”’)]*$/.test(s)) return 0.06;
+    if (/[?؟？]["'”’)]*$/.test(s)) return CLAUSE_PITCH.question;
     // An exclamation lifts too, a little under a question: `!` read as a full
     // stop was the flattest line in a reply.
-    if (/[!！]["'”’)\]]*$/.test(s)) return 0.05;
+    if (/[!！]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.exclaim;
     // A colon announces what follows and rises into it, just under an exclamation.
-    if (/[:：]["'”’)\]]*$/.test(s)) return 0.03;
-    if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) return -0.05;
+    if (/[:：]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.lead;
+    if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) return CLAUSE_PITCH.stop;
     let h = 0;
     for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
-    return (h / 997 - 0.5) * 0.06 + (index % 2 ? 0.012 : -0.012);
+    return (h / 997 - 0.5) * 0.4 + (index % 2 ? 0.08 : -0.08);
   }
 
   function shape(clause, emo, cfg, index, isLast, total) {
@@ -594,7 +601,10 @@
     const contour = human
       ? clausePitchOffset(clause, index, isLast) * (0.5 + intensity) * (question ? askScale(emo) : 1)
       : 0;
-    const pitch = clamp((base + contour) * arc, -1, 1);
+    // The character's and feeling's own pitch is a fraction; the contour is
+    // semitones. The sum is what the server reads as `Delivery.pitch` and what
+    // MiniMax takes whole, so the bound is the server's (-6..6), not -1..1.
+    const pitch = clamp((base + contour) * arc, -6, 6);
     const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc, 0, 1);
 
     let spoken = clause;
@@ -1033,13 +1043,10 @@
           voice_id: voiceId() || 'English_Graceful_Lady',
           speed: clamp(shaped.pace, 0.5, 2),
           vol: 1,
-          // MiniMax takes whole semitones (-12..12). The panel's shaped pitch is a
-          // fraction in -1..1 (shape() clamps it there), so rounding it straight
-          // gave 0 for every clause: her tone never moved on this path, though
-          // the server sends the preset's own semitones (-2 night, +2 playful)
-          // and a feeling step. Three semitones is the server's ceiling (preset
-          // 2 + step 1 + contour), so the fraction is scaled to that.
-          pitch: clamp(Math.round(shaped.pitch * 3), -12, 12),
+          // MiniMax takes whole semitones (-12..12), and the panel's shaped pitch
+          // is semitones now (the contour in CLAUSE_PITCH, the rest a fraction),
+          // so it goes out rounded, not scaled.
+          pitch: clamp(Math.round(shaped.pitch), -12, 12),
           emotion,
         },
         text_normalization_mode: 'basic',
