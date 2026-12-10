@@ -631,10 +631,16 @@
 
   function clausePitchOffset(text, index, isLast, emo) {
     const s = String(text || '');
-    if (/[?؟？]["'”’)]*$/.test(s)) return CLAUSE_PITCH.question;
     // An exclamation lifts too, a little under a question: `!` read as a full
     // stop was the flattest line in a reply.
-    if (/[!！]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.exclaim;
+    // A question lifts, but not by the same amount whatever she is feeling:
+    // the server's rule (clause_delivery: `ask`) — the panel used a flat 1.2,
+    // so a tired question rose as high as an excited one here and nowhere else.
+    if (/[?？؟]["'”’)]*$/.test(s)) return CLAUSE_PITCH.question * askScale(emo);
+    // An exclamation lifts too, a little under a question: `!` read as a full
+    // stop was the flattest line in a reply.
+    if (/[!！]["'”’)]*$/.test(s)) return CLAUSE_PITCH.exclaim;
+
     // A colon announces what follows and rises into it, just under an exclamation.
     if (/[:：]["'”’)\]]*$/.test(s)) return CLAUSE_PITCH.lead;
     // A clipped feeling does not settle either: an irritated last line drops
@@ -677,7 +683,7 @@
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
     const contour = human
-      ? clausePitchOffset(clause, index, isLast, emo) * (0.5 + intensity) * (question ? askScale(emo) : 1)
+      ? clausePitchOffset(clause, index, isLast, emo) * (0.5 + intensity)
       : 0;
     // The character's and feeling's own pitch is a fraction; the contour is
     // semitones. The sum is what the server reads as `Delivery.pitch` and what
