@@ -450,6 +450,25 @@ function clauseArc(index: number, total: number) {
   return 1.06 - 0.2 * ((x - peak) / (1 - peak));
 }
 
+/* The panel's rule, clauseGain() in js/voice.js, move for move: a later clause
+   sits a touch quieter, a question lifts, an exclamation lifts and does not fade
+   the way a closing statement does, a closing line settles, a short line is
+   softer. The phone used a one-of-four table instead (1.06 / 1.08 / 0.86 / 0.94),
+   so a closing question came out 0.14 louder there than on the panel and a
+   middle clause 0.02 quieter, and every position rule the panel applies on top
+   of the mark was simply missing. */
+function clauseGain(said: string, index: number, isLast: boolean): number {
+  const s = said || "";
+  const exclaim = /[!！]["'”’)\]]*$/.test(s);
+  let g = 1;
+  if (index > 0) g -= 0.04;
+  if (/\?["'”’)]*$/.test(s)) g += 0.06;
+  if (exclaim) g += 0.05;
+  if (isLast && !exclaim) g -= 0.1;
+  if (s.length < 18) g -= 0.03;
+  return clamp(g, 0.78, 1.08);
+}
+
 function contour(index: number, total: number, clause: string, character: Character) {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
@@ -462,7 +481,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const feeling = detectEmotion(clause) ?? "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
-  const gain = (question ? 1.06 : exclaim ? 1.08 : last ? 0.86 : index === 0 ? 1 : 0.94) * feelingGain;
+  const gain = clauseGain(said, index, last) * feelingGain;
   const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
   /* A question lifts, an exclamation lifts and runs on, a closing line settles
      and slows, a short line is said softer — the same moves a person makes

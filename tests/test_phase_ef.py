@@ -1759,7 +1759,7 @@ def test_the_phone_applies_the_same_feeling_gain_as_the_panel():
     assert table in panel and table in hud
     body = hud.split("function contour(", 1)[1].split("\n}", 1)[0]
     assert "const feelingGain = EMOTION_GAIN[feeling] ?? 1;" in body
-    assert "index === 0 ? 1 : 0.94) * feelingGain" in body
+    assert "const gain = clauseGain(said, index, last) * feelingGain;" in body
     assert "emotion: feeling," in body
 
 
