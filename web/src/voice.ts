@@ -316,11 +316,11 @@ type Delivery = { pace: number; pitch: number; intensity: number; breath: number
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
-const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number }> = {
-  night: { intensity: 0.55, breath: 0.55 },
-  warm: { intensity: 0.8, breath: 0.42 },
-  studio: { intensity: 1, breath: 0.22 },
-  playful: { intensity: 1.02, breath: 0.35 },
+const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number; pace: number }> = {
+  night: { intensity: 0.55, breath: 0.55, pace: 0.92 },
+  warm: { intensity: 0.8, breath: 0.42, pace: 0.97 },
+  studio: { intensity: 1, breath: 0.22, pace: 1.0 },
+  playful: { intensity: 1.02, breath: 0.35, pace: 1.06 },
 };
 
 /* How much quieter or louder a feeling is said. The panel shaped this and the
@@ -641,9 +641,13 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     if (typeof speechSynthesis === "undefined") return resolve();
     const s = readSettings();
     const u = new SpeechSynthesisUtterance(speaksAloud(clause).slice(0, 400));
-    const slow = style === "night" ? 0.9 : style === "playful" ? 1.07 : 1;
+    // The character's own pace and the clause's mark: the panel's 0.92 / 0.97 /
+    // 1.00 / 1.06 and the server presets' `speed`. A private 0.9 / 1.07 made
+    // Night slower than she is and Playful quicker, and left Warm at a straight
+    // read where both other voices have her unhurried.
+    const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;
     u.lang = s.lang;
-    u.rate = slow * c.rate;
+    u.rate = characterPace * c.rate;
     u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
       + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
       // The same feeling height as the audio paths, scaled for a 0..2 pitch, and

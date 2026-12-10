@@ -1164,7 +1164,7 @@ def test_the_hud_does_not_slow_server_audio_twice():
     assert "await play(audio, c.gain, 1);" in src
     # the pace does reach the server, and the browser voice still shapes itself
     assert "pace: delivery.pace" in src
-    assert "u.rate = slow * c.rate;" in src
+    assert "u.rate = characterPace * c.rate;" in src
 
 
 def test_a_sad_or_glad_hinglish_line_reaches_the_providers():
@@ -3232,3 +3232,28 @@ def test_a_closing_line_slows_by_a_tenth_everywhere():
     # server's own tempo drift (±1.44%), which the phone keeps separately.
     arc = tts.clause_arc(2, 3)
     assert abs((1 + (0.9 - 1) * arc) - last.pace) < 0.04
+
+
+def test_a_character_keeps_her_pace_in_the_browser_voice():
+    """The phone's browser voice used its own speeds: Night 0.9, Playful 1.07, the rest 1.
+
+    The panel's characters carry 0.92 / 0.97 / 1.00 / 1.06 and so do the server
+    presets, so on the phone Night was slower than she is, Playful quicker, and
+    Warm read at a straight 1.0 where both other voices have her unhurried. The
+    browser voice now takes the character's pace from the same table.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    for row in ('night: { intensity: 0.55, breath: 0.55, pace: 0.92 }',
+                'warm: { intensity: 0.8, breath: 0.42, pace: 0.97 }',
+                'studio: { intensity: 1, breath: 0.22, pace: 1.0 }',
+                'playful: { intensity: 1.02, breath: 0.35, pace: 1.06 }'):
+        assert row in phone, row
+    assert "const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;" in phone
+    assert "u.rate = characterPace * c.rate;" in phone
+    assert 'const slow = style === "night" ? 0.9' not in phone
+
+    assert [tts.preset(n).speed for n in ("night", "warm", "studio", "playful")] == [0.92, 0.97, 1.0, 1.06]
