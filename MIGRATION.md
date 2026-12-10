@@ -28,6 +28,28 @@ browser profile and a release is a file swap.
    to per-clause and per-phoneme values, with the old behaviour still reachable
    (`humanise: false` disables contour, inhale and jitter).
 
+## Phase status — voice parity across the three layers
+
+The live phase: one feeling must sound the same whichever half of her speaks — the
+panel (`js/voice.js`), the phone (`web/src/voice.ts`) and the server (`server/tts.py`).
+One axis at a time, and every step was a single layer moving to the value the other
+two already used.
+
+| Step | What moved | Rollback |
+|---|---|---|
+| Character intensity | Phone sent `mood.intensity * arc`; now the flat preset value the panel and `_apply` expect (`9d4ce97`) | revert `9d4ce97` |
+| Streamed breath | `clause_delivery` added the base breath flat; now rides the clause arc like both clients (`962f1ef`) | revert `962f1ef` |
+| MiniMax feeling | Checked, already level: `FEELING_MINIMAX` mirrors `EMOTION_MAP`, `neutral`/`whisper` normalise as `minimax_emotion()` does (`2a1c9bb`) | revert `2a1c9bb` |
+| Pitch grid | Checked and left alone: a shaped pitch is trusted, and drift must not become a note (`c41754e`) | revert `c41754e` |
+
+Preserved exactly, per step: the provider chain and its order, preset values, voice and
+model ids, `/api/tts` and the stream contract, the clients' own shaping, and the browser
+voice as the floor. Nothing in this phase touches state — no db, no schema, no cache
+format — so a step is undone by reverting its commit alone, and the whole phase by
+`git reset --hard 3c28f07` (the commit before `9d4ce97`). Exit criterion: a checkout at any
+commit in the phase builds and passes the full suite, and the panel, phone and server
+agree on every table the parity tests read.
+
 ## Ledger
 
 | Commit | What changed | Rollback |
