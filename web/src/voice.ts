@@ -564,7 +564,13 @@ function contour(index: number, total: number, clause: string, character: Charac
        Playful on the phone — 0.12 semitones of character simply absent — while
        the panel and the server carried it. */
     pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
-    intensity: clamp(mood.intensity * arc, 0, 1),
+    /* The character's own intensity, flat: it is the preset knob the server
+       folds into `style` and `softening` (`_apply` in server/tts.py), not a
+       clause mark. This was `mood.intensity * arc`, so her style and softening
+       drifted clause to clause on the phone (Night 0.65 → 0.66 → 0.70 → 0.61)
+       while the panel sent the preset value (0.7) for every clause and the
+       server's `clause_arc` says the arc scales the marks, never the setting. */
+    intensity: clamp(mood.intensity, 0, 1),
     /* Distance from the microphone, the server's rule (clause_delivery:
        `breath`): the last line leans in, a trailing thought and a soft feeling
        draw close, an excited or clipped one pulls back. Only the last-clause
