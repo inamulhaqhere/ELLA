@@ -72,10 +72,10 @@
      numbers (PRESETS.softening): it is the base the MiniMax close-mic knob
      starts from. */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.9, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62, softening: 0.62 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.92, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62, softening: 0.62 },
     warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45, style: 0.45, softening: 0.35 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.02, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25, softening: 0.10 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.05, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72, softening: 0.22 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.00, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25, softening: 0.10 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.06, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72, softening: 0.22 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
