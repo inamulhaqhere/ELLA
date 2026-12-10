@@ -442,7 +442,10 @@
       .replace(/\b(Mr|Mrs|Ms|Dr|Er|Prof|Sr|Jr|St|Vs|Cf|etc|e\.g|i\.e|approx|No|Ltd|Pvt|Inc|Co|Fig|Vol)\./gi,
         (m) => m.replace(/\./g, '\u2024'))
       .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, '$1\u2024');
-    const sentences = safe.match(/[^.!?…۔।]+[.!?…۔।]+["')\]]*|[^.!?…۔।]+$/g) || [clean];
+    // The same end marks the server splits on (CLAUSE_BREAK): a full-width
+    // ？ ！ and the CJK 。 were missing, so a line a model wrote with them stayed
+    // one long clause here while the server gave it its own breath.
+    const sentences = safe.match(/[^.!?…۔।？！。]+[.!?…۔।？！。]+["')\]]*|[^.!?…۔।？！。]+$/g) || [clean];
     /* The same marks the server (clauses) and the HUD (CLAUSE_PARTS) split on: a
        semicolon, a dash and a colon each open a beat. They were absent here, so
        "Teen cheezein: pehla; doosra — teesra" was shaped as one long breath on

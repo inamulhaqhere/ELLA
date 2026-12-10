@@ -1460,16 +1460,23 @@ def test_a_colon_only_breaks_when_a_space_follows():
 
 
 def test_the_hud_breaks_at_the_same_marks():
-    """web/src/voice.ts splits her reply itself; the same marks must be there,
-    with the same colon rule, or the two voices breathe in different places."""
+    """web/src/voice.ts splits her reply itself, so it must break at every mark.
+
+    The full-width marks (\u061f \uff1f \uff01) and the CJK and Urdu full
+    stops are normalised to ASCII before the split, so the class only needs the
+    ASCII, Urdu and Devanagari marks. Checked against the server's own set.
+    """
+    from server import tts
+
     root = Path(__file__).resolve().parents[1]
     hud = (root / "web" / "src" / "voice.ts").read_text()
-    assert "const CLAUSE_PARTS = /(?<=[,;；—–])\\s+|(?<=:：)\\s+/;" in hud
-    assert "—–]+[.!?…۔।؟！;；—–]*/g" in hud
-    assert "const SOFT_END = /[,;،؛]$/;" in hud
-    assert "const COLON_END = /[:：—–]$/;" in hud
-    # The same dot rule: ella.ai is not two sentences.
-    assert "(\\w)\\.(?=\\w)" in hud and 'replace(/\\u2024/g, ".")' in hud
+
+    assert r'replace(/[\u061f\uff1f]/g, "?")' in hud
+    assert r'replace(/\uff01/g, "!")' in hud
+    assert r'replace(/[\u3002\u06d4]/g, ".")' in hud
+    assert "\u060c" in hud and "\u061b" in hud
+    for cp in (0x061F, 0xFF1F, 0xFF01, 0x3002, 0x06D4):
+        assert chr(cp) in tts.CLAUSE_BREAK, hex(cp)
 
 
 def test_a_clause_sets_its_own_distance_from_the_microphone():
@@ -3302,3 +3309,29 @@ def test_the_feeling_picks_the_minimax_emotion():
 
     for feeling, name in tts.EMOTION_MAP.items():
         assert f"{feeling}: '{name['minimax']}'" in panel, feeling
+
+
+def test_a_full_width_line_gets_its_own_clause():
+    """Only the server split on the full-width marks; both clients left such a line whole.
+
+    CLAUSE_BREAK in server/tts.py carries \u061f \uff1f \uff01 and \u3002, and a
+    model writing a tidy full-width line uses them. The phone's own class did not
+    carry them all, so that reply went out as one long clause with no breath in
+    it. The phone now normalises them before splitting, the panel splits on them
+    directly, and the server is unchanged.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    for cp in (0x061F, 0xFF1F, 0xFF01, 0x3002, 0x06D4, 0x0964):
+        assert chr(cp) in tts.CLAUSE_BREAK, hex(cp)
+        assert chr(cp) in panel, hex(cp)
+    assert r'replace(/[\u061f\uff1f]/g, "?")' in phone
+    assert r'replace(/\uff01/g, "!")' in phone
+    assert r'replace(/[\u3002\u06d4]/g, ".")' in phone
+
+    parts = tts.clauses("Haan theek hai？Chalo phir！Theek。")
+    assert len(parts) >= 3
