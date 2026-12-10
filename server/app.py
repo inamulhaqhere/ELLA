@@ -21,7 +21,7 @@ from fastapi.responses import (FileResponse, JSONResponse, RedirectResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ValidationError
 
-from . import advanced, agents, budget, chat, connectors, keys, keymodels, llm, ops, pc, pcintent, persona, providers, security, selftest, state, tools, tts, websearch
+from . import advanced, agents, budget, chat, connectors, keys, keymodels, llm, ops, pc, pcintent, persona, providers, security, selftest, state, status, tools, tts, websearch
 from .hub import CLIENT_TIMEOUT_S, HEARTBEAT_S, Conn, hub
 from .models import BlocksPayload, ToolRequest
 from .protocol import (
@@ -596,6 +596,12 @@ async def audit_verify():
 @app.get("/api/ops/budget")
 async def ops_budget():
     return await budget.state(store.db)
+
+
+@app.get("/api/ops/status")
+async def ops_status():
+    """Honest numbers: tokens and spend measured, remaining only if a vendor sent it."""
+    return await status.brief(store.db)
 
 
 class CriticRequest(BaseModel):

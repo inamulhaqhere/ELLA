@@ -107,6 +107,8 @@ async def answer(
     ctx = await recall(db, text) if use_recall else {"hits": [], "facts": []}
     msgs = build_messages(ops.redact_secrets(text), clean_history(history), ctx)
     await ops.turn_seen(db, text, provider=provider or "chain")
+    leader = (providers.fastest_first(providers.chain()) or [None])[0]
+    notice = providers.standby_note(leader.id) if leader and not provider else ""
     reply = await providers.chat(msgs, temperature=temperature, only=provider)
     if reply is None:
         raise ChatError(503, "no brain provider configured")
@@ -115,7 +117,8 @@ async def answer(
         raise ChatError(502, "every provider failed", attempts=reply.attempts)
 
     await ops.health_note(db, reply.provider, True, reply.ms)
-    await ops.spend_add(db, reply.provider, reply.model, reply.usd)
+    await ops.spend_add(db, reply.provider, reply.model, reply.usd,
+                        tokens_in=reply.tokens_in, tokens_out=reply.tokens_out)
     answer_text = reply.text
 
     review = await critic.review(db, text, answer_text, provider=provider)
@@ -126,7 +129,8 @@ async def answer(
             temperature=0.3, max_tokens=700, only=provider,
         )
         if revised is not None and revised.text.strip():
-            await ops.spend_add(db, revised.provider, revised.model, revised.usd, kind="revise")
+            await ops.spend_add(db, revised.provider, revised.model, revised.usd, kind="revise",
+                                tokens_in=revised.tokens_in, tokens_out=revised.tokens_out)
             answer_text = revised.text.strip()
             review = {**review, "revised": True, "score_before": review.get("score")}
 
@@ -144,6 +148,7 @@ async def answer(
         "facts": len(ctx["facts"]),
         "critique": review if review.get("score") is not None else {"skipped": review.get("skipped")},
         "budget": gate["state"]["left_usd"],
+        "notice": notice,
     }
 
 
@@ -189,6 +194,10 @@ async def stream_answer(
     t0 = time.time()
     parts: list[str] = []
     await ops.turn_seen(db, text)
+    leader = (providers.fastest_first(providers.chain()) or [None])[0]
+    notice = providers.standby_note(leader.id) if leader else ""
+    if notice:
+        yield {"notice": notice, "provider": leader.id}
     try:
         async for piece in providers.stream(msgs, temperature=temperature):
             parts.append(piece)
@@ -202,15 +211,17 @@ async def stream_answer(
         chain = ",".join(p.id for p in providers.chain()) or "no provider"
         yield {"error": f"empty reply from {chain}"}
         return
-    provider = (providers.chain() or [None])[0]
-    name = provider.id if provider else "chain"
+    who = providers.stream_last()
+    name = who.get("provider") or (providers.chain() or [None])[0]
+    name = name.id if hasattr(name, "id") else (name or "chain")
     await ops.health_note(db, name, True, int((time.time() - t0) * 1000))
     await ops.cache_put(db, key, text, full, provider=name)
     try:
         await ops.entities_scan(db, text)
     except Exception:
         pass
-    yield {"done": True, "cached": False, "provider": name, "recall": len(ctx["hits"])}
+    yield {"done": True, "cached": False, "provider": name, "recall": len(ctx["hits"]),
+           "notice": notice, "model": who.get("model", ""), "streamed": who.get("streamed", True)}
     if os.environ.get("ELLA_CRITIC_STREAM", "on").strip().lower() not in ("0", "off", "no", "false"):
         review = await critic.review(db, text, full)
         if review.get("score") is not None:

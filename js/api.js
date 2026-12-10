@@ -138,6 +138,7 @@
     let buf = '';
     let full = '';
     let done = {};
+    let notice = '';
     for (;;) {
       const { value, done: end } = await reader.read();
       if (end) break;
@@ -156,6 +157,13 @@
           err.data = ev;
           throw err;
         }
+        if (ev.notice && !ev.delta && !ev.done) {
+          /* Said before the answer: this turn is not starting on the brain that
+             just failed. It reaches the ear through onNotice, not the reply. */
+          notice = ev.notice;
+          if (o.onNotice) o.onNotice(ev.notice);
+          continue;
+        }
         if (ev.delta) {
           full += ev.delta;
           if (o.onDelta) o.onDelta(ev.delta, full);
@@ -163,7 +171,16 @@
         if (ev.provider || ev.cached) done = ev;
       }
     }
-    return { text: full, ...done };
+    return { text: full, ...done, notice: done.notice || notice };
+  }
+
+  /* Honest server numbers: usage measured, remaining only when a vendor sent it. */
+  async function status() {
+    try {
+      return await call('/api/ops/status', { timeout: 6000 });
+    } catch (e) {
+      return null;
+    }
   }
 
   /* Server-side state: desk layout, settings, memory mirror. */
@@ -310,7 +327,7 @@
   window.ELLA.api = {
     config, probe, call, chat, streamChat, kvGet, kvPut, kvAll, tts, persona,
     stt, sttStatus, ttsStream, pairNew, pair, budget, audit, backup, backups,
-    branch, tools, vecStatus,
+    branch, tools, vecStatus, status,
     base: () => base(),
     get online() { return online; },
   };

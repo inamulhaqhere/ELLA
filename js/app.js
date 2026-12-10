@@ -189,6 +189,9 @@
 
     let buffer = '';
     let first = true;
+    /* The server can say "this brain was out of quota, answering from that one".
+       It is spoken with the reply rather than only captioned. */
+    let notice = '';
 
     const voiceOn = !(opts && opts.silent) && !app.muted;
     let gotToken = false;
@@ -226,6 +229,10 @@
         onError: (err) => {
           log('chat.err', String(err.message || err).slice(0, 120));
         },
+        onNotice: (line) => {
+          notice = String(line || '');
+          log('chat.notice', notice.slice(0, 120));
+        },
         onDone: (result) => {
           if (ackTimer) clearTimeout(ackTimer);
           if (!buffer) { body.textContent = result.text || ''; }
@@ -243,7 +250,7 @@
 
     const reply = (pendingReply && pendingReply.text) || buffer;
     pendingReply = null;
-    if (reply && voiceOn) speak(reply, { tag: 'chat' });
+    if (reply && voiceOn) speak(notice ? notice + ' ' + reply : reply, { tag: 'chat' });
     if (reply && W()) W().setLedText(reply.slice(0, 48));
     if (window.ELLA.recall) window.ELLA.recall.extract(clean);
   }

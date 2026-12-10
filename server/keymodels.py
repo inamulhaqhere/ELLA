@@ -211,6 +211,19 @@ async def models_for(name: str, client: httpx.AsyncClient | None = None) -> dict
             await client.aclose()
 
 
+def cached(name: str) -> dict[str, Any] | None:
+    """What we last learned about this credential's models, without asking again.
+
+    A status line must not turn into a network round trip per provider, so it
+    reads only what a recent ask already put here.
+    """
+    p = _provider_for((name or "").strip())
+    hit = _CACHE.get(p.id) if p else None
+    if not hit or time.time() - hit[0] >= CACHE_TTL:
+        return None
+    return hit[1]
+
+
 def pick(name: str, model: str) -> dict[str, Any]:
     """Store the chosen model for that provider's own model env var, so the
     choice is what she actually calls — not a chip that only looks chosen."""

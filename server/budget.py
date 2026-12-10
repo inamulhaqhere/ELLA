@@ -38,6 +38,10 @@ async def state(db) -> dict[str, Any]:
         "cap_usd": limit, "spent_usd": round(spent, 6), "left_usd": round(left, 6) if limit > 0 else None,
         "ratio": round(ratio, 4), "exceeded": exceeded, "day": today.get("day"),
         "by_provider": today.get("by_provider", []),
+        "tokens": int(today.get("tokens") or 0),
+        "tokens_in": int(today.get("tokens_in") or 0),
+        "tokens_out": int(today.get("tokens_out") or 0),
+        "calls": int(today.get("calls") or 0),
         "free_voice": exceeded or (limit > 0 and left <= limit * FREE_VOICE_AT),
     }
 

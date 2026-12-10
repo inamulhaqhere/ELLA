@@ -234,6 +234,122 @@ def ledger() -> dict[str, Any]:
             "usd_all": round(sum(t["usd"] for t in _TOTALS.values()), 6)}
 
 
+# ── what this process already knows, so a turn does not spend itself on it ──
+#
+# A quota error or a retired model name is not a transient fault: retrying it on
+# the next turn costs a round trip and a second of latency before it fails the
+# same way. These two tables are that memory — who is cooling down and why, and
+# what a vendor last said was left. Nothing here is invented: a remaining figure
+# exists only when the vendor put it in a response header.
+
+_COOLDOWN: dict[str, tuple[float, str]] = {}
+COOLDOWN_SECS = {"out of quota": 900.0, "refused": 3600.0}
+_LIMITS: dict[str, dict[str, Any]] = {}
+
+# 4xx codes where the same request can still work: the shape of our request was
+# wrong (400/422), the network timed out (408), or one model name is gone (404),
+# which the ladder already steps past by itself.
+_RETRY_MAY_HELP = {400, 404, 408, 422}
+
+
+def _hard_reason(status: int) -> str:
+    """Why a retry cannot help, or "" when it can.
+
+    The class of the refusal decides it, not a per-provider list: a 429 recovers
+    on its own after a while, while any other 4xx on our request means the key,
+    the plan or the access has to be changed before the same call can work.
+    """
+    if status == 429:
+        return "out of quota"
+    if status in _RETRY_MAY_HELP or not 400 <= status < 500:
+        return ""
+    return "refused"
+
+
+def note_fail(pid: str, status: int) -> None:
+    """Remember a refusal a retry cannot fix, so the next turn starts past it."""
+    reason = _hard_reason(status)
+    if not reason or pid not in BY_ID:
+        return
+    _COOLDOWN[pid] = (time.time() + COOLDOWN_SECS[reason], reason)
+
+
+def note_ok(pid: str) -> None:
+    _COOLDOWN.pop(pid, None)
+
+
+def cooling() -> dict[str, dict[str, Any]]:
+    """Brains this process is staying away from right now, and for how long."""
+    now = time.time()
+    out: dict[str, dict[str, Any]] = {}
+    for pid, (until, reason) in list(_COOLDOWN.items()):
+        if until <= now:
+            _COOLDOWN.pop(pid, None)
+            continue
+        out[pid] = {"reason": reason, "secs": int(until - now)}
+    return out
+
+
+def _num(raw: Any) -> float | None:
+    try:
+        return float(str(raw).replace(",", "").strip())
+    except (TypeError, ValueError):
+        return None
+
+
+def note_limits(pid: str, headers: Any) -> None:
+    """Keep the last real remaining figure a vendor sent — Anthropic and the
+    OpenAI family send one in headers; Google sends none, so it stays unknown."""
+    if not hasattr(headers, "items"):
+        return
+    low = {str(k).lower(): v for k, v in headers.items()}
+    tok = _num(low.get("anthropic-ratelimit-tokens-remaining")
+               or low.get("x-ratelimit-remaining-tokens"))
+    req = _num(low.get("anthropic-ratelimit-requests-remaining")
+               or low.get("x-ratelimit-remaining-requests"))
+    if tok is None and req is None:
+        return
+    _LIMITS[pid] = {
+        "tokens": tok, "requests": req,
+        "reset": str(low.get("anthropic-ratelimit-tokens-reset")
+                     or low.get("x-ratelimit-reset-tokens") or ""),
+        "source": "vendor response header", "at": round(time.time()),
+    }
+
+
+def limits() -> dict[str, dict[str, Any]]:
+    return {pid: dict(row) for pid, row in _LIMITS.items()}
+
+
+_STREAM_LAST: dict[str, Any] = {}
+
+
+def stream_last() -> dict[str, Any]:
+    """Who actually answered the last streamed turn.
+
+    `stream()` used to leave no trace, so the caller credited the head of the
+    chain whether or not it was the provider that spoke.
+    """
+    return dict(_STREAM_LAST)
+
+
+def standby_note(leader: str) -> str:
+    """One honest line when the turn starts on a brain other than the one that
+    just failed — the reason, then who is answering instead."""
+    away = cooling()
+    lead = BY_ID.get(leader)
+    if not away or not lead:
+        return ""
+    parts = []
+    for pid, row in away.items():
+        if pid == leader or pid not in BY_ID:
+            continue
+        parts.append(f"{BY_ID[pid].label} {row['reason']}")
+    if not parts:
+        return ""
+    return f"{' and '.join(parts)} — answering from {lead.label}."
+
+
 def chain() -> list[Provider]:
     forced = os.environ.get("ELLA_LLM_PROVIDER", "").strip().lower()
     names = [n.strip().lower() for n in os.environ.get("ELLA_LLM_CHAIN", "").split(",") if n.strip()]
@@ -283,8 +399,10 @@ def _split(messages: list[dict[str, str]]) -> tuple[str, list[dict[str, str]]]:
 
 
 async def _post(client: httpx.AsyncClient, url: str, *, headers: dict[str, str],
-                body: dict[str, Any]) -> dict[str, Any]:
+                body: dict[str, Any], provider: str = "") -> dict[str, Any]:
     r = await client.post(url, headers=headers, json=body)
+    if provider:
+        note_limits(provider, r.headers)
     if r.status_code >= 400:
         raise ProviderError(r.status_code, f"{r.status_code}: {r.text[:300]}")
     return r.json()
@@ -304,7 +422,7 @@ async def _call_anthropic(client: httpx.AsyncClient, p: Provider, messages: list
         body["system"] = (system + "\nReturn only a JSON object.").strip()
     data = await _post(client, p.base_url, headers={
         "x-api-key": p.key(), "anthropic-version": "2023-06-01", "content-type": "application/json",
-    }, body=body)
+    }, body=body, provider=p.id)
     text = "".join(c.get("text", "") for c in data.get("content", []) if c.get("type") == "text")
     usage = data.get("usage") or {}
     return text.strip(), int(usage.get("input_tokens", 0)), int(usage.get("output_tokens", 0))
@@ -333,7 +451,7 @@ async def _call_openai(client: httpx.AsyncClient, p: Provider, messages: list[di
         body["model"] = model
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    data = await _post(client, url, headers=headers, body=body)
+    data = await _post(client, url, headers=headers, body=body, provider=p.id)
     choice = (data.get("choices") or [{}])[0]
     text = str((choice.get("message") or {}).get("content", "")).strip()
     usage = data.get("usage") or {}
@@ -355,7 +473,7 @@ async def _call_google(client: httpx.AsyncClient, p: Provider, messages: list[di
         body["generationConfig"]["responseMimeType"] = "application/json"
     data = await _post(client, f"{p.base_url}/models/{model}:generateContent", headers={
         "x-goog-api-key": p.key(), "content-type": "application/json",
-    }, body=body)
+    }, body=body, provider=p.id)
     cand = (data.get("candidates") or [{}])[0]
     text = "".join(part.get("text", "") for part in (cand.get("content") or {}).get("parts", []))
     usage = data.get("usageMetadata") or {}
@@ -418,19 +536,22 @@ def fastest_first(provs: list[Provider]) -> list[Provider]:
     """Order by what this process has measured, keeping declared order for ties.
 
     Nothing measured yet → the configured order stands; after a few turns the
-    quickest answering provider leads, so the owner waits on the fast one.
+    quickest answering provider leads, so the owner waits on the fast one. A
+    provider that just refused on quota or key goes behind the others: it stays
+    in the chain as a last resort, but the turn does not start on it.
     """
     seen: dict[str, list[int]] = {}
     for row in list(_TURNS)[-60:]:
         if row.get("ms"):
             seen.setdefault(row["provider"], []).append(int(row["ms"]))
-    if not seen:
+    away = cooling()
+    if not seen and not away:
         return provs
 
-    def rank(item: tuple[int, Provider]) -> tuple[float, int]:
+    def rank(item: tuple[int, Provider]) -> tuple[int, float, int]:
         i, p = item
         ms = seen.get(p.id)
-        return (sum(ms) / len(ms) if ms else 1e9, i)
+        return (1 if p.id in away else 0, sum(ms) / len(ms) if ms else 1e9, i)
 
     return [p for _, p in sorted(enumerate(provs), key=rank)]
 
@@ -484,6 +605,7 @@ async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
                     continue
                 except ProviderError as exc:
                     attempts.append(f"{p.id}#{attempt}: {exc}")
+                    note_fail(p.id, exc.status)
                     if exc.status == 429:
                         # Quota is per model, so the next name on the ladder is real
                         # headroom; retrying the same 429 spends the minute's budget
@@ -502,6 +624,7 @@ async def chat(messages: list[dict[str, str]], *, temperature: float = 0.6,
                     break
                 ms = int((time.perf_counter() - t0) * 1000)
                 usd = tin / 1_000_000 * _price(p, "in") + tout / 1_000_000 * _price(p, "out")
+                note_ok(p.id)
                 _record({"ts": time.time(), "provider": p.id, "model": model,
                          "tokens_in": tin, "tokens_out": tout, "usd": usd, "ms": ms})
                 return Reply(text=text, provider=p.id, model=model, tokens_in=tin,
@@ -521,6 +644,7 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
     provs = fastest_first(chain())
     if not provs:
         return
+    _STREAM_LAST.clear()
     p = provs[0]
     model = os.environ.get("ELLA_LLM_MODEL") or p.model()
     cap = min(max_tokens or int(os.environ.get("ELLA_LLM_MAX_TOKENS", DEFAULT_MAX_TOKENS) or DEFAULT_MAX_TOKENS),
@@ -540,6 +664,9 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
                 "content-type": "application/json",
             }, json=body, timeout=timeout) as r:
                 r.raise_for_status()
+                note_ok(p.id)
+                note_limits(p.id, r.headers)
+                _STREAM_LAST.update({"provider": p.id, "model": model, "streamed": True})
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -562,6 +689,9 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
             }, json={"model": model, "messages": messages, "temperature": temperature,
                      "max_tokens": cap, "stream": True}, timeout=timeout) as r:
                 r.raise_for_status()
+                note_ok(p.id)
+                note_limits(p.id, r.headers)
+                _STREAM_LAST.update({"provider": p.id, "model": model, "streamed": True})
                 async for line in r.aiter_lines():
                     if not line.startswith("data:"):
                         continue
@@ -576,10 +706,14 @@ async def stream(messages: list[dict[str, str]], *, temperature: float = 0.6,
                     if piece:
                         yield piece
                 return
-    except Exception:
-        pass
+    except Exception as exc:  # a dead stream falls back to the non-streaming chain
+        code = getattr(getattr(exc, "response", None), "status_code", 0)
+        if code:
+            note_fail(p.id, int(code))
     reply = await chat(messages, temperature=temperature, max_tokens=cap, timeout=timeout)
     if reply and reply.text:
+        _STREAM_LAST.update({"provider": reply.provider, "model": reply.model,
+                             "streamed": False, "fallback": True})
         yield reply.text
         return
     if reply and reply.attempts:
@@ -741,7 +875,7 @@ async def tool_turn(messages: list[dict[str, Any]], tools: list[dict[str, Any]],
                         body["system"] = system
                     data = await _post(client, p.base_url, headers={
                         "x-api-key": p.key(), "anthropic-version": "2023-06-01",
-                        "content-type": "application/json"}, body=body)
+                        "content-type": "application/json"}, body=body, provider=p.id)
                     text, calls = "", []
                     for block in data.get("content") or []:
                         if block.get("type") == "text":
@@ -773,7 +907,7 @@ async def tool_turn(messages: list[dict[str, Any]], tools: list[dict[str, Any]],
                                  + _openai_messages(rest),
                                  "temperature": temperature, "max_tokens": cap,
                                  "tools": _schema_for("openai", tools), "tool_choice": "auto"})
-                    data = await _post(client, url, headers=headers, body=body)
+                    data = await _post(client, url, headers=headers, body=body, provider=p.id)
                     msg = ((data.get("choices") or [{}])[0].get("message") or {})
                     text = str(msg.get("content") or "")
                     calls = []
@@ -794,7 +928,8 @@ async def tool_turn(messages: list[dict[str, Any]], tools: list[dict[str, Any]],
                     if system:
                         body["systemInstruction"] = {"parts": [{"text": system}]}
                     data = await _post(client, f"{p.base_url}/models/{model}:generateContent", headers={
-                        "x-goog-api-key": p.key(), "content-type": "application/json"}, body=body)
+                        "x-goog-api-key": p.key(), "content-type": "application/json"}, body=body,
+                        provider=p.id)
                     cand = (data.get("candidates") or [{}])[0]
                     text, calls = "", []
                     for part in (cand.get("content") or {}).get("parts", []):

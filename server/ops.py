@@ -58,7 +58,9 @@ CREATE TABLE IF NOT EXISTS spend (
   provider TEXT NOT NULL DEFAULT '',
   model TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL DEFAULT 'chat',
-  usd REAL NOT NULL DEFAULT 0
+  usd REAL NOT NULL DEFAULT 0,
+  tokens_in INTEGER NOT NULL DEFAULT 0,
+  tokens_out INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS spend_day ON spend(day);
 CREATE TABLE IF NOT EXISTS provider_health (
@@ -98,6 +100,12 @@ CREATE TABLE IF NOT EXISTS facts (
 async def init(db) -> None:
     """Create the ops tables. Safe to call on every start."""
     await db.executescript(SCHEMA)
+    # A database written before the token columns existed keeps its rows; the
+    # counters are added beside them, so a day's spend stays readable either way.
+    cols = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(spend)")}
+    for name in ("tokens_in", "tokens_out"):
+        if name not in cols:
+            await db.execute(f"ALTER TABLE spend ADD COLUMN {name} INTEGER NOT NULL DEFAULT 0")
     await db.commit()
 
 
@@ -266,22 +274,34 @@ def _day(ts: float | None = None) -> str:
 
 
 async def spend_add(db, provider: str, model: str, usd: float,
-                    kind: str = "chat", ts: float | None = None) -> None:
-    """Write one payment to the ledger. Survives restart; the in-memory dict did not."""
+                    kind: str = "chat", ts: float | None = None,
+                    tokens_in: int = 0, tokens_out: int = 0) -> None:
+    """Write one payment to the ledger. Survives restart; the in-memory dict did not.
+
+    Tokens are recorded beside the money, because "how much is left" cannot be
+    answered from a spend figure alone.
+    """
     await db.execute(
-        "INSERT INTO spend(ts, day, provider, model, kind, usd) VALUES (?,?,?,?,?,?)",
-        (ts or time.time(), _day(ts), provider, model, kind, float(usd or 0)),
+        "INSERT INTO spend(ts, day, provider, model, kind, usd, tokens_in, tokens_out) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (ts or time.time(), _day(ts), provider, model, kind, float(usd or 0),
+         int(tokens_in or 0), int(tokens_out or 0)),
     )
     await db.commit()
 
 
 async def spend_today(db) -> dict[str, Any]:
     cur = await db.execute(
-        "SELECT provider, count(*) n, sum(usd) usd FROM spend WHERE day=? GROUP BY provider",
+        "SELECT provider, count(*) n, sum(usd) usd, sum(tokens_in) tin, sum(tokens_out) tout "
+        "FROM spend WHERE day=? GROUP BY provider",
         (_day(),),
     )
     rows = [dict(r) for r in await cur.fetchall()]
-    return {"day": _day(), "total": round(sum(r["usd"] or 0 for r in rows), 6), "by_provider": rows}
+    tin = int(sum(r.get("tin") or 0 for r in rows))
+    tout = int(sum(r.get("tout") or 0 for r in rows))
+    return {"day": _day(), "total": round(sum(r["usd"] or 0 for r in rows), 6),
+            "tokens_in": tin, "tokens_out": tout, "tokens": tin + tout,
+            "calls": sum(int(r.get("n") or 0) for r in rows), "by_provider": rows}
 
 
 async def spend_series(db, days: int = 14) -> list[dict[str, Any]]:

@@ -1164,7 +1164,7 @@ def test_the_hud_does_not_slow_server_audio_twice():
     assert "await play(audio, c.gain, 1);" in src
     # the pace does reach the server, and the browser voice still shapes itself
     assert "pace: delivery.pace" in src
-    assert "u.rate = characterPace * c.rate;" in src
+    assert "u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);" in src
 
 
 def test_a_sad_or_glad_hinglish_line_reaches_the_providers():
@@ -3083,7 +3083,7 @@ def test_the_mark_is_bent_where_the_clause_is_spoken():
 
     # The phone carries the mark and its arc itself.
     assert "const contour = question ? askLift(feeling)" in phone
-    assert "pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1), 0.6, 1.4)" in phone
+    assert "pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4)" in phone
     assert "pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
 
     last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
@@ -3260,7 +3260,7 @@ def test_a_character_keeps_her_pace_in_the_browser_voice():
                 'playful: { intensity: 1.02, breath: 0.35, pace: 1.06 }'):
         assert row in phone, row
     assert "const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;" in phone
-    assert "u.rate = characterPace * c.rate;" in phone
+    assert "u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);" in phone
     assert 'const slow = style === "night" ? 0.9' not in phone
 
     assert [tts.preset(n).speed for n in ("night", "warm", "studio", "playful")] == [0.92, 0.97, 1.0, 1.06]
@@ -3335,3 +3335,127 @@ def test_a_full_width_line_gets_its_own_clause():
 
     parts = tts.clauses("Haan theek hai？Chalo phir！Theek。")
     assert len(parts) >= 3
+
+
+def test_a_quota_error_is_known_before_the_next_turn():
+    """A 429 on Gemini used to be discovered again on every turn — after a round
+    trip. `note_fail` keeps it, `fastest_first` moves it behind the others, and
+    the turn starts with one honest line about who is answering instead."""
+    from server import providers
+
+    google, claude = providers.BY_ID["google"], providers.BY_ID["anthropic"]
+    providers._COOLDOWN.clear()
+    try:
+        assert providers.cooling() == {}
+        providers.note_fail("google", 429)
+        away = providers.cooling()
+        assert away["google"]["reason"] == "out of quota"
+        order = providers.fastest_first([google, claude])
+        assert order[-1].id == "google", "a brain out of quota must not lead the turn"
+        line = providers.standby_note("anthropic")
+        assert "Gemini" in line and "out of quota" in line and "answering from Claude" in line
+
+        providers.note_ok("google")
+        assert providers.cooling() == {}
+        assert providers.standby_note("anthropic") == ""
+    finally:
+        providers._COOLDOWN.clear()
+
+
+def test_a_remaining_figure_is_shown_only_when_a_vendor_sent_it():
+    """Only Anthropic and the OpenAI family put remaining in headers. Google sends
+    none, so the status says remaining is unknown rather than inventing a number."""
+    from server import providers, status
+
+    providers._LIMITS.clear()
+    try:
+        providers.note_limits("anthropic", {"anthropic-ratelimit-tokens-remaining": "12,400"})
+        providers.note_limits("google", {"content-type": "application/json"})
+        lim = providers.limits()
+        assert lim["anthropic"]["tokens"] == 12400.0
+        assert lim["anthropic"]["source"] == "vendor response header"
+        assert "google" not in lim, "no remaining header means no remaining figure"
+
+        db = run(_memory_db())
+        brief = run(status.brief(db))
+        assert "not something the vendors email us" in brief["remaining_note"]
+        assert brief["line"].startswith("today ")
+        assert "brain" in brief["line"]
+    finally:
+        providers._LIMITS.clear()
+
+
+async def _memory_db():
+    db = await aiosqlite.connect(":memory:")
+    db.row_factory = aiosqlite.Row
+    await ops.init(db)
+    return db
+
+
+def test_the_spend_ledger_keeps_tokens_beside_the_money():
+    """A spend figure alone cannot answer "how much is left", so the tokens that
+    produced it are written to the same row and survive the process."""
+    db = run(_memory_db())
+    run(ops.spend_add(db, "anthropic", "claude-sonnet-4-5", 0.02, tokens_in=1200, tokens_out=300))
+    today = run(ops.spend_today(db))
+    assert today["tokens_in"] == 1200 and today["tokens_out"] == 300
+    assert today["tokens"] == 1500
+    assert today["calls"] == 1
+    budget = run(__import__("server.budget", fromlist=["state"]).state(db))
+    assert budget["tokens"] == 1500
+
+
+def test_the_stream_credits_who_actually_answered(monkeypatch):
+    """The stream path reported the head of the chain whether or not it spoke.
+    Now the provider that answered is recorded and reported."""
+    from server import providers
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", fake_key())
+    monkeypatch.setattr(providers, "_client", lambda: (_ for _ in ()).throw(RuntimeError("no net")))
+
+    async def fake_chat(messages, **kw):
+        return providers.Reply(text="hello", provider="anthropic", model="m", ms=5)
+
+    monkeypatch.setattr(providers, "chat", fake_chat)
+    providers._STREAM_LAST.clear()
+    pieces = run(_collect(providers.stream([{"role": "user", "content": "hi"}])))
+    assert "".join(pieces) == "hello"
+    who = providers.stream_last()
+    assert who["provider"] == "anthropic" and who["streamed"] is False and who["fallback"] is True
+
+
+async def _collect(gen):
+    return [piece async for piece in gen]
+
+
+def test_the_panel_speaks_the_notice_instead_of_only_captioning_it():
+    """The honest line reaches the ear: the stream returns it, the brain hands it
+    on, the panel appends it to the spoken reply, and a notice frame is never
+    mistaken for the done frame."""
+    api = Path("js/api.js").read_text()
+    brain = Path("js/brain.js").read_text()
+    app = Path("js/app.js").read_text()
+    tele = Path("js/telemetry.js").read_text()
+    assert "ev.notice && !ev.delta && !ev.done" in api
+    assert "onNotice" in api and "onNotice: (line)" in brain and "notice = String(line" in app
+    assert "speak(notice ? notice + ' ' + reply : reply" in app
+    assert "id=\"capNote\"" in Path("index.html").read_text()
+    assert "remaining not sent by the vendor" in tele
+
+
+def test_only_a_refusal_that_needs_the_owner_cools_a_brain():
+    """The rule is the class of the refusal, not a list of vendor codes: a server
+    error is transient, a model name the ladder already stepped past is not the
+    brain's fault, and an access refusal needs the owner to act."""
+    from server import providers
+
+    providers._COOLDOWN.clear()
+    try:
+        for transient in (500, 502, 503, 408, 404):
+            assert providers._hard_reason(transient) == "", transient
+        assert providers._hard_reason(429) == "out of quota"
+        assert providers._hard_reason(403) == "refused"
+        assert providers._hard_reason(401) == "refused"
+        assert providers.COOLDOWN_SECS["out of quota"] < providers.COOLDOWN_SECS["refused"]
+    finally:
+        providers._COOLDOWN.clear()

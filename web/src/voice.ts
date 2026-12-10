@@ -374,6 +374,17 @@ const FEELING_PAUSE: Record<string, number> = {
   excited: 0.88, urgent: 0.85,
 };
 
+/* The tempo a feeling carries, the same numbers as EMOTIONS[feeling].pace in
+   js/voice.js: a tired line drags at 0.86 and an urgent one pushes at 1.14.
+   Without this table the phone said every feeling at the character's pace, so a
+   tired or an urgent line had no tempo of its own there while the panel and the
+   server had one. */
+const EMOTION_PACE: Record<string, number> = {
+  warm: 0.97, seductive: 0.9, playful: 1.04, caring: 0.93, focused: 1.02,
+  excited: 1.08, apologetic: 0.92, urgent: 1.14, sad: 0.9, happy: 1.04,
+  tired: 0.86, annoyed: 1.02,
+};
+
 /* The browser's own voice, chosen the way the panel chooses it (pickBrowserVoice
    in js/voice.js): a remembered pick first, then a warm female name — including
    the Indian ones — inside the same language family, then that language's own
@@ -452,6 +463,7 @@ function contour(index: number, total: number, clause: string, character: Charac
      across one reply. The energy curve is the shared one (`clauseArc`). */
   const arc = clauseArc(index, total);
   const feelingPitch = EMOTION_PITCH[feeling] ?? 0;
+  const feelingPace = EMOTION_PACE[feeling] ?? 1;
   /* A clipped feeling does not settle either: an irritated last line would drop
      away like a sighed one and read as hurt, not annoyed. The server's rule
      (clause_delivery: `settle`) and the panel's (clausePitchOffset). */
@@ -465,7 +477,7 @@ function contour(index: number, total: number, clause: string, character: Charac
        runs `clause_delivery` (only the streaming path does), so this is the only
        place the bend exists on the phone's server voice. `rate` carries the mark
        (1.03 / 1.05 / 0.9); the arc scales how far it travels. */
-    pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1), 0.6, 1.4),
+    pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4),
     pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     /* Distance from the microphone, the server's rule (clause_delivery:
@@ -652,7 +664,12 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
     // read where both other voices have her unhurried.
     const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;
     u.lang = s.lang;
-    u.rate = characterPace * c.rate;
+    /* The character's pace, the clause's mark and its arc, and the feeling's own
+       tempo — the product `contour` already built for the audio paths, which is
+       what the panel hands the browser voice (`clamp(shaped.pace, 0.6, 1.5)`).
+       Reading `c.rate` alone left a tired or an urgent line at the mark's pace,
+       so the phone's browser voice had no feeling in its tempo at all. */
+    u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);
     u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
       + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
       // The same feeling height as the audio paths, scaled for a 0..2 pitch, and

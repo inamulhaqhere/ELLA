@@ -693,6 +693,10 @@
               chars = (all || '').length;
               if (h.onToken) h.onToken(piece, all);
             },
+            /* The server names a brain it had to skip — say it, do not swallow it. */
+            onNotice: (line) => {
+              if (h.onNotice) h.onNotice(line);
+            },
           });
           if (out && out.text) {
             setPresence('idle');

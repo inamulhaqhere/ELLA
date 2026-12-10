@@ -45,7 +45,7 @@ def test_429_on_the_first_model_is_answered_by_the_next_free_one(monkeypatch):
     monkeypatch.setattr(providers, "_sleep", asyncio.sleep, raising=False)
     seen: list[str] = []
 
-    async def fake_post(client, url, *, headers, body):
+    async def fake_post(client, url, *, headers, body, provider=""):
         model = url.split("/models/")[1].split(":")[0]
         seen.append(model)
         if model == p.model():
@@ -76,7 +76,7 @@ def test_a_retired_model_name_moves_down_the_ladder_too(monkeypatch):
     monkeypatch.setattr(providers, "GEMINI_FALLBACKS", ("gemini-flash-lite-latest",))
     monkeypatch.setattr(providers, "RETRIES", 1)
 
-    async def fake_post(client, url, *, headers, body):
+    async def fake_post(client, url, *, headers, body, provider=""):
         model = url.split("/models/")[1].split(":")[0]
         if model == p.model():
             raise providers.ProviderError(404, "404: model no longer available to new users")
@@ -99,7 +99,7 @@ def test_a_429_moves_to_the_next_model_without_retrying_the_dead_one(monkeypatch
     monkeypatch.setattr(providers, "RETRIES", 3)
     seen: list[str] = []
 
-    async def fake_post(client, url, *, headers, body):
+    async def fake_post(client, url, *, headers, body, provider=""):
         model = url.split("/models/")[1].split(":")[0]
         seen.append(model)
         if model == p.model():
@@ -118,7 +118,7 @@ def test_every_model_failing_still_gives_up_with_the_reason(monkeypatch):
     monkeypatch.setattr(providers, "GEMINI_FALLBACKS", ("gemini-flash-lite-latest",))
     monkeypatch.setattr(providers, "RETRIES", 1)
 
-    async def fake_post(client, url, *, headers, body):
+    async def fake_post(client, url, *, headers, body, provider=""):
         raise providers.ProviderError(429, "429: quota exceeded")
 
     monkeypatch.setattr(providers, "_post", fake_post)

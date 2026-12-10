@@ -122,6 +122,32 @@
     };
   }
 
+  /* ── the server's own numbers ─────────────────────────── */
+  /* One rule: usage is measured, remaining is only shown when a vendor sent it
+     in a response header. Neither is guessed from the other. */
+  let serverStatus = null;
+  let statusAt = 0;
+
+  function statusLine() {
+    const s = serverStatus;
+    if (!s || !s.line) return 'server numbers not read yet';
+    const rem = (s.brains || []).filter((b) => b.remaining && b.remaining.tokens != null);
+    const tail = rem.length
+      ? `remaining ${Math.round(rem[0].remaining.tokens).toLocaleString()} tokens (vendor header)`
+      : 'remaining not sent by the vendor — usage only';
+    return `server: ${s.line} · ${tail}`;
+  }
+
+  async function refreshStatus() {
+    if (Date.now() - statusAt < 30000) return serverStatus;
+    statusAt = Date.now();
+    const A = window.ELLA && window.ELLA.api;
+    if (!A || !A.status) return serverStatus;
+    const s = await A.status();
+    if (s) { serverStatus = s; render(); }
+    return serverStatus;
+  }
+
   /* ── the three desk readouts that used to be random ───── */
   function render() {
     const s = summary();
@@ -137,6 +163,7 @@
     if ($('tokValue')) $('tokValue').textContent = tokens > 9999 ? `${(tokens / 1000).toFixed(1)}k` : String(tokens);
     if ($('tokNote')) $('tokNote').textContent = `${s.tokensIn} in · ${s.tokensOut} out`;
     if ($('tokMeter')) $('tokMeter').style.setProperty('--w', `${Math.min(100, tokens / 400)}%`);
+    if ($('capNote')) $('capNote').textContent = statusLine();
     if ($('loadSub')) $('loadSub').textContent = `${s.calls} calls · ${s.tokensIn + s.tokensOut} tokens · p50 ${s.p50 || 0}ms`;
     if ($('tempValue')) {
       $('tempValue').innerHTML = s.p50 ? `${s.p50}<small>ms</small>` : `—<small>ms</small>`;
@@ -171,8 +198,8 @@
   window.ELLA.telemetry = api;
 
   if (typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', render);
-    else setTimeout(render, 0);
-    setInterval(render, 4000);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => { render(); refreshStatus(); });
+    else setTimeout(() => { render(); refreshStatus(); }, 0);
+    setInterval(() => { render(); refreshStatus(); }, 4000);
   }
 })();
