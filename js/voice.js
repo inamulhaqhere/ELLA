@@ -54,6 +54,16 @@
     tired: -0.08, annoyed: 0.06,
   };
 
+  /* The feeling's own MiniMax emotion, the same names as EMOTION_MAP in
+     server/tts.py. The panel used only the character's default, so a sad or
+     seductive clause came back in the character's mood — the server has had the
+     feeling win since its emotion list was built. */
+  const FEELING_MINIMAX = {
+    seductive: 'whisper', warm: 'happy', caring: 'calm', playful: 'happy',
+    excited: 'happy', apologetic: 'sad', urgent: 'calm', focused: 'calm',
+    sad: 'sad', happy: 'happy', tired: 'sad', annoyed: 'angry',
+  };
+
   /* `similarity` is each character's own, the same numbers as the server's
      PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
      and playful voices more alike than the server's. `stability` is the base the
@@ -694,7 +704,10 @@
       + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
       + (isLast ? 0.12 : 0), 0, 1);
 
-    return { text: spoken, pace, pitch, drift, breath, profile, intensity };
+    // `emotion` is the feeling this clause is said with: elevenSettings() and the
+    // API body both read `shaped.emotion`, and without it every feeling table
+    // (stability, style, volume) missed and the panel sent an empty emotion.
+    return { text: spoken, pace, pitch, drift, breath, emotion: emo, profile, intensity };
   }
 
   function providerText(shaped, provider, cfg) {
@@ -1123,7 +1136,8 @@
       // Its enum has no "neutral" and only 2.6/2.8 can whisper: either one sent
       // to an older model is ignored, and the line comes back flat.
       const whisperOk = /^speech-2\.[68]/.test(miniModel);
-      const wanted = String(shaped.profile.miniEmotion || 'happy').toLowerCase();
+      const wanted = String((shaped.emotion && FEELING_MINIMAX[shaped.emotion])
+        || shaped.profile.miniEmotion || 'happy').toLowerCase();
       const emotion = wanted === 'neutral' ? 'calm'
         : (wanted === 'whisper' && !whisperOk ? 'calm' : wanted);
       const body = {

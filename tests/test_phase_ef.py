@@ -3257,3 +3257,48 @@ def test_a_character_keeps_her_pace_in_the_browser_voice():
     assert 'const slow = style === "night" ? 0.9' not in phone
 
     assert [tts.preset(n).speed for n in ("night", "warm", "studio", "playful")] == [0.92, 0.97, 1.0, 1.06]
+
+
+def test_the_feeling_reaches_the_panel_providers():
+    """shape() never returned the feeling, so five readers of `shaped.emotion` missed.
+
+    elevenSettings() looks up FEELING_STABILITY and FEELING_STYLE with it, the
+    ElevenLabs body and the /api/tts body both read it, and the browser voice's
+    volume does too. Undefined there meant stability and style were the
+    character's alone — a seductive line was as steady as a statement — and the
+    server was told no emotion at all.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+
+    assert "emotion: emo," in panel
+    assert "FEELING_STABILITY[shaped.emotion]" in panel
+    assert "emotion: shaped.emotion || ''," in panel
+
+    # The server's own nudge for the same feeling is not zero.
+    assert tts.EMOTION_MAP["seductive"]["stability"] < 0
+    assert tts.EMOTION_MAP["excited"]["style"] > 0
+    assert tts.preset("night").stability == 0.32
+
+
+def test_the_feeling_picks_the_minimax_emotion():
+    """The panel gave MiniMax only the character's emotion, never the feeling's.
+
+    The server builds a preset's emotion list from EMOTION_MAP, so a sad clause
+    reaches MiniMax as "sad" there; the panel sent the character's default
+    (night = whisper, warm = happy) whatever the line felt like, so a sad or
+    apologetic clause on the panel came back in the character's mood.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+
+    assert "const FEELING_MINIMAX = {" in panel
+    assert "shaped.emotion && FEELING_MINIMAX[shaped.emotion]" in panel
+    assert "shaped.profile.miniEmotion || 'happy'" in panel
+
+    for feeling, name in tts.EMOTION_MAP.items():
+        assert f"{feeling}: '{name['minimax']}'" in panel, feeling
