@@ -1631,7 +1631,7 @@ def test_a_lead_in_rises_into_what_it_announces():
     assert "if (/[:：][\"'”’)\\]" in panel and "CLAUSE_PITCH.lead" in panel
     assert "else if (/[:：—–]$/.test(s)) ms = 240;" in panel
     assert "const COLON_END = /[:：—–]$/;" in hud
-    assert "COLON_END.test(said) ? 240" in hud
+    assert "COLON_END.test(s)) ms = 240;" in hud
     assert "COLON_END.test(said) ? 0.4" in hud
 
 

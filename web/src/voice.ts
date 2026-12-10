@@ -425,6 +425,30 @@ const EXCLAIM_END = /[!！]$/;
 /* A colon or a dash announces what follows: it is held longer than a comma. */
 const COLON_END = /[:：—–]$/;
 const SOFT_END = /[,;،؛]$/;
+/* A line that opens with one of these is being led into: she holds a little
+   longer before it, the panel's OPENER rule in pauseAfter(). */
+const OPENER = /^(so|now|anyway|alright|okay|well|but|then|and then|listen|look|first|honestly)\b/i;
+
+/* The silence before the next clause, the panel's pauseAfter() move for move:
+   a trailing thought waits longest, a full stop ends a thought, a question
+   waits, a colon is held longer than a comma, an opener is led into. The phone
+   held roughly double these gaps (question 300 against 150, comma 180 against
+   65, full stop 290 against 175) and had no opener hold at all, so the same
+   reply breathed twice as slowly on the phone as on the desktop. */
+function pauseAfter(clause: string, next: string, feeling: string): number {
+  const s = String(clause || "").trim().replace(/[)\]"'\u2019\u201d]+$/, "");
+  let ms: number;
+  if (/…$|\.\.\.$/.test(s)) ms = 230;
+  else if (THOUGHT_END.test(s)) ms = 175;
+  else if (QUESTION_END.test(s)) ms = 150;
+  else if (COLON_END.test(s)) ms = 240;
+  else if (/-$/.test(s)) ms = 120;
+  else if (SOFT_END.test(s)) ms = 65;
+  else ms = 55;
+  if (OPENER.test(String(next || "").trim())) ms += 40;
+  ms *= FEELING_PAUSE[feeling] ?? 1;
+  return clamp(Math.round(ms), 40, 420);
+}
 
 /* A clause never lands on exactly the same note twice — the server's rule
    (clause_drift): under a quarter tone, so a question still sits above a
@@ -469,7 +493,8 @@ function clauseGain(said: string, index: number, isLast: boolean): number {
   return clamp(g, 0.78, 1.08);
 }
 
-function contour(index: number, total: number, clause: string, character: Character) {
+function contour(index: number, total: number, clause: string, character: Character,
+                 next = "") {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
   const said = clause.trim().replace(/[)\]"'”’»]+$/, "");
@@ -523,15 +548,9 @@ function contour(index: number, total: number, clause: string, character: Charac
       + (last ? 0.12 : 0), 0, 1),
     emotion: feeling,
   };
-  /* The silence a person leaves after a sentence: longer after a full stop or a
-     trailing thought, short after a comma, shortest after an exclamation — an
-     excited line runs on. Clips butted together read as machine. */
-  const pause = question ? 300 : exclaim ? 260 : COLON_END.test(said) ? 240 : THOUGHT_END.test(said) ? 290
-    : /…$|\.\.\.$/.test(said) ? 360 : SOFT_END.test(said) ? 180 : 130;
-  /* How long a feeling holds the gap before the next clause: a tired or sad line
-     hangs, an excited or urgent one runs on. Same factor as PAUSE_FEELING in
-     js/voice.js, so the phone and the desktop breathe alike. */
-  const held = Math.round(pause * (FEELING_PAUSE[feeling] ?? 1));
+  /* The silence a person leaves after a sentence: `pauseAfter` carries the
+     panel's whole rule, including the opener hold and the feeling factor. */
+  const held = pauseAfter(said, next, feeling);
   return { gain, rate, question, exclaim, last, delivery, pause: held };
 }
 
@@ -790,14 +809,14 @@ export async function speak(text: string, style: string) {
   let prefetch: Promise<AudioBuffer | null> | null = null;
   for (let i = 0; i < parts.length; i++) {
     if (mine !== stopFlag) return;
-    const c = contour(i, parts.length, parts[i], character);
+    const c = contour(i, parts.length, parts[i], character, parts[i + 1] ?? "");
     const previous = parts[i - 1] ?? "";
     const next = parts[i + 1] ?? "";
     if (serverUsable()) {
       try {
         const audio = await (prefetch ?? fetchClause(parts[i], character, c.delivery, previous, next));
         if (i + 1 < parts.length) {
-          const n = contour(i + 1, parts.length, parts[i + 1], character);
+          const n = contour(i + 1, parts.length, parts[i + 1], character, parts[i + 2] ?? "");
           prefetch = fetchClause(parts[i + 1], character, n.delivery, parts[i], parts[i + 2] ?? "");
         } else {
           prefetch = null;
