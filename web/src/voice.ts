@@ -317,7 +317,7 @@ function detectEmotion(text: string): string | null {
 }
 
 /* Per-clause delivery. Deterministic: the same line is read the same way twice. */
-type Delivery = { pace: number; pitch: number; intensity: number; breath: number; emotion: string };
+type Delivery = { text: string; pace: number; pitch: number; intensity: number; breath: number; emotion: string };
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
@@ -493,6 +493,19 @@ function clauseGain(said: string, index: number, isLast: boolean): number {
   return clamp(g, 0.78, 1.08);
 }
 
+/* The panel's humanised() move for move (js/voice.js): a comma where a person
+   would draw breath inside a long clause, and a trailing softener on a very short
+   line, which reads warm rather than clipped. */
+function humanised(text: string): string {
+  let s = String(text || "");
+  if (s.length > 70 && !/[,;:—]/.test(s)) {
+    const mid = s.indexOf(" ", Math.floor(s.length * 0.55));
+    if (mid > 24) s = `${s.slice(0, mid)},${s.slice(mid)}`;
+  }
+  if (s.length < 26 && !/[.!?…۔।؟！]$/.test(s)) s += "…";
+  return s;
+}
+
 function contour(index: number, total: number, clause: string, character: Character,
                  next = "") {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
@@ -523,6 +536,12 @@ function contour(index: number, total: number, clause: string, character: Charac
   const contour = question ? askLift(feeling) : exclaim ? 0.9
     : COLON_END.test(said) ? 0.4 : last ? settle : 0;
   const delivery: Delivery = {
+    /* The two moves a person makes on a clause, the panel's humanised()
+       (js/voice.js): a comma where they would draw breath in a long run-on, and
+       a trailing softener on a very short line. The phone sent every clause
+       exactly as written, so a 90-character sentence went out as one held
+       breath and "Haan" arrived clipped. */
+    text: humanised(said),
     /* The mark and its arc, applied here: `/api/tts` speaks one clause and never
        runs `clause_delivery` (only the streaming path does), so this is the only
        place the bend exists on the phone's server voice. `rate` carries the mark
@@ -597,7 +616,7 @@ async function fetchClause(clause: string, style: Character, delivery: Delivery,
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      text: clause, style,
+      text: delivery.text || clause, style,
       pace: delivery.pace, pitch: delivery.pitch,
       intensity: delivery.intensity, breath: delivery.breath,
       emotion: delivery.emotion,
@@ -706,7 +725,7 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
   return new Promise((resolve) => {
     if (typeof speechSynthesis === "undefined") return resolve();
     const s = readSettings();
-    const u = new SpeechSynthesisUtterance(speaksAloud(clause).slice(0, 400));
+    const u = new SpeechSynthesisUtterance(speaksAloud(c.delivery.text || clause).slice(0, 400));
     // The character's own pace and the clause's mark: the panel's 0.92 / 0.97 /
     // 1.00 / 1.06 and the server presets' `speed`. A private 0.9 / 1.07 made
     // Night slower than she is and Playful quicker, and left Warm at a straight

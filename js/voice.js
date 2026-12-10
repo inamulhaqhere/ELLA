@@ -654,6 +654,21 @@
     return (h / 997 - 0.5) * 0.4 + (index % 2 ? 0.08 : -0.08);
   }
 
+  /* The two moves a person makes on a single clause: a comma where they would
+     draw breath in a long run-on, and a trailing softener on a very short line,
+     which reads as warm rather than clipped. The phone runs the same function
+     (humanised() in web/src/voice.ts): it used to send every clause exactly as
+     written, so a 90-character sentence went out as one held breath there. */
+  function humanised(text) {
+    let s = String(text || '');
+    if (s.length > 70 && !/[,;:—]/.test(s)) {
+      const mid = s.indexOf(' ', Math.floor(s.length * 0.55));
+      if (mid > 24) s = `${s.slice(0, mid)},${s.slice(mid)}`;
+    }
+    if (s.length < 26 && !/[.!?…۔।؟！]$/.test(s)) s += '…';
+    return s;
+  }
+
   function shape(clause, emo, cfg, index, isLast, total) {
     const profile = EMOTIONS[emo] || EMOTIONS.warm;
     const intensity = cfg.intensity;
@@ -701,15 +716,7 @@
 
     let spoken = clause;
 
-    if (human) {
-      // a comma where a human would draw breath, not after every word
-      if (spoken.length > 70 && !/[,;:—]/.test(spoken)) {
-        const mid = spoken.indexOf(' ', Math.floor(spoken.length * 0.55));
-        if (mid > 24) spoken = `${spoken.slice(0, mid)},${spoken.slice(mid)}`;
-      }
-      // trailing softener on very short lines reads as warm, not clipped
-      if (spoken.length < 26 && !/[.!?…۔।؟！]$/.test(spoken)) spoken += '…';
-    }
+    if (human) spoken = humanised(spoken);
 
     const trailingBreath = /(\u2026|\.\.\.)$/.test(spoken) ? 0.30 : 0;
     const pullback = CLIPPED_FEELINGS.has(emo) ? -0.05
