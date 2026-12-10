@@ -744,6 +744,16 @@
     return `${tag} ${shaped.text}${mid}`;
   }
 
+  /* ElevenLabs' latency dial trades quality for time, and 3 is its roughest
+     setting. The panel forced it on every model, including its default
+     `eleven_multilingual_v2` — the same model the server asks for without it, so
+     the same key and voice came back cleaner through the server than from the
+     panel. Flash and turbo models are fast by design and keep it; the rest are
+     asked plainly, as server/tts.py does. */
+  function latencyParam(m) {
+    return /^eleven_(flash|turbo)/.test(String(m || '')) ? '&optimize_streaming_latency=3' : '';
+  }
+
   function model() {
     return settings.model || DEFAULTS_BY_PROVIDER[settings.provider].model || '';
   }
@@ -1143,7 +1153,7 @@
         if (shaped.previous) body.previous_text = shaped.previous;
         if (shaped.next) body.next_text = shaped.next;
       }
-      const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream?optimize_streaming_latency=3&output_format=mp3_44100_128`;
+      const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream?output_format=mp3_44100_128${latencyParam(model())}`;
       const res = proxy
         ? await proxyRequest({ provider, url, body })
         : await request(url, {
