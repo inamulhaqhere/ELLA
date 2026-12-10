@@ -2890,7 +2890,7 @@ def test_the_server_hears_the_clause_pace_once():
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("if (provider === 'server') {", 1)[1].split("if (provider ===", 1)[0]
-    assert "const clausePace = clamp(shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1)), 0.6, 1.4);" in body
+    assert "const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);" in body
     assert "pace: clausePace," in body
     assert "pace: shaped.pace," not in body
     # The panel really does multiply the character's pace into its own.
@@ -3050,25 +3050,34 @@ def test_the_breath_moves_clause_by_clause_off_the_server():
     assert sad.breath - excited.breath > 0.3
 
 
-def test_a_sentence_mark_is_bent_once_on_the_way_to_the_server():
-    """The panel sent its closing decay and question bend, then the server bent again.
+def test_the_mark_is_bent_where_the_clause_is_spoken():
+    """`/api/tts` speaks one clause and never runs `clause_delivery`.
 
-    `shape()` folds the mark into `pace` (decay 0.96 on a closing line, bend 1.03
-    on a question) and the send path divided out only the character's pace, so a
-    closing line left at 0.96 and arrived at 0.96 × 0.9, a question at 1.03 × 1.03.
-    The phone sends its rate alone. The panel now sends `markPace` out as well.
+    Only `synthesize_stream` shapes by place in the reply, so a mark folded into
+    the pace or a drift in the pitch is bent by the client or by nothing — the
+    send path must keep both. (An earlier change divided them out on the
+    assumption the server re-applied them; it does not on this path.)
     """
     from server import tts
 
     root = Path(__file__).resolve().parents[1]
+    app = (root / "server" / "app.py").read_text()
     panel = (root / "js" / "voice.js").read_text()
     phone = (root / "web" / "src" / "voice.ts").read_text()
 
-    assert "markPace: decay * bend" in panel
-    assert "shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1))" in panel
-    assert "shaped.pace / (cfg.pace || 1)" not in panel
-    # The phone sends no bend at all, which is what the panel now matches.
-    assert "pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4)" in phone
+    # The whole clause is spoken by one call; only the stream shapes by index.
+    speak = app[app.index('@app.post("/api/tts")'):]
+    speak = speak[:speak.index("@app.get")]
+    assert "clause_delivery" not in speak
+    assert "synthesize(" in speak or "synthesize_stream(" not in speak
+
+    assert "markPace" not in panel
+    assert "shaped.pace / (cfg.pace || 1)" in panel
+
+    # The phone carries the mark and its arc itself.
+    assert "const contour = question ? askLift(feeling)" in phone
+    assert "pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1), 0.6, 1.4)" in phone
+    assert "pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
 
     last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
     mid = tts.clause_delivery("Theek hai.", 1, 3, tts.Delivery(pace=1.0))
@@ -3083,9 +3092,8 @@ def test_two_identical_sentences_are_not_one_note():
     `clause_drift` gives each clause a deterministic drift under a quarter tone
     (keyed on its text and index) so a person's pitch never holds one note; the
     panel and the phone had no such term, so "Haan. Theek hai. Aata hoon." was
-    said flat. Both clients now carry the same function, the panel takes the
-    drift back out of the pitch it sends (the server adds it itself), and the
-    phone's browser voice — which speaks locally — keeps it.
+    said flat. Both clients carry the same function, and because `/api/tts`
+    never runs `clause_delivery`, each keeps the drift in the pitch it sends.
     """
     from server import tts
 
@@ -3095,7 +3103,7 @@ def test_two_identical_sentences_are_not_one_note():
 
     assert "function clauseDrift(text, index)" in panel
     assert "function clauseDrift(text: string, index: number)" in phone
-    assert "pitch: shaped.pitch - (shaped.drift || 0)" in panel
+    assert "pitch: shaped.pitch," in panel
     assert "clauseDrift(clause, index) * 0.35" in phone
     assert "browserClause(parts[i], character, c, i)" in phone
 

@@ -451,9 +451,17 @@ function contour(index: number, total: number, clause: string, character: Charac
      away like a sighed one and read as hurt, not annoyed. The server's rule
      (clause_delivery: `settle`) and the panel's (clausePitchOffset). */
   const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;
+  /* The clause's own mark: a question lifts, an exclamation lifts and runs on,
+     a colon leads in, a closing line settles. */
+  const contour = question ? askLift(feeling) : exclaim ? 0.9
+    : COLON_END.test(said) ? 0.4 : last ? settle : 0;
   const delivery: Delivery = {
-    pace: clamp(rate * (short ? 0.97 : 1), 0.6, 1.4),
-    pitch: clamp(feelingPitch + (question ? askLift(feeling) : exclaim ? 0.9 : COLON_END.test(said) ? 0.4 : last ? settle : 0) + (trailing ? 0.4 : 0), -6, 6),
+    /* The mark and its arc, applied here: `/api/tts` speaks one clause and never
+       runs `clause_delivery` (only the streaming path does), so this is the only
+       place the bend exists on the phone's server voice. `rate` carries the mark
+       (1.03 / 1.05 / 0.9); the arc scales how far it travels. */
+    pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1), 0.6, 1.4),
+    pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     /* Distance from the microphone, the server's rule (clause_delivery:
        `breath`): the last line leans in, a trailing thought and a soft feeling

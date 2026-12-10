@@ -691,7 +691,7 @@
       + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
       + (isLast ? 0.12 : 0), 0, 1);
 
-    return { text: spoken, pace, markPace: decay * bend, pitch, drift, breath, profile, intensity };
+    return { text: spoken, pace, pitch, drift, breath, profile, intensity };
   }
 
   function providerText(shaped, provider, cfg) {
@@ -1070,18 +1070,16 @@
       // the full product slowed a slow character twice — Night went out at 0.83
       // where the panel says 0.90 — and quickened Playful twice. The phone sends
       // its clause rate alone for the same reason.
-      // The sentence marks come out too (markPace: the closing decay and the
-      // question/exclamation bend): `clause_delivery` bends them itself, so a
-      // closing line went out at 0.96 × 0.9 and a question at 1.03 × 1.03 —
-      // shaped twice where the phone shapes once. What is left is the feeling's
-      // own pace and the wobble, which only the panel knows.
-      const clausePace = clamp(shaped.pace / ((cfg.pace || 1) * (shaped.markPace || 1)), 0.6, 1.4);
+      // The marks stay in: `/api/tts` speaks one clause and never runs
+      // `clause_delivery` (only `synthesize_stream` does), so a closing line's
+      // 0.96 and a question's 1.03 are applied here or nowhere.
+      const clausePace = clamp(shaped.pace / (cfg.pace || 1), 0.6, 1.4);
       const out = await A.tts(shaped.text, cfg.character || 'night', {
         pace: clausePace,
-        // The drift is taken out: `clause_delivery` adds the same drift itself
-        // (clause_drift, keyed on the same text and index), so sending it too
-        // would bend the note twice.
-        pitch: shaped.pitch - (shaped.drift || 0),
+        // The drift stays in: this clause is spoken by `/api/tts`, which never
+        // runs `clause_delivery` (only the streaming path does), so the note
+        // would otherwise be one flat pitch per clause.
+        pitch: shaped.pitch,
         intensity: shaped.intensity,
         breath: shaped.breath,
         voice: (cfg.voices && cfg.voices.server) || '',
