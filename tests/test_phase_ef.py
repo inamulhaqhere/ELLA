@@ -1430,7 +1430,7 @@ def test_both_clients_carry_the_exclamation_rule():
     assert "/[!！][" in lift and "CLAUSE_PITCH.exclaim" in lift
     assert "const exclaim = /[!！][" in panel
     decay = panel.split("const decay =", 1)[1].split(";", 1)[0]
-    assert "!exclaim" in decay and decay.count("? 0.96 : 1") == 1
+    assert "!exclaim" in decay and decay.count("? 0.9 : 1") == 1
 
     assert "const EXCLAIM_END = /[!！]$/;" in hud
     assert "const exclaim = EXCLAIM_END.test(said);" in hud
@@ -2312,8 +2312,8 @@ def test_a_closing_question_keeps_its_pace_everywhere():
     # The other two already order the marks ahead of the settle; keep them there.
     assert "1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last" in server
     assert "question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1" in hud
-    # A closing statement still softens on the panel.
-    assert "? 0.96 : 1" in decay
+    # A closing statement still softens on the panel, by the server's tenth.
+    assert "? 0.9 : 1" in decay
 
 
 def test_the_phone_hears_each_feelings_height():
@@ -3204,3 +3204,31 @@ def test_the_phone_says_the_same_words_as_the_server():
     assert tts.speakable("4GB") == "4 GB"
     assert tts.speakable("50% log") == "50 percent log"
     assert tts.speakable("5*3 = 15") == "5 times 3 equals 15"
+
+
+def test_a_closing_line_slows_by_a_tenth_everywhere():
+    """The panel settled a closing line to 0.96 where the other two use 0.9.
+
+    `shape()` in the panel, `shape` inside clause_delivery in the server and
+    `rate` in the phone all carry the closing mark; the panel's 0.96 gave a
+    four per cent drop where the server and the phone give ten, so the same
+    line ended quicker on the panel's own voice. All three now settle by a tenth.
+    """
+    from server import tts
+
+    root = Path(__file__).resolve().parents[1]
+    panel = (root / "js" / "voice.js").read_text()
+    phone = (root / "web" / "src" / "voice.ts").read_text()
+
+    assert "!exclaim && !question && !lead ? 0.9 : 1;" in panel
+    assert "? 0.96 : 1;" not in panel
+    assert 'const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;' in phone
+
+    base = tts.Delivery(pace=1.0)
+    last = tts.clause_delivery("Theek hai.", 2, 3, base)
+    mid = tts.clause_delivery("Theek hai.", 1, 3, base)
+    assert last.pace < mid.pace
+    # The phone's mark, scaled by its arc, matches the server's — within the
+    # server's own tempo drift (±1.44%), which the phone keeps separately.
+    arc = tts.clause_arc(2, 3)
+    assert abs((1 + (0.9 - 1) * arc) - last.pace) < 0.04

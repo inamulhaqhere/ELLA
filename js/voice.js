@@ -648,7 +648,10 @@
     // colon lead-in closes a reply but is not a finished thought, so it keeps its
     // pace — the server (clause_delivery) and the HUD (spokenClauses) let those
     // two win over `last`, and only the panel slowed a closing "Samajh rahe ho?".
-    const decay = human && isLast && !exclaim && !question && !lead ? 0.96 : 1;
+    // A closing line slows to 0.9: the server's `shape` and the phone's `rate`
+    // both settle by a tenth. The panel used 0.96 and gave only a soft trailing
+    // drop, so the same closing line ended noticeably quicker here than there.
+    const decay = human && isLast && !exclaim && !question && !lead ? 0.9 : 1;
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
     const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
