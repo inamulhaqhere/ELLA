@@ -321,9 +321,12 @@
 
     // file names: index.html -> index dot html
     s = s.replace(new RegExp(`\\b([\\w-]+)\\.(${EXT.split(' ').join('|')})\\b`, 'gi'), '$1 dot $2');
-    // paths keep their separators out of the way
+    // paths keep their separators out of the way — but a slash between two digits
+    // is a date or a recipe amount, and reading it as "slash" here spent the
+    // string before the date and fraction rules below could look at it, so
+    // "15/12/2026" came out "fifteen slash twelve slash twenty twenty-six".
     s = s.replace(/\s\/\s/g, ' slash ');
-    s = s.replace(/(\w)\/(\w)/g, '$1 slash $2');
+    s = s.replace(/(\w)\/(\w)/g, (m, a, b) => (/\d/.test(a) && /\d/.test(b) ? m : `${a} slash ${b}`));
 
     // identifiers
     s = s.replace(/\(\)/g, '');
