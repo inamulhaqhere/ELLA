@@ -3084,7 +3084,7 @@ def test_the_mark_is_bent_where_the_clause_is_spoken():
     # The phone carries the mark and its arc itself.
     assert "const contour = question ? askLift(feeling)" in phone
     assert "pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4)" in phone
-    assert "pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
+    assert "pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
 
     last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
     mid = tts.clause_delivery("Theek hai.", 1, 3, tts.Delivery(pace=1.0))
@@ -3254,10 +3254,10 @@ def test_a_character_keeps_her_pace_in_the_browser_voice():
     root = Path(__file__).resolve().parents[1]
     phone = (root / "web" / "src" / "voice.ts").read_text()
 
-    for row in ('night: { intensity: 0.55, breath: 0.55, pace: 0.92 }',
-                'warm: { intensity: 0.8, breath: 0.42, pace: 0.97 }',
-                'studio: { intensity: 1, breath: 0.22, pace: 1.0 }',
-                'playful: { intensity: 1.02, breath: 0.35, pace: 1.06 }'):
+    for row in ('night: { intensity: 0.55, breath: 0.55, pace: 0.92, pitch: -0.06 }',
+                'warm: { intensity: 0.8, breath: 0.42, pace: 0.97, pitch: -0.03 }',
+                'studio: { intensity: 1, breath: 0.22, pace: 1.0, pitch: 0 }',
+                'playful: { intensity: 1.02, breath: 0.35, pace: 1.06, pitch: 0.06 }'):
         assert row in phone, row
     assert "const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;" in phone
     assert "u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);" in phone

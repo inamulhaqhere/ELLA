@@ -321,11 +321,11 @@ type Delivery = { text: string; pace: number; pitch: number; intensity: number; 
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
-const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number; pace: number }> = {
-  night: { intensity: 0.55, breath: 0.55, pace: 0.92 },
-  warm: { intensity: 0.8, breath: 0.42, pace: 0.97 },
-  studio: { intensity: 1, breath: 0.22, pace: 1.0 },
-  playful: { intensity: 1.02, breath: 0.35, pace: 1.06 },
+const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number; pace: number; pitch: number }> = {
+  night: { intensity: 0.55, breath: 0.55, pace: 0.92, pitch: -0.06 },
+  warm: { intensity: 0.8, breath: 0.42, pace: 0.97, pitch: -0.03 },
+  studio: { intensity: 1, breath: 0.22, pace: 1.0, pitch: 0 },
+  playful: { intensity: 1.02, breath: 0.35, pace: 1.06, pitch: 0.06 },
 };
 
 /* How much quieter or louder a feeling is said. The panel shaped this and the
@@ -547,7 +547,11 @@ function contour(index: number, total: number, clause: string, character: Charac
        place the bend exists on the phone's server voice. `rate` carries the mark
        (1.03 / 1.05 / 0.9); the arc scales how far it travels. */
     pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4),
-    pitch: clamp(feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
+    /* The character's own height, halved as the panel halves it (shape():
+       `(cfg.pitch || 0) * 0.5`). It was missing here, so Night was not lower than
+       Playful on the phone — 0.12 semitones of character simply absent — while
+       the panel and the server carried it. */
+    pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
     intensity: clamp(mood.intensity * arc, 0, 1),
     /* Distance from the microphone, the server's rule (clause_delivery:
        `breath`): the last line leans in, a trailing thought and a soft feeling
