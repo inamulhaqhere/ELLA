@@ -1187,9 +1187,15 @@ async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     }
     # The steerable model accepts a plain-English direction; cheap models reject it.
     if body["model"].startswith("gpt-4o"):
+        # The feeling came through only as a style threshold here ("style > 0.55"),
+        # so a sad and a seductive line were told the same thing while Gemini got
+        # each feeling's own words. The same lookup steers both now.
+        feeling = feeling_direction(p)
         body["instructions"] = (
             "Speak as a close, warm female assistant. Low and unhurried, soft breath "
-            f"between phrases, expressive but never theatrical. Delivery: {'breathy, intimate' if p.style > 0.55 else 'calm, clear'}."
+            "between phrases, expressive but never theatrical. "
+            + (f"Delivery: {feeling}." if feeling
+               else f"Delivery: {'breathy, intimate' if p.style > 0.55 else 'calm, clear'}.")
         )
     r = await client.post("https://api.openai.com/v1/audio/speech",
                           headers={"authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
@@ -1249,18 +1255,24 @@ GEMINI_DIRECTIONS = {
 }
 
 
+def feeling_direction(p: Preset) -> str:
+    """The feeling's own words, from GEMINI_DIRECTIONS: "in a low, breathy,
+    intimate voice" for a seductive line. Empty when nothing is recognised."""
+    for name in [p.said, *(p.emotion or [])]:
+        said = GEMINI_DIRECTIONS.get((name or "").strip().lower().rstrip("s"), "") \
+            or GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
+        if said:
+            return said
+    return ""
+
+
 def gemini_direction(p: Preset) -> str:
     """How one line should be said, written into Gemini's prompt.
 
     Empty when the preset has nothing to add, so a plain studio read stays a
     plain read. Otherwise it returns the sentence to put before the words.
     """
-    said = ""
-    for name in [p.said, *(p.emotion or [])]:
-        said = GEMINI_DIRECTIONS.get((name or "").strip().lower().rstrip("s"), "") \
-            or GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
-        if said:
-            break
+    said = feeling_direction(p)
     bits = [said] if said else []
     # The pitch lift and the breath are the two things Gemini was never told:
     # every clause of a reply got the same wording, so a question and a
