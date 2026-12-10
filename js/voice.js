@@ -1364,13 +1364,35 @@
     return out;
   }
 
+  /* The feeling's own direction, the same words as GEMINI_DIRECTIONS in
+     server/tts.py. Gemini takes no style field, so this sentence is the whole
+     steer: the panel sent only the character's generic one, so a seductive line
+     on the panel's own Google key was told to sound "close, easy, a little
+     smiling" where the server says "low, breathy, intimate". */
+  const GEMINI_DIRECTIONS = {
+    seductive: 'in a low, breathy, intimate voice, close to the microphone',
+    warm: 'warmly and gently, as if glad they came',
+    caring: 'softly and kindly, unhurried',
+    playful: 'playfully, with a smile you can hear',
+    excited: 'with bright, real energy',
+    apologetic: 'quietly and sincerely, a little sorry',
+    urgent: 'quickly and firmly, but not shouting',
+    focused: 'calmly and precisely, level and clear',
+    happy: 'warmly, with a light smile',
+    sad: 'softly and sadly',
+    tired: 'slowly and wearily, as if the day has been long',
+    annoyed: 'with a flat, irritated edge, clipped but not raised',
+  };
+
   /* Gemini TTS takes no style field, so the steer has to be spoken words in the
-     prompt. The English direction already written for the OpenAI path is reused
-     with this clause's own pace and breath, otherwise the Google voice reads
+     prompt. The feeling's direction comes first, then the character's own tone,
+     then this clause's pace, lift and breath, otherwise the Google voice reads
      every clause the same way whatever mood was asked for. */
   function geminiDirection(shaped, cfg) {
     if (!cfg || !cfg.humanise) return '';
     const bits = [];
+    const feel = GEMINI_DIRECTIONS[String(shaped.emotion || '').trim().toLowerCase()];
+    if (feel) bits.push(feel);
     const mood = String((shaped.profile && shaped.profile.instructions) || '')
       .replace(/\s+/g, ' ').trim().replace(/\.$/, '');
     if (mood) bits.push(mood.charAt(0).toLowerCase() + mood.slice(1));
