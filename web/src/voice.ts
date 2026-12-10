@@ -321,11 +321,15 @@ type Delivery = { text: string; pace: number; pitch: number; intensity: number; 
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
+/* How expressive a character is, the same numbers as the panel's CHARACTERS
+   (js/voice.js): the server folds this into its `style` (`_apply`), so Studio
+   1.0 here asked for full theatre where the panel asks for crisp and level —
+   the phone's Studio came out as played as her Playful. */
 const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number; pace: number; pitch: number }> = {
-  night: { intensity: 0.55, breath: 0.55, pace: 0.92, pitch: -0.06 },
-  warm: { intensity: 0.8, breath: 0.42, pace: 0.97, pitch: -0.03 },
-  studio: { intensity: 1, breath: 0.22, pace: 1.0, pitch: 0 },
-  playful: { intensity: 1.02, breath: 0.35, pace: 1.06, pitch: 0.06 },
+  night: { intensity: 0.7, breath: 0.55, pace: 0.92, pitch: -0.06 },
+  warm: { intensity: 0.62, breath: 0.42, pace: 0.97, pitch: -0.03 },
+  studio: { intensity: 0.4, breath: 0.22, pace: 1.0, pitch: 0 },
+  playful: { intensity: 0.66, breath: 0.35, pace: 1.06, pitch: 0.06 },
 };
 
 /* How much quieter or louder a feeling is said. The panel shaped this and the

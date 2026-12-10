@@ -3254,10 +3254,10 @@ def test_a_character_keeps_her_pace_in_the_browser_voice():
     root = Path(__file__).resolve().parents[1]
     phone = (root / "web" / "src" / "voice.ts").read_text()
 
-    for row in ('night: { intensity: 0.55, breath: 0.55, pace: 0.92, pitch: -0.06 }',
-                'warm: { intensity: 0.8, breath: 0.42, pace: 0.97, pitch: -0.03 }',
-                'studio: { intensity: 1, breath: 0.22, pace: 1.0, pitch: 0 }',
-                'playful: { intensity: 1.02, breath: 0.35, pace: 1.06, pitch: 0.06 }'):
+    for row in ('night: { intensity: 0.7, breath: 0.55, pace: 0.92, pitch: -0.06 }',
+                'warm: { intensity: 0.62, breath: 0.42, pace: 0.97, pitch: -0.03 }',
+                'studio: { intensity: 0.4, breath: 0.22, pace: 1.0, pitch: 0 }',
+                'playful: { intensity: 0.66, breath: 0.35, pace: 1.06, pitch: 0.06 }'):
         assert row in phone, row
     assert "const characterPace = CHARACTER_DELIVERY[style]?.pace ?? 1;" in phone
     assert "u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);" in phone
