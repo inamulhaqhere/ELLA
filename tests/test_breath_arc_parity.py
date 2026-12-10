@@ -27,13 +27,14 @@ def _panel() -> str:
 
 
 def _phone() -> str:
-    return _breath_expression(PHONE, "breath: clamp(mood.breath")
+    return _breath_expression(PHONE, "breath: clamp(0.6 * (mood.breath")
 
 
 def test_the_phone_scales_the_base_breath_by_the_arc():
-    """The one term the phone was missing. Without it the base breath is flat."""
+    """The character's and the feeling's breath together, then the arc — the
+    panel's `(cfg.breath * 0.6 + profile.breath * 0.6) * arc`."""
     phone = _phone()
-    assert re.search(r"mood\.breath \* arc \* \(last \? 1\.12 : 1\)", phone), phone
+    assert re.search(r"0\.6 \* \(mood\.breath \+ \(EMOTION_BREATH\[feeling\] \?\? 0\)\) \* arc\s*\n?\s*\* \(last \? 1\.12 : 1\)", phone), phone
     assert re.search(r"\) \* arc\s*\n?\s*\* \(isLast \? 1\.12 : 1\)", _panel())
 
 

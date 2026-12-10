@@ -321,15 +321,23 @@ type Delivery = { text: string; pace: number; pitch: number; intensity: number; 
 
 /* How close the microphone feels in each character: night is breathy and quiet,
    studio is a straight read. Multiplied by the clause's own arc below. */
+/* A feeling's own breath, the same numbers as EMOTIONS[feeling].breath in
+   js/voice.js: a tired or a seductive line draws closer than a focused one. */
+const EMOTION_BREATH: Record<string, number> = {
+  warm: 0.4, seductive: 0.72, playful: 0.3, caring: 0.55, focused: 0.2,
+  excited: 0.25, apologetic: 0.5, urgent: 0.15, sad: 0.6, happy: 0.3,
+  tired: 0.75, annoyed: 0.25,
+};
+
 /* How expressive a character is, the same numbers as the panel's CHARACTERS
    (js/voice.js): the server folds this into its `style` (`_apply`), so Studio
    1.0 here asked for full theatre where the panel asks for crisp and level —
    the phone's Studio came out as played as her Playful. */
 const CHARACTER_DELIVERY: Record<Character, { intensity: number; breath: number; pace: number; pitch: number }> = {
-  night: { intensity: 0.7, breath: 0.55, pace: 0.92, pitch: -0.06 },
-  warm: { intensity: 0.62, breath: 0.42, pace: 0.97, pitch: -0.03 },
+  night: { intensity: 0.7, breath: 0.78, pace: 0.92, pitch: -0.06 },
+  warm: { intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03 },
   studio: { intensity: 0.4, breath: 0.22, pace: 1.0, pitch: 0 },
-  playful: { intensity: 0.66, breath: 0.35, pace: 1.06, pitch: 0.06 },
+  playful: { intensity: 0.66, breath: 0.3, pace: 1.06, pitch: 0.06 },
 };
 
 /* How much quieter or louder a feeling is said. The panel shaped this and the
@@ -561,12 +569,13 @@ function contour(index: number, total: number, clause: string, character: Charac
        `breath`): the last line leans in, a trailing thought and a soft feeling
        draw close, an excited or clipped one pulls back. Only the last-clause
        and trailing terms were here. */
-    /* The base breath rides the arc, as it does on the panel
-       (`(cfg.breath * 0.6 + profile.breath * 0.6) * arc`): it was the one field
-       here that skipped the shared energy curve, so a closing line arrived at
-       the full breath while the panel and the server had already settled it —
-       a seductive closing line 0.12 closer to the microphone on the phone. */
-    breath: clamp(mood.breath * arc * (last ? 1.12 : 1)
+    /* The base breath is the character's and the feeling's together, weighted as
+       the panel weights them (`0.6 * char + 0.6 * feeling`), and it rides the
+       arc. The feeling's own breath was missing here, so a seductive line drew
+       only as close as the character alone allowed: on Warm that is 0.42 where
+       the panel has 0.6 * (0.45 + 0.72) = 0.702, and the whole clause came out
+       1.0 close on the panel against 0.72 on the phone. */
+    breath: clamp(0.6 * (mood.breath + (EMOTION_BREATH[feeling] ?? 0)) * arc * (last ? 1.12 : 1)
       + (trailing ? 0.30 : 0)
       + (SOFT_FEELINGS.has(feeling) ? 0.20 : 0)
       - (CLIPPED_FEELINGS.has(feeling) ? 0.05
