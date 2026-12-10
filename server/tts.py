@@ -1653,7 +1653,12 @@ def clause_delivery(piece: str, index: int, total: int,
     # clause used to reach ElevenLabs at the same stability and the whole answer
     # sat at one distance from the listener. A trailing thought, a soft feeling
     # and a short line lean in; an excited or playful one pulls back.
-    breath = (float(d.breath or 0.0) * (1.12 if last else 1.0)
+    # The base breath is scaled by the arc, the way the panel and the phone scale
+    # theirs (`(cfg.breath * 0.6 + profile.breath * 0.6) * arc * (isLast ? 1.12 : 1)`
+    # in js/voice.js, the same line in web/src/voice.ts). It used to be added flat,
+    # so the streamed answer stood at one distance from the listener while the
+    # browser voices moved in and back across the reply.
+    breath = (float(d.breath or 0.0) * arc * (1.12 if last else 1.0)
               + (0.30 if trailing else 0.0)
               + (0.20 if emotion in SOFT_EMOTIONS else 0.0)
               # A clipped line stays where it is: it was pushed back with the

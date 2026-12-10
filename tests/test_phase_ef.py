@@ -3048,7 +3048,13 @@ def test_the_breath_moves_clause_by_clause_off_the_server():
     base = tts.Delivery(breath=0.5, emotion="warm")
     last = tts.clause_delivery("Theek hai.", 2, 3, base)
     mid = tts.clause_delivery("Theek hai.", 1, 3, base)
-    assert last.breath - mid.breath > 0.15
+    # The base breath now rides the arc (the panel's `* arc * (isLast ? 1.12 : 1)`
+    # and the phone's same line), so the lean-in is that curve plus the closing
+    # 0.12, not the arc-free 0.18 this guard was written against. Pin the curve
+    # itself: exact parity with the other two layers is the stronger claim.
+    assert last.breath == pytest.approx(0.5 * tts.clause_arc(2, 3) * 1.12 + 0.12 + 0.10, abs=1e-3)
+    assert mid.breath == pytest.approx(0.5 * tts.clause_arc(1, 3) + 0.10, abs=1e-3)
+    assert last.breath - mid.breath > 0.09
 
     sad = tts.clause_delivery("Theek hai.", 1, 3,
                               tts.Delivery(breath=0.5, emotion="sad"))
