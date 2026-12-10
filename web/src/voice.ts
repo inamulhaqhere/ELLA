@@ -341,9 +341,15 @@ const PUSHED_FEELINGS = new Set(["excited", "happy", "playful", "urgent", "annoy
 const CLIPPED_FEELINGS = new Set(["annoyed", "angry"]);
 
 function askLift(feeling: string): number {
-  if (CLIPPED_FEELINGS.has(feeling)) return 0.6;
-  if (SOFT_FEELINGS.has(feeling)) return 1.02;
-  if (PUSHED_FEELINGS.has(feeling)) return 1.74;
+  /* The server's numbers exactly (clause_delivery: 0.5 clipped, 0.85 soft,
+     1.45 pushed, 1.2 plain). These rows carried a stale ×1.2 — a soft question
+     rose 1.02 semitones here against the server's 0.85, a clipped one 0.6
+     against 0.5, a pushed one 1.74 against 1.45, while a plain question
+     matched at 1.2 — so the same "Aa jao?" lifted a fifth higher on the
+     phone's voice than on the server's or the panel's. */
+  if (CLIPPED_FEELINGS.has(feeling)) return 0.5;
+  if (SOFT_FEELINGS.has(feeling)) return 0.85;
+  if (PUSHED_FEELINGS.has(feeling)) return 1.45;
   return 1.2;
 }
 

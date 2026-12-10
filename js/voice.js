@@ -612,6 +612,10 @@
   const CLIPPED_FEELINGS = new Set(['annoyed', 'angry']);
 
   function askScale(emo) {
+    // The server's own ask numbers divided out (clause_delivery: 0.5 clipped,
+    // 0.85 soft, 1.45 pushed, 1.2 plain), because the contour below is
+    // multiplied by them on the way out and `clausePitchOffset` already carries
+    // the mark. As fractions of the plain 1.2 they are 0.42 / 0.71 / 1.21.
     if (CLIPPED_FEELINGS.has(emo)) return 0.42;
     if (SOFT_FEELINGS.has(emo)) return 0.71;
     if (PUSHED_FEELINGS.has(emo)) return 1.21;
