@@ -509,7 +509,12 @@ function contour(index: number, total: number, clause: string, character: Charac
        `breath`): the last line leans in, a trailing thought and a soft feeling
        draw close, an excited or clipped one pulls back. Only the last-clause
        and trailing terms were here. */
-    breath: clamp(mood.breath * (last ? 1.12 : 1)
+    /* The base breath rides the arc, as it does on the panel
+       (`(cfg.breath * 0.6 + profile.breath * 0.6) * arc`): it was the one field
+       here that skipped the shared energy curve, so a closing line arrived at
+       the full breath while the panel and the server had already settled it —
+       a seductive closing line 0.12 closer to the microphone on the phone. */
+    breath: clamp(mood.breath * arc * (last ? 1.12 : 1)
       + (trailing ? 0.30 : 0)
       + (SOFT_FEELINGS.has(feeling) ? 0.20 : 0)
       - (CLIPPED_FEELINGS.has(feeling) ? 0.05
