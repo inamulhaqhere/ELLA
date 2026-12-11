@@ -878,24 +878,37 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   "intezaar", "raat ho gayi",
                   # "miss karti hoon" and "tumhari yaad aati hai" are how the same
                   # thing is said when it is not the preview line.
-                  "miss karti", "miss karta", "tumhari yaad", "tumhe yaad"),
+                  "miss karti", "miss karta", "tumhari yaad", "tumhe yaad",
+                  # The panel's own list carried these and the server's did not, so
+                  # "stay close" or "aaj raat" was tender on the panel and level here.
+                  "alone", "bed", "close", "hold", "miss", "night", "stay"),
     "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge",
                # Her own warm preview line: "Chai bana li hai, baith jao — batao
                # kya chal raha hai?" None of those words were cues, so it was
                # said in the same flat voice as a status report.
-               "baith jao", "chai bana", "kya chal raha"),
-    "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist"),
-    "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done"),
+               "baith jao", "chai bana", "kya chal raha",
+               # The panel knew these words; the server did not, so "you should rest"
+               # was caring on the panel and flat here. "sorry" is left out: it
+               # belongs to the apology, and a second copy here split its score.
+               "care", "eat", "hurt", "okay", "rest", "sleep", "water"),
+    "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist",
+                "cool", "fun", "game", "guess", "nice"),
+    "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done",
+                "done", "passed", "shipped", "win", "yes"),
     "apologetic": ("sorry", "meri ghalti", "galti ho gayi", "maaf", "my fault", "mistake",
                    # "maaf kar do" and a bare "Sorry!" were one point short: a
                    # one-word apology is still an apology, said softer.
-                   "maaf kar", "maaf kar do", "maaf karna", "sorry yaar"),
+                   "maaf kar", "maaf kar do", "maaf karna", "sorry yaar",
+                   "apolog", "failed", "wrong"),
     "urgent": ("abhi", "turant", "jaldi", "urgent", "crash", "broken", "alert", "right now",
                # "jaldi" alone is one short cue and never reached the floor, so an
                # urgent request was read at her ordinary pace.
-               "jaldi batao", "jaldi karo", "jaldi se", "fatafat", "abhi batao"),
+               "jaldi batao", "jaldi karo", "jaldi se", "fatafat", "abhi batao",
+               # "error" stays with focused alone: two feelings hearing it made a
+               # build failure ask for one and get the other.
+               "down", "immediately", "now", "stop"),
     "focused": ("code", "build", "test", "file", "deploy", "commit", "fix", "error", "log"),
     # A sad or glad line used to stay neutral: neither feeling had a single cue,
     # so a Hinglish condolence was read in the ordinary voice.
@@ -903,9 +916,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa",
             # One missing "o" turned "afsos" into a neutral word, and "bura hua"
             # is how the same thing is said without "laga".
-            "afsos", "o", "dukh", "bura hua", "dil dukha", "laga"),
+            "afsos", "o", "dukh", "bura hua", "dil dukha", "laga", "miss you"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
-              "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga"),
+              "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga",
+              "good news"),
     # The two things a tired user says most, and neither was heard at all: the
     # reply stayed at full pace and energy while they were asking for a softer,
     # slower voice.
