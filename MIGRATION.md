@@ -414,3 +414,8 @@ drawer, send one chat message.
   Night sits about two semitones lower through the server voices than through the
   browser voice. Changing either side is a change of how she sounds that needs an ear,
   which this run does not have; the numbers above are the whole difference.
+  Related trap, verified with `_apply`: the server *adds* the delivered pitch to the
+  preset's (`pitch = p.pitch + round(d.pitch)`), so a client that starts sending its
+  character's own height would double it — `preset('night')` with a delivered -2.0
+  comes out at -4. That is why the clients must keep the character's height out of
+  `Delivery.pitch` (today they send -0.03 there, which rounds away).
