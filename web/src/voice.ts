@@ -226,7 +226,7 @@ const EMOTION_WORDS: Record<string, string[]> = {
     "intezaar", "raat ho gayi", "miss karti", "miss karta", "tumhari yaad", "tumhe yaad"],
   playful: ["haha", "fun", "joke", "nice", "cool", "game", "guess", "plot twist",
     "mazaa", "mazedaar", "kya baat", "wah wah", "acha joke"],
-  caring: ["tired", "sleep", "rest", "care", "okay", "sorry", "hurt", "water", "eat", "breathe",
+  caring: ["tired", "sleep", "rest", "care", "okay", "hurt", "water", "eat", "breathe",
     "aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "rest well",
     "ghabrao mat", "tension mat", "fikr mat", "main hoon na", "koi baat nahi", "ro mat",
     "honsla", "sambhal jaoge", "baith jao", "chai bana", "kya chal raha"],

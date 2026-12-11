@@ -50,3 +50,17 @@ def test_the_words_that_used_to_disagree_land_on_the_same_feeling():
                           ("abhi now bolo", "urgent"),
                           ("sorry yaar", "apologetic")):
         assert tts.infer_emotion(line) == feeling, line
+
+
+def test_a_bare_sorry_is_one_apology_in_both_client_tables():
+    """A second copy under caring split the score, so a lone "sorry" said nothing.
+
+    The server already withholds it (WITHHELD above); the panel and the phone
+    still carried it, so "Sorry! bohot galat hua" was apologetic through the
+    server and a flat line with no provider key.
+    """
+    assert "sorry" not in _panel_cues()["caring"]
+    phone = (PANEL.parents[1] / "web" / "src" / "voice.ts").read_text()
+    caring = re.search(r'caring: \[([^\]]*)\]', phone).group(1)
+    assert '"sorry"' not in caring
+
