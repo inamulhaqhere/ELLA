@@ -158,6 +158,9 @@ _SNAKE = re.compile(r"([A-Za-z0-9])_+([A-Za-z0-9])")
 # A home path is a place, not symbols: the clients say "your project folder" and
 # this layer alone read "~/ella/app.js" as "tilde slash ell a slash app dot js".
 _HOME = re.compile(r"~/(?:[\w.-]+/)*[\w.-]*")
+# A file path with folders keeps its separators spoken: both clients say
+# "js slash voice dot js", this layer dropped the "slash" between the folders.
+_DIR_FILE = re.compile(r"\b((?:[\w.-]+/)+)([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b", re.I)
 
 
 def speakable(text: str) -> str:
@@ -181,6 +184,7 @@ def speakable(text: str) -> str:
     s = _URL.sub("a link", s)
     s = _EMOJI.sub(" ", s)
     s = _HOME.sub("your project folder", s)
+    s = _DIR_FILE.sub(lambda m: " slash ".join(m.group(1).rstrip("/").split("/")) + f" slash {m.group(2)} dot {m.group(3)}", s)
     s = _FILE.sub(r"\1 dot \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
     s = _SNAKE.sub(r"\1 \2", s)

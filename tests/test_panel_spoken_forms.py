@@ -76,6 +76,14 @@ def test_a_path_on_the_panel_still_keeps_its_slashes_apart():
     assert "js slash voice dot js" in said
 
 
+def test_a_folder_path_is_said_the_same_on_both_layers():
+    """The server dropped the "slash" between the folders of a path."""
+    for text in ["js/voice.js kholo", "src/app.js dekho"]:
+        assert _said_by_panel(text) == tts.speakable(text), text
+    said = tts.speakable("server/tts.py dekho")
+    assert said.startswith("server slash ") and "dot py" in said
+
+
 def test_a_home_path_is_a_place_on_both_layers():
     """The clients said "your project folder"; the server read the tilde out."""
     for text in ["~/ella/app.js kholo", "~/.mlai/settings.json"]:
