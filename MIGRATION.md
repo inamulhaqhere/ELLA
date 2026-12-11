@@ -41,6 +41,8 @@ two already used.
 | Streamed breath | `clause_delivery` added the base breath flat; now rides the clause arc like both clients (`962f1ef`) | revert `962f1ef` |
 | MiniMax feeling | Checked, already level: `FEELING_MINIMAX` mirrors `EMOTION_MAP`, `neutral`/`whisper` normalise as `minimax_emotion()` does (`2a1c9bb`) | revert `2a1c9bb` |
 | Pitch grid | Checked and left alone: a shaped pitch is trusted, and drift must not become a note (`c41754e`) | revert `c41754e` |
+| Feeling level | MiniMax and Cartesia got the feeling's own level and steering on the server (`aa3ad1f`, `06f6281`) | revert the commit |
+| Day bands | Panel cut the day on its own hours; now the server's bands and `HOUR_CHARACTER` (`7ce1149`) | revert `7ce1149` |
 
 Preserved exactly, per step: the provider chain and its order, preset values, voice and
 model ids, `/api/tts` and the stream contract, the clients' own shaping, and the browser
