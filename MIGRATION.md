@@ -404,3 +404,11 @@ drawer, send one chat message.
 - The hosted preview check (`preview-check.vercel.run:3000`) 403s from this sandbox's egress
   proxy, so UI was verified in the local browser instead.
 - Phase 5 LAN pairing is unbuilt; only the cross-window handoff exists.
+- A character's own height disagrees between the layers, and it is a judgement call, not
+  a broken table: `CHARACTERS` in `js/voice.js` and `CHARACTER_DELIVERY` in
+  `web/src/voice.ts` carry Night -0.06 / Warm -0.03 / Studio 0 / Playful +0.06 and add
+  half of it to a clause (`pitch: -0.03` … `+0.03` semitones), while `PRESETS` in
+  `server/tts.py` carries Night -2 / Playful +2 and every server call is sent that. So
+  Night sits about two semitones lower through the server voices than through the
+  browser voice. Changing either side is a change of how she sounds that needs an ear,
+  which this run does not have; the numbers above are the whole difference.
