@@ -698,7 +698,16 @@ function speaksAloud(text: string): string {
     .replace(/`([^`]+)`/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/(^|\s)[*_]{1,2}([^*_]+)[*_]{1,2}(?=\s|$)/g, "$1$2")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*(?:[-*•]|\d+[.)])\s+/gm, "")
+    /* A markdown table read aloud is "pipe Naam pipe Kaam pipe": the separator
+       row goes silent and a data row becomes its cells, as _TABLE_ROW does. */
+    .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$/gm, " ")
+    .replace(/^\s*\|(.+)\|\s*$/gm, (m, cells) =>
+      cells.split("|").map((c: string) => c.trim()).filter(Boolean).join(", "))
     .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/~\/[\w./-]*/g, "your project folder")
     .replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
       Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m);
 

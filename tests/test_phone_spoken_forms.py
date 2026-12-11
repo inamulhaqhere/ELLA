@@ -91,3 +91,29 @@ def test_a_run_of_dots_is_one_pause_on_the_phone():
 
 def test_a_decimal_is_left_alone_by_the_dot_rule():
     assert "1.5" in _phone("1.5 ghanta lagega")
+
+
+@pytest.mark.parametrize("text", [
+    "**Yaad** rakhna",
+    "## Aaj ka kaam",
+    "- pehla kaam\n- doosra kaam",
+    "1. subah\n2. shaam",
+    "*dheere* bolna",
+    "| Naam | Kaam |\n|---|---|\n| ELLA | sunna |",
+    "File `~/ella/app.js` kholo",
+])
+def test_the_phone_strips_markdown_like_the_server(text):
+    """A reply is markdown; the browser voice must not say "asterisk"."""
+    said = _flat(_phone(text))
+    for mark in ("**", "##", "| ", "*", "#"):
+        assert mark not in said, (text, said)
+
+
+def test_a_table_row_becomes_its_cells_on_the_phone():
+    said = _flat(_phone("| Naam | Kaam |\n|---|---|\n| ELLA | sunna |"))
+    assert "Naam, Kaam" in said and "ELLA, sunna" in said
+
+
+def test_a_home_path_is_a_folder_on_the_phone():
+    assert "your project folder" in _phone("File `~/ella/app.js` kholo")
+
