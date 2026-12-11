@@ -155,6 +155,9 @@ _FILE = re.compile(
     r"\b([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b",
     re.I)
 _SNAKE = re.compile(r"([A-Za-z0-9])_+([A-Za-z0-9])")
+# A home path is a place, not symbols: the clients say "your project folder" and
+# this layer alone read "~/ella/app.js" as "tilde slash ell a slash app dot js".
+_HOME = re.compile(r"~/(?:[\w.-]+/)*[\w.-]*")
 
 
 def speakable(text: str) -> str:
@@ -177,6 +180,7 @@ def speakable(text: str) -> str:
     s = _BULLET.sub("", s)
     s = _URL.sub("a link", s)
     s = _EMOJI.sub(" ", s)
+    s = _HOME.sub("your project folder", s)
     s = _FILE.sub(r"\1 dot \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
     s = _SNAKE.sub(r"\1 \2", s)

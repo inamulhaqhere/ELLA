@@ -74,3 +74,11 @@ def test_a_path_on_the_panel_still_keeps_its_slashes_apart():
     """The fix must not cost a real path its words: "js/voice.js" is a folder."""
     said = _said_by_panel("js/voice.js kholo")
     assert "js slash voice dot js" in said
+
+
+def test_a_home_path_is_a_place_on_both_layers():
+    """The clients said "your project folder"; the server read the tilde out."""
+    for text in ["~/ella/app.js kholo", "~/.mlai/settings.json"]:
+        assert _said_by_panel(text) == tts.speakable(text), text
+        assert "your project folder" in tts.speakable(text)
+
