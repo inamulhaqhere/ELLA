@@ -463,7 +463,12 @@
       /* The merge below is for a comma inside one sentence; it must not re-join
          an announced list, where the beat is what makes the list audible. */
       const beat = /[;；—–:：]["'”’)\]]*$/.test(s) || /[;；—–:：]["'”’)\]]*$/.test(buf);
-      if (buf && !beat && (buf + ' ' + s).length < 60) { buf += ' ' + s; continue; }
+      /* A finished sentence is its own breath: `clauses()` on the server never
+         joins two, and gluing them here flattened "Aaj mausam acha hai. Chai
+         piyenge?" into one clause with no pause, while the server and the phone
+         gave it two. */
+      const closed = /[.!?…۔।？！。]["'”’)\]]*$/.test(buf);
+      if (buf && !beat && !closed && (buf + ' ' + s).length < 60) { buf += ' ' + s; continue; }
       if (buf) out.push(buf);
       buf = s;
     }
