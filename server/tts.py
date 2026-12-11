@@ -1073,6 +1073,16 @@ EMOTION_STEP: dict[str, int] = {
     "excited": 1, "happy": 1, "playful": 1,
 }
 
+# How loud a feeling sits, the same table as `EMOTION_GAIN` in js/voice.js and
+# web/src/voice.ts. Without it every provider call went at the preset's 1.0, so a
+# sad line was as loud from the server as a happy one while the browser voice
+# already gave it 0.8.
+EMOTION_GAIN: dict[str, float] = {
+    "seductive": 0.72, "caring": 0.82, "apologetic": 0.8, "warm": 1.0,
+    "playful": 1.0, "focused": 1.0, "excited": 1.05, "urgent": 1.08,
+    "tired": 0.78, "annoyed": 1.02, "sad": 0.8, "happy": 1.02,
+}
+
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
 # these are the only breaths and laughs its model actually performs.
 MINIMAX_INTERJECTIONS = {
@@ -1134,7 +1144,7 @@ async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
         "voice_setting": {
             "voice_id": voice,
             "speed": p.speed,
-            "vol": p.volume,
+            "vol": round(p.volume * EMOTION_GAIN.get((p.said or "").strip().lower(), 1.0), 3),
             "pitch": p.pitch,
             "emotion": minimax_emotion(p, model),
         },
