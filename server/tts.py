@@ -211,6 +211,9 @@ def speakable(text: str) -> str:
     # as "five asterisk three equals fifteen" at best.
     s = re.sub(r"(?<=\d)\s*[x*×]\s*(?=\d)", " times ", s)
     s = re.sub(r"(?<=\d)\s*=\s*(?=\d)", " equals ", s)
+    # A plus sign is speech too: both clients turned "50+ log" and "a+b" into
+    # " plus " and the server left the mark for the engine to skip.
+    s = re.sub(r"\s*\+\s*", " plus ", s)
     # "Suno!!" and "kya hua???" read as emphasis at best and as extra marks at
     # worst: one mark carries the same feeling.
     s = re.sub(r"([!?])\1+", r"\1", s)

@@ -93,6 +93,14 @@ def test_a_decimal_is_left_alone_by_the_dot_rule():
     assert "1.5" in _phone("1.5 ghanta lagega")
 
 
+@pytest.mark.parametrize("text", ["50+ log", "a+b", "+91 98765 43210"])
+def test_a_plus_is_a_word_on_both_layers(text):
+    """Both clients said "plus" and the server left the mark standing."""
+    assert _flat(tts.speakable(text)) == _flat(_phone(text))
+    assert "plus" in tts.speakable(text)
+
+
+
 @pytest.mark.parametrize("text", [
     "**Yaad** rakhna",
     "## Aaj ka kaam",
