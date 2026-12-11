@@ -2645,9 +2645,11 @@ def test_the_panel_paces_cartesia_the_way_the_server_does():
     assert "volume: 1.0" in body
     # No bare top-level speed, and the old wide clamp is gone.
     assert "\n        speed:" not in body and "0.6, 1.5" not in body
-    # The server half of the same contract, so the two cannot drift apart.
+    # The server half of the same contract, so the two cannot drift apart. The body
+    # moved into `cartesia_body()` when the feeling's steering was added, so the
+    # contract is read there.
     src = (root / "server" / "tts.py").read_text()
-    server = src.split("async def _cartesia(", 1)[1].split("async def", 1)[0]
+    server = src.split("def cartesia_body(", 1)[1].split("async def", 1)[0]
     assert '"generation_config": {"speed": p.speed, "volume": p.volume}' in server
     assert 0.7 <= tts.PRESETS["night"].speed <= 1.2
     assert 0.7 <= tts.PRESETS["playful"].speed <= 1.2

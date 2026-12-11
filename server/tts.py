@@ -1348,7 +1348,24 @@ async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     raise RuntimeError("no audio in response")
 
 
-async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+EMOTION_CARTESIA: dict[str, tuple[str, ...]] = {
+    "warm": ("positivity", "calm"),
+    "seductive": ("positivity", "calm", "curiosity"),
+    "playful": ("positivity", "surprise"),
+    "caring": ("positivity", "calm"),
+    "focused": ("calm",),
+    "excited": ("positivity", "surprise"),
+    "apologetic": ("sadness", "calm"),
+    "urgent": ("surprise", "anger"),
+    "sad": ("sadness", "calm"),
+    "happy": ("positivity",),
+    "tired": ("sadness", "calm"),
+    "annoyed": ("anger",),
+}
+
+
+def cartesia_body(text: str, p: Preset) -> dict:
+    """What Cartesia is sent: the panel's own emotion steering, per feeling."""
     body = {
         "model_id": os.environ.get("ELLA_CARTESIA_MODEL", "sonic-2"),
         "transcript": text,
@@ -1356,6 +1373,17 @@ async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
         "output_format": {"container": "mp3", "bit_rate": 128000, "sample_rate": 44100},
         "generation_config": {"speed": p.speed, "volume": p.volume},
     }
+    # Cartesia takes emotions as a steering list, the same way the panel steers it
+    # (`EMOTIONS[feeling].cartesia` in js/voice.js). Without this a sad line came
+    # back emotionally neutral from the server while the panel sent "sadness".
+    emotions = EMOTION_CARTESIA.get((p.said or "").strip().lower())
+    if emotions:
+        body["__experimental_controls"] = {"emotion": list(emotions)}
+    return body
+
+
+async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    body = cartesia_body(text, p)
     r = await client.post("https://api.cartesia.ai/tts/bytes",
                           headers={"X-API-Key": os.environ["CARTESIA_API_KEY"],
                                    "Cartesia-Version": "2024-06-10",
