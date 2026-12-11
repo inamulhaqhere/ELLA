@@ -1,0 +1,93 @@
+"""The phone's browser voice says a symbol the way the other two layers do.
+
+`speaksAloud()` in web/src/voice.ts is the phone's copy of the panel's and the
+server's text cleanup. It was missing the three comparison symbols and the
+run-of-dots rule, so "≥ 5 log" and "Theek hai......... phir" reached the browser
+engine as raw marks there while the panel and the server spoke "at least" and a
+single pause.
+"""
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from server import tts
+
+ROOT = Path(__file__).resolve().parents[1]
+PHONE = ROOT / "web" / "src" / "voice.ts"
+
+
+def _js_function(src: str, name: str) -> str:
+    start = src.index(f"function {name}(")
+    i, depth = src.index("{", start), 0
+    while i < len(src):
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+        if depth == 0:
+            return src[start:i]
+    raise AssertionError(f"unbalanced braces in {name}")
+
+
+def _const_block(src: str, name: str) -> str:
+    start = src.index(f"const {name}")
+    i = src.index("{", start) if "{" in src[start:src.index(";", start)] else src.index("(", start)
+    end = src.index(";", i)
+    return src[start:end + 1]
+
+
+def _phone_script() -> str:
+    """The phone's cleanup, callable from node, taken from the file itself."""
+    src = PHONE.read_text()
+
+    def plain(block: str) -> str:
+        return re.sub(r":\s*string\b", "", block).replace(", true as const", ", true")
+
+    soundable = plain(_const_block(src, "SOUNDABLE"))
+    soundable = soundable.replace(
+        "const SOUNDABLE: Record<string, true> = Object.fromEntries(",
+        "const SOUNDABLE = Object.fromEntries(")
+    fractions = plain(_const_block(src, "SPOKEN_FRACTIONS"))
+    months = re.search(r"const MONTHS = \[.*?\];", src, re.S).group(0)
+    date = plain(_js_function(src, "spokenDate"))
+    said = plain(_js_function(src, "speaksAloud"))
+    return "\n".join([soundable, fractions, months, date, said])
+
+
+def _phone(text: str) -> str:
+    script = _phone_script() + f"""
+console.log(JSON.stringify(speaksAloud({json.dumps(text)})));"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+@pytest.mark.parametrize("text", [
+    "Kam se kam \u2265 5 log aaye",
+    "Max \u2264 200 mehnga hai",
+    "Ghar \u2248 10 minute",
+    "Theek hai......... phir batao",
+    "Suno... ruko\u2026.. main aayi",
+    "1.5 ghanta lagega",
+])
+def test_the_phone_says_what_the_server_says(text):
+    assert _flat(_phone(text)) == _flat(tts.speakable(text))
+
+
+def test_a_comparison_symbol_is_words_on_the_phone():
+    assert "at least" in _phone("\u2265 5 log aaye")
+    assert "at most" in _phone("\u2264 200")
+    assert "about" in _phone("\u2248 10 minute")
+
+
+def test_a_run_of_dots_is_one_pause_on_the_phone():
+    assert _phone("Theek hai......... phir batao").count("\u2026") == 1
+
+
+def test_a_decimal_is_left_alone_by_the_dot_rule():
+    assert "1.5" in _phone("1.5 ghanta lagega")

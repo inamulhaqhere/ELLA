@@ -706,6 +706,9 @@ function speaksAloud(text: string): string {
     .replace(/\s*&\s*/g, " and ")
     .replace(/\s*→\s*/g, " to ")
     .replace(/\s*->\s*/g, " to ")
+    .replace(/\s*≥\s*/g, " at least ")
+    .replace(/\s*≤\s*/g, " at most ")
+    .replace(/\s*≈\s*/g, " about ")
     .replace(/\s+×\s+/g, " times ")
     .replace(/%+/g, "%")
     .replace(/(\d)\s*%/g, "$1 percent")
@@ -729,6 +732,7 @@ function speaksAloud(text: string): string {
       const grouped = /^\d{1,3}(?:,\d{3})+$/.test(whole) || /^\d{1,2}(?:,\d{2})*,\d{3}$/.test(whole);
       return grouped ? num.replace(/,/g, "") : num;
     })
+    .replace(/\s*(?:\.{2,}|…)\s*(?:(?:\.{2,}|…)\s*)*/g, "… ")
     .replace(/(?<=\d)\s*[x*×]\s*(?=\d)/g, " times ")
     .replace(/(?<=\d)\s*=\s*(?=\d)/g, " equals ")
     .replace(/(\d)\s*(km|cm|mm|kg|mg|ml|GB|MB|KB|TB|mbps|ms|hrs?|mins?|secs?)\b/gi, "$1 $2")
