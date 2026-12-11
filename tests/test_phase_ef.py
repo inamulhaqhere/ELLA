@@ -1661,7 +1661,8 @@ def test_the_browser_fallback_speaks_at_each_clauses_own_volume():
     assert "u.volume = clamp((shaped.gain || 1) * emotionGain(shaped.emotion || ''), 0.35, 1);" in body
     # Rate and pitch shaping are untouched.
     assert "u.rate = clamp(shaped.pace, 0.6, 1.5);" in body
-    assert "u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);" in body
+    # The pitch ratio itself is pinned by tests/test_browser_pitch_ratio.py.
+    assert "u.pitch = clamp(" in body
 
 
 def test_the_three_layers_bend_the_pace_the_same_way():

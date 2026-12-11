@@ -1488,7 +1488,12 @@
       const v = pickBrowserVoice();
       if (v) u.voice = v;
       u.rate = clamp(shaped.pace, 0.6, 1.5);
-      u.pitch = clamp(1 + shaped.pitch * 0.4, 0.4, 1.8);
+      /* `shaped.pitch` is semitones — the server's unit, and the panel's own
+         contour, feeling and drift are all in it. The browser takes a ratio around
+         1, so the conversion is 2^(semitones/12): a plain question's 1.2 semitones
+         is +1.07, not the +0.48 that `1 + pitch * 0.4` produced (6.8 semitones),
+         and a closing clause's -0.9 is -0.83, not -0.36 (-7.6 semitones). */
+      u.pitch = clamp(Math.pow(2, shaped.pitch / 12), 0.4, 1.8);
       /* The fallback said every clause at full volume, so a trailing whisper
          came out as loud as an excited line. It now takes the clause's own
          gain, the same one the audio paths use, folded with its feeling. */
