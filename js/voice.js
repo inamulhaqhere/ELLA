@@ -473,10 +473,13 @@
       buf = s;
     }
     if (buf) out.push(buf);
-    // hard cap for very long sentences so speech starts sooner
+    // hard cap for very long sentences so speech starts sooner. 220 is the
+    // server's `clauses(limit=220)`: at 240 the panel kept a 230-character
+    // sentence whole while the server cut it at a space, so the same line had one
+    // breath here and two there.
     const capped = [];
     for (const s of out) {
-      if (s.length <= 240) { capped.push(s); continue; }
+      if (s.length <= 220) { capped.push(s); continue; }
       const clauses = s.match(/[^,;:—]+[,;:—]?/g) || [s];
       let chunk = '';
       for (const cl of clauses) {
