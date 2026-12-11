@@ -41,9 +41,25 @@ def test_a_sad_line_is_quieter_than_a_happy_one():
     assert tts.EMOTION_GAIN["seductive"] < 0.8
 
 
-def test_minimax_is_sent_the_feeling_s_level():
+def test_minimax_is_not_sent_the_feelings_level_a_second_time():
+    """Both clients already mix clauseGain × EMOTION_GAIN into their gain stage.
+
+    `setClauseLevel()` in js/voice.js ramps the shared output node to
+    `emotionGain(emotion) * gain` for every clause whichever provider answers,
+    and web/src/voice.ts does the same in `play(audio, c.gain, 1)`. The MiniMax
+    body also carried `vol = volume × EMOTION_GAIN[feeling]`, so a sad line
+    through /api/tts arrived already at 0.8 and was multiplied by 0.8 again on
+    playback (0.64), while the same line through ElevenLabs — which has no
+    volume field — came out at 0.8. The panel's own MiniMax call sends vol 1 for
+    the same reason, so the server does too.
+    """
     sad = tts.preset("warm", tts.Delivery(emotion="sad"))
-    happy = tts.preset("warm", tts.Delivery(emotion="happy"))
-    assert sad.volume == pytest.approx(1.0)
-    assert round(sad.volume * tts.EMOTION_GAIN.get(sad.said, 1.0), 3) == 0.8
-    assert round(happy.volume * tts.EMOTION_GAIN.get(happy.said, 1.0), 3) == 1.02
+    body = tts.minimax_body("Bas, so ja.", sad, "speech-02-hd")
+    assert body["voice_setting"]["vol"] == pytest.approx(1.0)
+    assert tts.EMOTION_GAIN["sad"] == 0.8
+
+
+def test_the_panel_sends_the_same_neutral_volume():
+    panel = PANEL.read_text()
+    assert "vol: 1," in panel
+

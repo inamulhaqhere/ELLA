@@ -1085,9 +1085,8 @@ EMOTION_STEP: dict[str, int] = {
 }
 
 # How loud a feeling sits, the same table as `EMOTION_GAIN` in js/voice.js and
-# web/src/voice.ts. Without it every provider call went at the preset's 1.0, so a
-# sad line was as loud from the server as a happy one while the browser voice
-# already gave it 0.8.
+# web/src/voice.ts. The clients mix it into their own gain stage, so the server
+# only carries it as the shared vocabulary; it is not baked into a provider body.
 EMOTION_GAIN: dict[str, float] = {
     "seductive": 0.72, "caring": 0.82, "apologetic": 0.8, "warm": 1.0,
     "playful": 1.0, "focused": 1.0, "excited": 1.05, "urgent": 1.08,
@@ -1141,26 +1140,40 @@ def minimax_emotion(p: Preset, model: str) -> str:
     return "calm"
 
 
-async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
-                   ctx: Context | None = None) -> bytes:
-    group = os.environ.get("ELLA_MINIMAX_GROUP")
-    if not group:
-        raise RuntimeError("ELLA_MINIMAX_GROUP not set")
+def minimax_body(text: str, p: Preset, model: str) -> dict[str, Any]:
+    """The request MiniMax is sent, without the network around it.
+
+    Split out so a test can check the levels it carries: the feeling's loudness
+    belongs to the client's gain stage, not to this body (see `vol`).
+    """
     voice = p.voice or os.environ.get("ELLA_MINIMAX_VOICE", "English_Graceful_Lady")
-    model = os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd")
-    body: dict[str, Any] = {
+    return {
         "model": model,
         "text": minimax_text(text, model),
         "stream": False,
         "voice_setting": {
             "voice_id": voice,
             "speed": p.speed,
-            "vol": round(p.volume * EMOTION_GAIN.get((p.said or "").strip().lower(), 1.0), 3),
+            # The feeling's level is applied by the client's own gain stage (both
+            # clients mix clauseGain × EMOTION_GAIN into the buffer), and the
+            # panel's direct MiniMax call sends vol 1 for the same reason. Baking
+            # it here as well made a sad line 0.8 × 0.8 through the server while
+            # ElevenLabs played it at 0.8.
+            "vol": round(p.volume, 3),
             "pitch": p.pitch,
             "emotion": minimax_emotion(p, model),
         },
         "audio_setting": {"sample_rate": 32000, "bitrate": 128000, "format": "mp3", "channel": 1},
     }
+
+
+async def _minimax(client: httpx.AsyncClient, text: str, p: Preset,
+                   ctx: Context | None = None) -> bytes:
+    group = os.environ.get("ELLA_MINIMAX_GROUP")
+    if not group:
+        raise RuntimeError("ELLA_MINIMAX_GROUP not set")
+    model = os.environ.get("ELLA_MINIMAX_MODEL", "speech-02-hd")
+    body = minimax_body(text, p, model)
     # "12:02" read out as characters is the difference between a person and a
     # screen reader. basic is rule-based and cheap; quality adds an LLM pass on
     # 2.6/2.8 and is opt-in because it costs latency before the first sound.
