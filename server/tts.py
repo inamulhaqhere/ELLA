@@ -1611,7 +1611,27 @@ def clauses(text: str, limit: int = 220) -> list[str]:
             buf = ""
     if buf.strip():
         out.append(buf.strip())
-    return out
+    # A short piece separated only by a comma joins the breath it belongs to, the
+    # way both clients do it (`splitSentences` in js/voice.js, `clauses()` in
+    # web/src/voice.ts): on the server path "Haan, theek hai." was split into two
+    # clauses and given a comma-length pause while the panel and the phone said
+    # it as one breath. A beat mark (; — : ) or a finished sentence never merges.
+    tail = '"\'\u201d\u2019)]'
+    merged: list[str] = []
+    join = ""
+    for piece in out:
+        beat = (join.rstrip(tail).endswith((";", "；", "—", "–", ":", "："))
+                or piece.rstrip(tail).endswith((";", "；", "—", "–", ":", "：")))
+        closed = join.rstrip(tail).endswith((".", "!", "?", "…", "۔", "۔", "؟", "।", "？", "！", "。"))
+        if join and not beat and not closed and len(join) + 1 + len(piece) < 60:
+            join += " " + piece
+            continue
+        if join:
+            merged.append(join)
+        join = piece
+    if join:
+        merged.append(join)
+    return merged
 
 
 def clause_drift(text: str, index: int) -> float:

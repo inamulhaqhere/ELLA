@@ -39,3 +39,19 @@ def test_the_phone_keeps_two_sentences_apart():
     assert "if (s.length <= 120) { out.push(s); continue; }" in body
     # Nothing in the phone's splitter joins two sentences back together.
     assert "out[out.length - 1] +=" not in body
+
+
+def test_a_short_comma_piece_is_one_breath_on_every_layer():
+    """A comma inside a sentence is not a pause: both clients join, the server split.
+
+    `splitSentences` in js/voice.js and `clauses()` in web/src/voice.ts keep a
+    short piece (`< 60` and `< 120` characters) attached to the breath before it
+    unless a beat mark or a finished sentence separates them. The server emitted
+    "Haan," and "theek hai." as two clauses, so on the default server path such a
+    line was given a comma-length pause the clients never played.
+    """
+    assert tts.clauses("Haan, theek hai.") == ["Haan, theek hai."]
+    assert tts.clauses("Ruko, suno, main aayi.") == ["Ruko, suno, main aayi."]
+    # A beat mark still holds its own beat, and a finished sentence still ends.
+    assert len(tts.clauses("Teen cheezein: pehla; doosra — teesra")) > 1
+    assert tts.clauses(TWO_SENTENCES) == ["Aaj mausam acha hai.", "Chai piyenge?"]
