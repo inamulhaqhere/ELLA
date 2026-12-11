@@ -1031,13 +1031,22 @@
   }
 
   /* A mood that follows the clock, because how she should sound at 2am is not
-     how she should sound at 10am. */
+     how she should sound at 10am. The bands and the hour names are the server's
+     (`style_for()` in server/persona.py: 5-9 dawn, 9-17 day, 17-22 evening, else
+     night) and the phone's `HOUR_CHARACTER`; the panel used to cut the day
+     differently, so 7am was Warm here and Studio everywhere else, and 7pm Playful
+     here against Warm there. */
+  const HOUR_CHARACTER = {
+    dawn: 'studio', day: 'studio', evening: 'warm', night: 'night',
+  };
+
   function characterForHour(hour) {
     const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : 12;
-    if (h >= 22 || h < 6) return 'night';
-    if (h < 12) return 'warm';
-    if (h < 18) return 'studio';
-    return 'playful';
+    const name = h >= 5 && h < 9 ? 'dawn'
+      : h >= 9 && h < 17 ? 'day'
+      : h >= 17 && h < 22 ? 'evening'
+      : 'night';
+    return HOUR_CHARACTER[name];
   }
 
   function applyCharacter(name) {
