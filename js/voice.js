@@ -827,17 +827,25 @@
       master = ctx.createGain();
       master.gain.value = 1;
       const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -20;
-      comp.knee.value = 22;
-      comp.ratio.value = 3.2;
+      comp.threshold.value = -18;
+      comp.knee.value = 12;
+      comp.ratio.value = 3;
       comp.attack.value = 0.006;
-      comp.release.value = 0.22;
+      comp.release.value = 0.18;
+      /* The same "close mic" weight the phone has (web/src/voice.ts): a gentle
+         low shelf before the compressor. Without it the panel said the same
+         line thinner than the phone did — one voice, two timbres. */
+      const warm = ctx.createBiquadFilter();
+      warm.type = 'lowshelf';
+      warm.frequency.value = 220;
+      warm.gain.value = 2.5;
       analyser = ctx.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.65;
       ampData = new Uint8Array(analyser.fftSize);
       freqData = new Uint8Array(analyser.frequencyBinCount);
-      level.connect(master);
+      level.connect(warm);
+      warm.connect(master);
       master.connect(comp);
       comp.connect(analyser);
       analyser.connect(ctx.destination);
