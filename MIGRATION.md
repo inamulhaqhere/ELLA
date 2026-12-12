@@ -417,16 +417,12 @@ drawer, send one chat message.
 - The hosted preview check (`preview-check.vercel.run:3000`) 403s from this sandbox's egress
   proxy, so UI was verified in the local browser instead.
 - Phase 5 LAN pairing is unbuilt; only the cross-window handoff exists.
-- A character's own height disagrees between the layers, and it is a judgement call, not
-  a broken table: `CHARACTERS` in `js/voice.js` and `CHARACTER_DELIVERY` in
-  `web/src/voice.ts` carry Night -0.06 / Warm -0.03 / Studio 0 / Playful +0.06 and add
-  half of it to a clause (`pitch: -0.03` … `+0.03` semitones), while `PRESETS` in
-  `server/tts.py` carries Night -2 / Playful +2 and every server call is sent that. So
-  Night sits about two semitones lower through the server voices than through the
-  browser voice. Changing either side is a change of how she sounds that needs an ear,
-  which this run does not have; the numbers above are the whole difference.
-  Related trap, verified with `_apply`: the server *adds* the delivered pitch to the
-  preset's (`pitch = p.pitch + round(d.pitch)`), so a client that starts sending its
-  character's own height would double it — `preset('night')` with a delivered -2.0
-  comes out at -4. That is why the clients must keep the character's height out of
-  `Delivery.pitch` (today they send -0.03 there, which rounds away).
+- A character's own height is now the same on every layer: `CHARACTERS` in
+  `js/voice.js` and `CHARACTER_HEIGHT` in `web/src/voice.ts` carry the semitones of
+  `PRESETS` in `server/tts.py` (Night -2, Warm/Studio 0, Playful +2) and each browser
+  voice multiplies in `2^(height/12)`, the same conversion the provider paths get.
+  The trap that remains, verified with `_apply`: the server *adds* the delivered pitch
+  to the preset's (`pitch = p.pitch + round(d.pitch)`), so a client that starts sending
+  its character's own height would double it — `preset('night')` with a delivered -2.0
+  comes out at -4. That is why `Delivery.pitch` carries only the clause contour and
+  feeling (-0.03…+0.03, which rounds away); the height rides the browser voice alone.

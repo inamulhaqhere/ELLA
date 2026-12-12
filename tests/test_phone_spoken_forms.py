@@ -125,3 +125,22 @@ def test_a_table_row_becomes_its_cells_on_the_phone():
 def test_a_home_path_is_a_folder_on_the_phone():
     assert "your project folder" in _phone("File `~/ella/app.js` kholo")
 
+
+
+@pytest.mark.parametrize("text", ["ELLA.js file kholo", "js/voice.js padho"])
+def test_a_file_name_is_a_name_on_the_phone(text):
+    """The panel and the server said "dot" and "slash"; the phone handed the
+    browser the raw "ELLA.js" and "js/voice.js"."""
+    said = _flat(_phone(text))
+    assert said == _flat(tts.speakable(text)), (text, said)
+
+
+def test_a_folder_path_with_no_file_is_a_place_on_the_phone():
+    """The panel says "server slash tts". The server keeps a bare word pair's
+    slash (pinned: "and/or"), so the two clients are the pair compared here."""
+    assert _phone("server/tts me hai") == "server slash tts me hai"
+
+
+def test_a_slash_between_digits_is_left_for_the_date_and_amount_rules():
+    assert _phone("15/12/2026 ko aana") == "15 December 2026 ko aana"
+    assert "slash" not in _phone("24/7 online hoon")

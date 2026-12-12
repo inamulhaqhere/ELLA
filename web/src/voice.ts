@@ -708,6 +708,15 @@ function speaksAloud(text: string): string {
       cells.split("|").map((c: string) => c.trim()).filter(Boolean).join(", "))
     .replace(/https?:\/\/\S+/g, "a link")
     .replace(/~\/[\w./-]*/g, "your project folder")
+    /* A file name is a name, not marks: the panel and the server both say
+       "ELLA dot js" and "js slash voice dot js", and this layer handed the
+       browser engine the raw "ELLA.js" and "js/voice.js". A slash between two
+       digits stays: that is a date or a recipe amount, read by the rules below. */
+    .replace(/\b([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b/gi,
+      "$1 dot $2")
+    .replace(/\s\/\s/g, " slash ")
+    .replace(/(\w)\/(\w)/g, (m: string, a: string, b: string) =>
+      (/\d/.test(a) && /\d/.test(b) ? m : `${a} slash ${b}`))
     .replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
       Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m);
 
