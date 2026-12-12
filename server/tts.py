@@ -1471,15 +1471,25 @@ async def _playht(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     return r.content
 
 
-async def _azure(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+def azure_ssml(text: str, p: Preset) -> str:
+    """What Azure is sent. Split out so a test can read the numbers.
+
+    Azure reads `rate` as a change *from* its own pace, not as a multiplier:
+    `rate="+92%"` is 92% faster, so the character's 0.92 came out nearly twice
+    as fast as it should, and Playful (+6%) came out at well over double.
+    """
     voice = p.voice or os.environ.get("ELLA_AZURE_VOICE", "en-US-AvaMultilingualNeural")
-    region = os.environ["AZURE_SPEECH_REGION"]
     escaped = (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
-    ssml = (
+    return (
         f'<speak version="1.0" xml:lang="en-US"><voice name="{voice}">'
-        f'<prosody rate="{p.speed:+.0%}" pitch="{p.pitch:+d}st">{escaped}</prosody>'
+        f'<prosody rate="{(p.speed - 1.0) * 100:+.0f}%" pitch="{p.pitch:+d}st">{escaped}</prosody>'
         f'</voice></speak>'
     )
+
+
+async def _azure(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
+    region = os.environ["AZURE_SPEECH_REGION"]
+    ssml = azure_ssml(text, p)
     r = await client.post(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
                           headers={"Ocp-Apim-Subscription-Key": os.environ["AZURE_SPEECH_KEY"],
                                    "X-Microsoft-OutputFormat": "audio-24khz-96kbitrate-mono-mp3",
