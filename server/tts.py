@@ -1702,14 +1702,31 @@ def clause_arc(index: int, total: int) -> float:
 def clause_breath(text: str) -> str:
     """A comma where a person would draw breath in a long run-on clause.
 
-    Same rule as shape() in js/voice.js: only for a clause with no punctuation
-    of its own, and only at a word boundary well inside the line.
+    Same rule as `humanised()` in js/voice.js and web/src/voice.ts: only for a
+    clause with no punctuation of its own, and only at a word boundary well
+    inside the line. The punctuation set is the clients' one — a hyphen is not
+    a breath mark, and this layer alone counted it as one.
     """
     spoken = text or ""
-    if len(spoken) > 70 and not any(p in spoken for p in ",;:—-"):
+    if len(spoken) > 70 and not any(p in spoken for p in ",;:—"):
         mid = spoken.find(" ", int(len(spoken) * 0.55))
         if mid > 24:
             spoken = f"{spoken[:mid]},{spoken[mid:]}"
+    return spoken
+
+
+def clause_softener(text: str) -> str:
+    """The warm ending the clients give a very short line.
+
+    `humanised()` in js/voice.js and web/src/voice.ts add a trailing "…" to a
+    line under 26 characters that does not already end on punctuation, so
+    "Haan" reads warm rather than clipped. This layer had no such move, so a
+    short answer was clipped through the server (the default path) and warm on
+    both clients.
+    """
+    spoken = text or ""
+    if len(spoken) < 26 and spoken[-1:] not in (".", "!", "?", "…", "۔", "।", "؟", "！"):
+        spoken = f"{spoken}…"
     return spoken
 
 
@@ -1839,7 +1856,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
                       next=parts[index + 1] if index + 1 < len(parts) else "")
         # A long clause with no punctuation of its own gets one breath inside it,
         # spoken but not echoed back: the client shows the words she wrote.
-        spoken = clause_breath(piece)
+        spoken = clause_softener(clause_breath(piece))
         try:
             audio, provider = await synthesize(spoken, style,
                                                clause_delivery(piece, index, len(parts), delivery), ctx,
