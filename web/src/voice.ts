@@ -756,6 +756,13 @@ function speaksAloud(text: string): string {
   return s;
 }
 
+/* The characters' own height in the server presets' unit (PRESETS `pitch`:
+   Night -2, Warm 0, Studio 0, Playful +2 semitones), so the browser voice sits
+   where ElevenLabs and MiniMax are told to sit. The private 0.9 / 1.12 / 1.02
+   ratio it used put Warm and Studio a third of a semitone above that height and
+   Night a fifth below it. */
+const CHARACTER_HEIGHT: Record<Character, number> = { night: -2, warm: 0, studio: 0, playful: 2 };
+
 function browserClause(clause: string, style: Character, c: ReturnType<typeof contour>,
                        index = 0): Promise<void> {
   return new Promise((resolve) => {
@@ -774,7 +781,7 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
        Reading `c.rate` alone left a tired or an urgent line at the mark's pace,
        so the phone's browser voice had no feeling in its tempo at all. */
     u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);
-    u.pitch = (style === "night" ? 0.9 : style === "playful" ? 1.12 : 1.02)
+    u.pitch = Math.pow(2, CHARACTER_HEIGHT[style] / 12)
       + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
       // The same feeling height as the audio paths, scaled for a 0..2 pitch, and
       // the same small drift clause to clause (clause_drift) so two identical

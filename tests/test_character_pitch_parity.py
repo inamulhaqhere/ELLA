@@ -44,3 +44,27 @@ def test_night_is_lower_than_playful_on_the_phone():
 def test_the_clause_pitch_adds_it():
     line = [l for l in PHONE.splitlines() if "pitch: clamp(" in l][0]
     assert "mood.pitch * 0.5" in line, line
+
+
+def test_the_browser_voice_sits_at_the_server_height():
+    """The browser voice used a private 0.9/1.12/1.02 ratio for the character.
+
+    In semitones those are Night -1.82, Warm/Studio +0.34, Playful +1.96, while
+    the server presets say -2, 0, 0, +2: Warm and Studio came out a third of a
+    semitone high and Night a fifth low whenever the browser spoke.
+    """
+    import math
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from server import tts
+
+    body = PHONE[PHONE.index("const CHARACTER_HEIGHT"):]
+    body = body[:body.index(";")]
+    heights = {k: float(v) for k, v in re.findall(r"(\w+): (-?[\d.]+)", body)}
+    for character in CHARACTERS:
+        assert heights[character] == pytest.approx(tts.preset(character).pitch)
+    # And the base really is the ratio of those semitones, as on the panel.
+    assert 12 * math.log2(2 ** (-2 / 12)) == pytest.approx(-2)
+    assert "Math.pow(2, CHARACTER_HEIGHT[style] / 12)" in PHONE
+
