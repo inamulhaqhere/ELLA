@@ -511,6 +511,22 @@
      server said it as an apology (`SELF_SUFFICIENT` in server/tts.py). */
   const SELF_SUFFICIENT = new Set(['apologetic']);
 
+  /* A mark is the feeling itself: "I love you ❤️" was said flat on the panel
+     because cleaning strips emoji before this runs, so the overall feeling is
+     read from the raw line (`detectEmotion(raw)` in speak). One mark counts
+     two, the floor on its own. Mirrors EMOJI_WORDS in server/tts.py and
+     web/src/voice.ts. */
+  const EMOJI_WORDS = {
+    seductive: ['❤', '💕', '💖', '💘', '💋', '😍'],
+    caring: ['🤗', '🫂'],
+    playful: ['😂', '🤣', '😜', '😝'],
+    happy: ['😊', '😄', '😁'],
+    excited: ['🎉', '🤩', '🔥'],
+    sad: ['😢', '😞', '😔', '💔', '🥺'],
+    annoyed: ['😡', '😠', '🤬'],
+    tired: ['😴', '🥱', '😪'],
+  };
+
   /* How much one cue is worth, the server's rule (`infer_emotion`): a longer cue
      carries more, up to four, and a cue said twice insists — "bas bas" is not
      one "bas". The panel counted every cue once at 1 or 2, so a repeated or long
@@ -524,9 +540,15 @@
 
   function detectEmotion(text) {
     const s = String(text).toLowerCase();
+    const marks = {};
+    for (const [emo, list] of Object.entries(EMOJI_WORDS)) {
+      let n = 0;
+      for (const mark of list) n += s.split(mark).length - 1;
+      if (n) marks[emo] = 2 * n;
+    }
     let best = null, bestScore = 0;
     for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
-      let score = 0;
+      let score = marks[emo] || 0;
       for (const w of words) {
         if (!hits(s, w)) continue;
         score += negated(s, w) ? 0 : cueWeight(s, w);
@@ -1661,7 +1683,7 @@
     api.state = 'speaking';
     if (api.onStart) api.onStart({ text: clean, provider: cfg.provider });
 
-    const overall = cfg.autoEmotion ? (detectEmotion(clean) || cfg.emotion) : cfg.emotion;
+    const overall = cfg.autoEmotion ? (detectEmotion(raw) || cfg.emotion) : cfg.emotion;
     let emotion = overall;
     api.emotion = overall;
     // a whisper close to the mic is quieter than an urgent one — that difference
@@ -1671,12 +1693,15 @@
     if (cfg.bed) setBed(0.022);
 
     const clauses = splitSentences(clean);
+    /* The same clauses of the raw line, so a mark inside one clause still
+       counts: `clean` keeps the words and drops the emoji. */
+    const marked = splitSentences(raw);
     // emotional arc: each clause can move on its own — a question lifts, a short
     // closing line softens — instead of one flat emotion across the whole reply
     const shapedClauses = clauses.map((c, i) => {
       let emo = overall;
       if (cfg.arc !== false && cfg.autoEmotion && i > 0) {
-        const local = detectEmotion(c);
+        const local = detectEmotion(marked[i] || c);
         if (local && local !== overall) emo = local;
       }
       const s = shape(c, emo, cfg, i, i === clauses.length - 1, clauses.length);

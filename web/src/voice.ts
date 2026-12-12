@@ -289,6 +289,20 @@ function hits(s: string, cue: string): boolean {
    server said it as an apology (`SELF_SUFFICIENT` in server/tts.py). */
 const SELF_SUFFICIENT = new Set(["apologetic"]);
 
+/* A mark is the feeling itself, not a word for it: "I love you ❤️" was said flat
+   here, on the panel and on the server. One mark counts two, the floor on its
+   own. Mirrors EMOJI_WORDS in server/tts.py and js/voice.js. */
+const EMOJI_WORDS: Record<string, string[]> = {
+  seductive: ["❤", "💕", "💖", "💘", "💋", "😍"],
+  caring: ["🤗", "🫂"],
+  playful: ["😂", "🤣", "😜", "😝"],
+  happy: ["😊", "😄", "😁"],
+  excited: ["🎉", "🤩", "🔥"],
+  sad: ["😢", "😞", "😔", "💔", "🥺"],
+  annoyed: ["😡", "😠", "🤬"],
+  tired: ["😴", "🥱", "😪"],
+};
+
 /* How much one cue is worth, the server's rule (`infer_emotion`): a longer cue
    carries more, up to four, and a cue said twice insists — "bas bas" is not one
    "bas". The phone counted every cue once at 1 or 2, so a repeated or long cue
@@ -302,10 +316,16 @@ function cueWeight(s: string, cue: string): number {
 /* Which clause is said with which feeling. Null means "leave the preset alone". */
 function detectEmotion(text: string): string | null {
   const s = text.toLowerCase();
+  const marks: Record<string, number> = {};
+  for (const [emo, list] of Object.entries(EMOJI_WORDS)) {
+    let n = 0;
+    for (const mark of list) n += s.split(mark).length - 1;
+    if (n) marks[emo] = 2 * n;
+  }
   let best: string | null = null;
   let bestScore = 0;
   for (const [emo, words] of Object.entries(EMOTION_WORDS)) {
-    let score = 0;
+    let score = marks[emo] ?? 0;
     for (const w of words) {
       if (!hits(s, w)) continue;
       score += negated(s, w) ? 0 : cueWeight(s, w);

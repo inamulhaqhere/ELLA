@@ -997,6 +997,18 @@ def _negated(s: str, cue: str) -> bool:
     return True
 
 
+EMOJI_WORDS: dict[str, tuple[str, ...]] = {
+    "seductive": ("❤", "💕", "💖", "💘", "💋", "😍"),
+    "caring":    ("🤗", "🫂"),
+    "playful":   ("😂", "🤣", "😜", "😝"),
+    "happy":     ("😊", "😄", "😁"),
+    "excited":   ("🎉", "🤩", "🔥"),
+    "sad":       ("😢", "😞", "😔", "💔", "🥺"),
+    "annoyed":   ("😡", "😠", "🤬"),
+    "tired":     ("😴", "🥱", "😪"),
+}
+
+
 def infer_emotion(text: str) -> str:
     """The feeling a line is said with, from its words.
 
@@ -1008,9 +1020,19 @@ def infer_emotion(text: str) -> str:
     beat the generic "ho gaya" and came out cheerful instead of fed up.
     """
     s = (text or "").lower()
+    # A mark is the feeling itself, not a word for it: "❤" in a line of plain
+    # words said it flat on every layer, and the emoji never reached the words
+    # at all because cleaning removes them before the voice sees the text, so
+    # only a caller holding the raw line can score them (see EMOJI_WORDS). One
+    # mark counts two, the floor on its own, "❤❤" counts four.
+    marks: dict[str, int] = {}
+    for feeling, emoji in EMOJI_WORDS.items():
+        said = sum(s.count(mark) for mark in emoji)
+        if said:
+            marks[feeling] = 2 * said
     best, best_score = "", 0
     for name, cues in EMOTION_CUES.items():
-        score = 0
+        score = marks.get(name, 0)
         for cue in cues:
             if not _hit(s, cue) or _negated(s, cue):
                 continue
@@ -1507,10 +1529,13 @@ async def synthesize(text: str, style: str = DEFAULT_PRESET,
     `prefer` names the provider that spoke the start of this reply: it is tried
     first so a hiccup later in the answer does not swap her voice mid-sentence.
     """
-    text = speakable((text or "").strip())[:1200]
+    raw = (text or "").strip()
+    text = speakable(raw)[:1200]
     if not text or not strip_tags(text):
         raise ValueError("nothing to say")
-    p = preset(style, delivery, text)
+    # The feeling is read from the raw line: cleaning removes the emoji, and a
+    # heart is one of the strongest things a reply can say.
+    p = preset(style, delivery, raw)
     tried: list[str] = []
     configured = False
     order = [(n, _BY_NAME[n]) for n in _chain_names() if n in _BY_NAME]
