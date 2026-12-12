@@ -46,7 +46,11 @@ two already used.
 
 Preserved exactly, per step: the provider chain and its order, preset values, voice and
 model ids, `/api/tts` and the stream contract, the clients' own shaping, and the browser
-voice as the floor. Nothing in this phase touches state — no db, no schema, no cache
+voice as the floor. Later steps in the same phase — the browser-voice heights
+(`78161c9`, `69f262f`), the feeling's own level and cue lists (`aa3ad1f`, `06f6281`,
+`70f6ac2`), the sentence breath and clause cap (`43ce430`, `6417979`), emoji feelings
+(`f010d57`), the Azure pace (`5b751b2`), the close-mic chain (`ef40a13`) and the
+short-line softener (`b6ac600`) — are in the ledger below, each with its own rollback. Nothing in this phase touches state — no db, no schema, no cache
 format — so a step is undone by reverting its commit alone, and the whole phase by
 `git reset --hard 3c28f07` (the commit before `9d4ce97`). Exit criterion: a checkout at any
 commit in the phase builds and passes the full suite, and the panel, phone and server
