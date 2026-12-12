@@ -16,6 +16,8 @@ import math
 import pathlib
 import re
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PANEL = ROOT / "js" / "voice.js"
 
@@ -50,3 +52,26 @@ def test_the_old_conversion_really_was_wrong():
     for semitones in (1.2, -0.9):
         old = 1 + semitones * 0.4
         assert abs(12 * math.log2(old) - semitones) > 3
+
+
+def test_each_character_carries_the_servers_own_height():
+    """The audio paths leave the character height to the server; the browser has none.
+
+    `Delivery.pitch` deliberately omits it (the double-count trap), so the browser
+    fallback multiplies in `cfg.height` — which must be the server preset's own
+    pitch, or Night speaks at 0 with no key and at -2 with one.
+    """
+    import sys
+
+    sys.path.insert(0, str(ROOT))
+    from server import tts
+
+    text = PANEL.read_text()
+    body = text[text.index("const CHARACTERS = {"):]
+    body = body[:body.index("\n  };")]
+    found = {name: float(h) for name, h in re.findall(r"(\w+): \{.*?height: (-?[\d.]+)", body)}
+    assert set(found) == {"night", "warm", "studio", "playful"}, found
+    for name, height in found.items():
+        assert height == pytest.approx(tts.preset(name).pitch), name
+    line = _panel_pitch_line()
+    assert "Math.pow(2, (cfg.height || 0) / 12)" in line, line

@@ -72,10 +72,10 @@
      numbers (PRESETS.softening): it is the base the MiniMax close-mic knob
      starts from. */
   const CHARACTERS = {
-    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.92, pitch: -0.06, similarity: 0.82, stability: 0.32, style: 0.62, softening: 0.62 },
-    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, similarity: 0.80, stability: 0.45, style: 0.45, softening: 0.35 },
-    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.00, pitch: 0, similarity: 0.85, stability: 0.60, style: 0.25, softening: 0.10 },
-    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.06, pitch: 0.06, similarity: 0.78, stability: 0.38, style: 0.72, softening: 0.22 },
+    night: { label: 'Night', note: 'close, slow, breathy', emotion: 'seductive', intensity: 0.7, breath: 0.78, pace: 0.92, pitch: -0.06, height: -2, similarity: 0.82, stability: 0.32, style: 0.62, softening: 0.62 },
+    warm: { label: 'Warm', note: 'the default — easy, glad you are here', emotion: 'warm', intensity: 0.62, breath: 0.45, pace: 0.97, pitch: -0.03, height: 0, similarity: 0.80, stability: 0.45, style: 0.45, softening: 0.35 },
+    studio: { label: 'Studio', note: 'crisp, level, no theatre', emotion: 'focused', intensity: 0.4, breath: 0.22, pace: 1.00, pitch: 0, height: 0, similarity: 0.85, stability: 0.60, style: 0.25, softening: 0.10 },
+    playful: { label: 'Playful', note: 'quick, smiling, light', emotion: 'playful', intensity: 0.66, breath: 0.3, pace: 1.06, pitch: 0.06, height: 2, similarity: 0.78, stability: 0.38, style: 0.72, softening: 0.22 },
   };
 
   /* Bracketed tags are directions only for the models that read them (v3/v4).
@@ -1492,8 +1492,14 @@
          contour, feeling and drift are all in it. The browser takes a ratio around
          1, so the conversion is 2^(semitones/12): a plain question's 1.2 semitones
          is +1.07, not the +0.48 that `1 + pitch * 0.4` produced (6.8 semitones),
-         and a closing clause's -0.9 is -0.83, not -0.36 (-7.6 semitones). */
-      u.pitch = clamp(Math.pow(2, shaped.pitch / 12), 0.4, 1.8);
+         and a closing clause's -0.9 is -0.83, not -0.36 (-7.6 semitones).
+         `cfg.height` is the character's own height, the server PRESETS' pitch
+         (Night -2 … Playful +2): the audio paths leave it out of
+         `Delivery.pitch` because the server adds it, and the browser has no
+         server, so here it goes back in as its own ratio factor (adding
+         semitones is multiplying ratios). Without it Night spoke at 0 on the
+         browser voice while the phone and the server put her at -2. */
+      u.pitch = clamp(Math.pow(2, shaped.pitch / 12) * Math.pow(2, (cfg.height || 0) / 12), 0.4, 1.8);
       /* The fallback said every clause at full volume, so a trailing whisper
          came out as loud as an excited line. It now takes the clause's own
          gain, the same one the audio paths use, folded with its feeling. */
