@@ -2651,7 +2651,8 @@ def test_the_panel_paces_cartesia_the_way_the_server_does():
     # contract is read there.
     src = (root / "server" / "tts.py").read_text()
     server = src.split("def cartesia_body(", 1)[1].split("async def", 1)[0]
-    assert '"generation_config": {"speed": p.speed, "volume": p.volume}' in server
+    assert '"speed": clamp(p.speed, 0.7, 1.2)' in server
+    assert '"volume": p.volume}' in server
     assert 0.7 <= tts.PRESETS["night"].speed <= 1.2
     assert 0.7 <= tts.PRESETS["playful"].speed <= 1.2
 

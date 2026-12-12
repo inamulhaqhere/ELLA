@@ -1417,7 +1417,11 @@ def cartesia_body(text: str, p: Preset) -> dict:
         "transcript": text,
         "voice": {"mode": "id", "id": p.voice or os.environ.get("ELLA_CARTESIA_VOICE", "694f9389-aac1-45b6-b726-9d9369183238")},
         "output_format": {"container": "mp3", "bit_rate": 128000, "sample_rate": 44100},
-        "generation_config": {"speed": p.speed, "volume": p.volume},
+        # Cartesia's own bound, and the panel's (`js/voice.js` clamps its
+        # Cartesia speed to 0.7..1.2). `_apply` lets a fast playful clause reach
+        # 1.48 and a slow one 0.55, so the same reply was paced differently here
+        # than on the panel and could fall outside what the API accepts.
+        "generation_config": {"speed": clamp(p.speed, 0.7, 1.2), "volume": p.volume},
     }
     # Cartesia takes emotions as a steering list, the same way the panel steers it
     # (`EMOTIONS[feeling].cartesia` in js/voice.js). Without this a sad line came
