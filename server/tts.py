@@ -1346,15 +1346,35 @@ GEMINI_DIRECTIONS = {
 }
 
 
+EMOTION_MOODS: dict[str, str] = {
+    "warm": "Warm, low and unhurried. Speak like someone who is glad you walked in — close, easy, a little smiling.",
+    "seductive": "Intimate and slow, close to the microphone. Breathy consonants, long vowels, small pauses that let the room breathe. Never theatrical — restrained is what makes it land.",
+    "playful": "Light, quick, amused — a smile you can hear. Little upward lifts at the end of phrases.",
+    "caring": "Gentle and steady, the way you talk to someone tired. Slow the last two words of every sentence.",
+    "focused": "Crisp, low, efficient. No filler, no lift at the end. Confident and level.",
+    "excited": "Bright and quick with real energy behind it — the voice of someone who found something good.",
+    "apologetic": "Quiet and sincere, slightly slower, trailing off at the end. Say it plainly — no performance.",
+    "urgent": "Fast, tight, front-loaded. Hit the important word first and keep the rest short.",
+    "sad": "Quiet, slow and low, with a little space around the words. Nothing bright in it.",
+    "happy": "Warm and bright, a real smile behind it, quickening slightly towards the end.",
+    "tired": "Slow and heavy, the words arriving a little late, air going out of the line.",
+    "annoyed": "Flat and clipped, an irritated edge held back, no brightness at all.",
+}
+
+
+def _feeling_key(p: Preset) -> str:
+    """The feeling name both tables are keyed by, or "" when none is recognised."""
+    for name in [p.said, *(p.emotion or [])]:
+        for key in ((name or "").strip().lower(), (name or "").strip().lower().rstrip("s")):
+            if key in GEMINI_DIRECTIONS:
+                return key
+    return ""
+
+
 def feeling_direction(p: Preset) -> str:
     """The feeling's own words, from GEMINI_DIRECTIONS: "in a low, breathy,
     intimate voice" for a seductive line. Empty when nothing is recognised."""
-    for name in [p.said, *(p.emotion or [])]:
-        said = GEMINI_DIRECTIONS.get((name or "").strip().lower().rstrip("s"), "") \
-            or GEMINI_DIRECTIONS.get((name or "").strip().lower(), "")
-        if said:
-            return said
-    return ""
+    return GEMINI_DIRECTIONS.get(_feeling_key(p), "")
 
 
 def gemini_direction(p: Preset) -> str:
@@ -1363,8 +1383,20 @@ def gemini_direction(p: Preset) -> str:
     Empty when the preset has nothing to add, so a plain studio read stays a
     plain read. Otherwise it returns the sentence to put before the words.
     """
+    key = _feeling_key(p)
     said = feeling_direction(p)
     bits = [said] if said else []
+    # The feeling's whole sentence follows the short one, as on the panel
+    # (`geminiDirection` pushes both). The preset's softening is what the
+    # humanise toggle feeds, so it gates the extra words.
+    mood = EMOTION_MOODS.get(key, "") if p.softening > 0.02 else ""
+    if mood:
+        mood = mood.rstrip(".")
+        bits.append(mood[:1].lower() + mood[1:])
+    if p.speed < 0.95:
+        bits.append("a little slower than normal")
+    elif p.speed > 1.05:
+        bits.append("a little faster than normal")
     # The lift and the settle are the clause's own, at the panel's own 0.15
     # semitone (js/voice.js, `geminiDirection`). Reading the combined pitch meant
     # Night (-2) always "settled" and a question could never lift through it.
@@ -1372,10 +1404,6 @@ def gemini_direction(p: Preset) -> str:
         bits.append("lifting at the end, as a question")
     elif p.clause_pitch <= -0.15:
         bits.append("settling at the end, unhurried")
-    if p.speed < 0.95:
-        bits.append("a little slower than normal")
-    elif p.speed > 1.05:
-        bits.append("a little faster than normal")
     if p.softening > 0.6:
         bits.append("breathy")
     if not bits:
