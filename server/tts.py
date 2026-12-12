@@ -37,6 +37,7 @@ class Preset:
     softening: float = 0.0   # 0..1, how close and gentle this line is said
     said: str = ""           # the client's own word for the feeling, before mapping
     clause_pitch: float = 0.0  # the clause's own lift, semitones, before the height
+    clause_breath: float = 0.0  # the clause's own closeness, 0..1, as shaped
 
 
 @dataclass(frozen=True)
@@ -365,6 +366,7 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
         # this clause lifts or settles, which is the client's own swing, never
         # the character's base pitch (Night sits at -2 and would always "settle").
         clause_pitch=clamp(float(d.pitch or 0.0), -6.0, 6.0),
+        clause_breath=breath,
         softening=clamp(p.softening * 0.5 + (breath * 0.7 + (1.0 - intensity) * 0.3) * 0.5, 0.0, 1.0),
     )
 
@@ -1404,7 +1406,11 @@ def gemini_direction(p: Preset) -> str:
         bits.append("lifting at the end, as a question")
     elif p.clause_pitch <= -0.15:
         bits.append("settling at the end, unhurried")
-    if p.softening > 0.6:
+    # The panel asks for "breathy" when the clause's own breath passes 0.6
+    # (`geminiDirection`: `shaped.breath > 0.6`). Reading the preset's softening
+    # meant Night — 0.62 in its own right — was called breathy on every clause,
+    # close-mic or not, while a drawn-in line of another character never was.
+    if p.clause_breath > 0.6:
         bits.append("breathy")
     if not bits:
         return ""
