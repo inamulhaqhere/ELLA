@@ -38,7 +38,8 @@ def test_openai_uses_the_feeling():
     """The steer must come from the feeling, not from a style threshold alone."""
     src = inspect.getsource(tts._openai)
     assert "feeling_direction(p)" in src
-    assert "f\"Delivery: {feeling}.\"" in src
+    assert "f\"Delivery: {feeling}.\"" in (
+        src + inspect.getsource(tts.openai_instructions))
 
 
 def test_the_helper_is_the_one_gemini_uses():

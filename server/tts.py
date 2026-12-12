@@ -1247,6 +1247,27 @@ def _pcm_to_wav(pcm: bytes, rate: int = 24000, channels: int = 1) -> bytes:
     return header + b"data" + struct.pack("<I", len(pcm)) + pcm
 
 
+def openai_instructions(p: Preset, feeling: str = "") -> str:
+    """The steerable model's direction, with the panel's numbers in words.
+
+    The panel (`js/voice.js`) appends "Pace 0.92x, pitch -2.00" and, when
+    humanise is on, asks for breaths at the commas. Without them a server
+    clause was told the feeling but not the pace the client shaped, so a
+    quickened or drawn-out line arrived at the model's default pace. The
+    humanise toggle feeds the preset's softening, so that is what gates it here.
+    """
+    pace = f" Pace {p.speed:.2f}x, pitch {p.pitch:+d}."
+    humanise = (" Take small audible breaths at commas; "
+                "let the last words of a sentence soften.")
+    return (
+        "Speak as a close, warm female assistant. Low and unhurried, soft breath "
+        "between phrases, expressive but never theatrical. "
+        + (f"Delivery: {feeling}." if feeling
+           else f"Delivery: {'breathy, intimate' if p.style > 0.55 else 'calm, clear'}.")
+        + pace + (humanise if p.softening > 0.02 else "")
+    )
+
+
 async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     body: dict[str, Any] = {
         "model": os.environ.get("ELLA_OPENAI_TTS_MODEL", "gpt-4o-mini-tts"),
@@ -1261,12 +1282,7 @@ async def _openai(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
         # so a sad and a seductive line were told the same thing while Gemini got
         # each feeling's own words. The same lookup steers both now.
         feeling = feeling_direction(p)
-        body["instructions"] = (
-            "Speak as a close, warm female assistant. Low and unhurried, soft breath "
-            "between phrases, expressive but never theatrical. "
-            + (f"Delivery: {feeling}." if feeling
-               else f"Delivery: {'breathy, intimate' if p.style > 0.55 else 'calm, clear'}.")
-        )
+        body["instructions"] = openai_instructions(p, feeling)
     r = await client.post("https://api.openai.com/v1/audio/speech",
                           headers={"authorization": f"Bearer {os.environ['OPENAI_API_KEY']}"},
                           json=body, timeout=30.0)
