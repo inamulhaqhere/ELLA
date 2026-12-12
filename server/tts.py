@@ -899,7 +899,12 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   "miss karti", "miss karta", "tumhari yaad", "tumhe yaad",
                   # The panel's own list carried these and the server's did not, so
                   # "stay close" or "aaj raat" was tender on the panel and level here.
-                  "alone", "bed", "close", "hold", "miss", "night", "stay"),
+                  "alone", "bed", "close", "hold", "miss", "night", "stay",
+                  # "Pasand ho", "mohabbat" and "baahon mein" are how a romantic
+                  # line is said outside her preview sentence; each is long enough
+                  # to clear the two-point floor alone.
+                  "tum pasand ho", "mohabbat", "baahon mein", "kareeb aao",
+                  "mujhe pasand ho", "tum bahut special"),
     "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge",
@@ -910,7 +915,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                # The panel knew these words; the server did not, so "you should rest"
                # was caring on the panel and flat here. "sorry" is left out: it
                # belongs to the apology, and a second copy here split its score.
-               "care", "eat", "hurt", "okay", "rest", "sleep", "water"),
+               "care", "eat", "hurt", "okay", "rest", "sleep", "water",
+               # "Apna khayal rakho" and "main tumhare saath hoon" are the two
+               # things said when someone is low; neither cleared the floor.
+               "apna khayal", "khayal rakho", "saath hoon"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist",
                 "cool", "fun", "game", "guess", "nice"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done",
@@ -934,16 +942,19 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             "feel sad", "so sad", "dhoka diya", "bahut dukhi", "rona aa",
             # One missing "o" turned "afsos" into a neutral word, and "bura hua"
             # is how the same thing is said without "laga".
-            "afsos", "o", "dukh", "bura hua", "dil dukha", "laga", "miss you"),
+            "afsos", "o", "dukh", "bura hua", "dil dukha", "laga", "miss you",
+            # "Bahut akela feel ho raha hai": the bare "akela" was one point and
+            # never reached the floor, so the line was read in her neutral voice.
+            "akela hoon", "akela feel", "kami mehsoos", "rula diya"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
               "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga",
-              "good news"),
+              "good news", "kitna pyaara"),
     # The two things a tired user says most, and neither was heard at all: the
     # reply stayed at full pace and energy while they were asking for a softer,
     # slower voice.
     "tired": ("thak gaya", "thak gayi", "thaka hua", "thaki hui", "neend aa", "neend nahi",
               "soya nahi", "soyi nahi", "dimaag lag", "exhausted", "koi energy nahi",
-              "sust", "kamzori"),
+              "sust", "kamzori", "pressure mein", "pressure hai"),
     # Frustration, not anger aimed at her: a flat, clipped edge rather than a shout.
     "annoyed": ("gussa", "gussa aa", "gussa hai", "gussa ho", "gusse", "irritate", "chidh",
                 "chidhaya", "frustrat", "annoyed",

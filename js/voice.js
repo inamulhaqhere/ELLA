@@ -188,17 +188,17 @@
   // Same vocabulary as server/tts.py EMOTION_CUES: she speaks Hinglish, so the
   // panel's own-key path has to hear "dil se" and "thak gaye", not only English.
   const EMOTION_WORDS = {
-    seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold', 'dil se', 'jaan', 'pyar', 'paas aao', 'raat ko', 'miss kiya', 'close to me', 'pyar karti', 'pyar karta', 'tumse pyar', 'miss kar rahi', 'tumhare bina', 'dil karta', 'intezaar', 'raat ho gayi', 'miss karti', 'miss karta', 'tumhari yaad', 'tumhe yaad'],
+    seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold', 'dil se', 'jaan', 'pyar', 'paas aao', 'raat ko', 'miss kiya', 'close to me', 'pyar karti', 'pyar karta', 'tumse pyar', 'miss kar rahi', 'tumhare bina', 'dil karta', 'intezaar', 'raat ho gayi', 'miss karti', 'miss karta', 'tumhari yaad', 'tumhe yaad', 'tum pasand ho', 'mohabbat', 'baahon mein', 'kareeb aao', 'mujhe pasand ho', 'tum bahut special'],
     playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist', 'mazaa', 'mazedaar', 'kya baat', 'wah wah', 'acha joke'],
-    caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'hurt', 'water', 'eat', 'breathe', 'aram', 'thak gaye', 'thak lag', 'thak rahe', 'thak lage', 'pani pi', 'so jao', 'khana kha', 'bhookh', 'take care', 'rest well', 'ghabrao mat', 'tension mat', 'fikr mat', 'main hoon na', 'koi baat nahi', 'ro mat', 'honsla', 'sambhal jaoge', 'baith jao', 'chai bana', 'kya chal raha'],
+    caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'hurt', 'water', 'eat', 'breathe', 'aram', 'thak gaye', 'thak lag', 'thak rahe', 'thak lage', 'pani pi', 'so jao', 'khana kha', 'bhookh', 'take care', 'rest well', 'ghabrao mat', 'tension mat', 'fikr mat', 'main hoon na', 'koi baat nahi', 'ro mat', 'honsla', 'sambhal jaoge', 'baith jao', 'chai bana', 'kya chal raha', 'apna khayal', 'khayal rakho', 'saath hoon'],
     excited: ['great', 'done', 'shipped', 'win', 'yes', 'finally', 'amazing', 'passed', 'perfect', 'zabardast', 'shabash', 'ho gaya', 'well done'],
     apologetic: ['sorry', 'sorry yaar', 'meri ghalti', 'galti ho gayi', 'maaf', 'maaf kar', 'maaf kar do', 'maaf karna', 'my fault', 'mistake', 'apolog', 'my fault', 'mistake', 'wrong', 'failed', 'meri ghalti', 'galti ho gayi', 'maaf'],
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'error', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now', 'jaldi batao', 'jaldi karo', 'jaldi se', 'fatafat', 'abhi batao'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
-    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'o', 'dukh', 'bura hua', 'dil dukha', 'laga'],
-    tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori'],
+    sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'o', 'dukh', 'bura hua', 'dil dukha', 'laga', 'akela hoon', 'akela feel', 'kami mehsoos', 'rula diya'],
+    tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori', 'pressure mein', 'pressure hai'],
     annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'bas bas ho gaya', 'bas bas ho gaya hai', 'ab bas', 'sab kuch bas', 'hadd ho gayi', 'naraz', 'naaraz', 'naraz kar', 'naraz ho', 'narazgi', 'bakwas', 'kya bakwas'],
-    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga'],
+    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga', 'kitna pyaara'],
   };
 
   /* A negated feeling word says the opposite of what it looks like: "aaj bahut
