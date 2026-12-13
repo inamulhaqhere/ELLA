@@ -1284,7 +1284,12 @@ def openai_instructions(p: Preset, feeling: str = "") -> str:
     quickened or drawn-out line arrived at the model's default pace. The
     humanise toggle feeds the preset's softening, so that is what gates it here.
     """
-    pace = f" Pace {p.speed:.2f}x, pitch {p.pitch:+d}."
+    # The panel writes the clause's own swing here (`shaped.pitch.toFixed(2)`,
+    # a "+" only when it lifts). The combined pitch carried the character's
+    # height, so this line told the model "-1" where the panel said "+1.20".
+    lift = p.clause_pitch
+    pace = (f" Pace {p.speed:.2f}x, pitch "
+            f"{'+' if lift > 0 else ''}{lift:.2f}.")
     humanise = (" Take small audible breaths at commas; "
                 "let the last words of a sentence soften.")
     return (

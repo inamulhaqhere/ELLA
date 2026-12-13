@@ -17,7 +17,7 @@ def test_the_numbers_reach_the_instruction():
     p = tts._apply(tts.preset("playful"), tts.Delivery(pace=1.3, breath=0.2))
     text = tts.openai_instructions(p, "playfully, with a smile you can hear")
     assert f"Pace {p.speed:.2f}x" in text and "Pace 1.00x" not in text
-    assert f"pitch {p.pitch:+d}" in text
+    assert f"pitch {'+' if p.clause_pitch > 0 else ''}{p.clause_pitch:.2f}" in text
     assert "Delivery: playfully" in text
 
 
