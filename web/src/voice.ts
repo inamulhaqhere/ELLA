@@ -557,8 +557,13 @@ function contour(index: number, total: number, clause: string, character: Charac
   const question = QUESTION_END.test(said);
   const exclaim = EXCLAIM_END.test(said);
   const last = index === total - 1;
-  const trailing = /…$/.test(said);
   const short = said.length < 26;
+  /* Tested on the humanised text, as the panel does: humanised() gives a short
+     line its trailing "…", so testing the raw clause missed the breath on
+     exactly the lines that just earned it — and ASCII "..." was not read as a
+     trailing thought at all, where the panel accepts both. */
+  const spoken = humanised(said);
+  const trailing = /…$|\.\.\.$/.test(spoken);
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const feeling = detectEmotion(clause) ?? "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
@@ -584,7 +589,7 @@ function contour(index: number, total: number, clause: string, character: Charac
        a trailing softener on a very short line. The phone sent every clause
        exactly as written, so a 90-character sentence went out as one held
        breath and "Haan" arrived clipped. */
-    text: humanised(said),
+    text: spoken,
     /* The mark and its arc, applied here: `/api/tts` speaks one clause and never
        runs `clause_delivery` (only the streaming path does), so this is the only
        place the bend exists on the phone's server voice. `rate` carries the mark
