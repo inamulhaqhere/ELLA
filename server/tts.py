@@ -812,12 +812,11 @@ def _quota_spent(r: httpx.Response) -> bool:
     return code.startswith("quota") or code == "credits_exceeded"
 
 
-async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
-                     ctx: Context | None = None) -> bytes:
-    voice = eleven_voice(p)
-    model = os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2")
+def elevenlabs_body(text: str, p: Preset, model: str,
+                    ctx: Context | None = None) -> dict[str, Any]:
+    """The request ElevenLabs is sent, without the network around it."""
     body = {
-        "text": for_model(text, model),
+        "text": for_model(tagged_text(text, p, model), model),
         "model_id": model,
         "voice_settings": eleven_settings(p, model),
         "apply_text_normalization": os.environ.get("ELLA_ELEVEN_NORMALIZE", "auto"),
@@ -832,6 +831,14 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
     language = os.environ.get("ELLA_ELEVEN_LANGUAGE", "")
     if language:
         body["language_code"] = language
+    return body
+
+
+async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
+                     ctx: Context | None = None) -> bytes:
+    voice = eleven_voice(p)
+    model = os.environ.get("ELLA_ELEVEN_MODEL", "eleven_multilingual_v2")
+    body = elevenlabs_body(text, p, model, ctx)
 
     async def speak(voice_id: str, key: str) -> httpx.Response:
         return await client.post(
@@ -1214,6 +1221,74 @@ def minimax_emotion(p: Preset, model: str) -> str:
     return "calm"
 
 
+# The panel stamps one of the feeling's own tags ahead of a clause for models
+# that read brackets as direction (`providerText` in js/voice.js), and one
+# " [exhales]" into the middle of a long one. The server kept a tag a client
+# sent but never added one, so through the default path — the one the phone and
+# every bare caller use — a tag model never sighed, chuckled or whispered: the
+# reply was read, not said.
+FEELING_TAGS: dict[str, tuple[str, ...]] = {
+    "warm": ("[softly]", "[chuckles]"),
+    "seductive": ("[softly]", "[whispers]", "[sighs]"),
+    "playful": ("[chuckles]", "[laughs]"),
+    "caring": ("[softly]", "[sighs]"),
+    "focused": (),
+    "excited": ("[excited]", "[laughs]"),
+    "apologetic": ("[sighs]", "[softly]"),
+    "urgent": ("[rushed]",),
+    "sad": ("[sighs]", "[softly]"),
+    "happy": ("[happy]", "[laughs]"),
+    "tired": ("[sighs]", "[exhales]"),
+    "annoyed": ("[sighs]",),
+}
+
+
+def _fnv36(text: str) -> str:
+    """A string's FNV-1a hash in base 36, the panel's `hash()` in js/voice.js.
+
+    JavaScript hashes UTF-16 code units, so an emoji or any astral character
+    counts as its two surrogates. Hashing code points instead would pick a
+    different tag for the same line than the panel picks.
+    """
+    h = 2166136261
+    units = text.encode("utf-16-le", "surrogatepass")
+    for i in range(0, len(units), 2):
+        h ^= units[i] | (units[i + 1] << 8)
+        h = (h * 16777619) & 0xFFFFFFFF
+    digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+    out = ""
+    while h:
+        out = digits[h % 36] + out
+        h //= 36
+    return out or "0"
+
+
+def wobble(text: str, salt: str) -> float:
+    """Deterministic -0.5..0.5 from a string, the panel's `wobble()`."""
+    n = 0
+    for ch in _fnv36(f"{salt}|{text}"):
+        n = (n * 36 + int(ch, 36)) % 10007
+    return n / 10007 - 0.5
+
+
+def tagged_text(text: str, p: Preset, model: str) -> str:
+    """The clause with one of the feeling's tags, where the model reads them."""
+    m = (model or "").lower()
+    taggable = bool(re.search(r"v[34]", m)) or m.startswith(INTERJECTION_MODELS)
+    if not taggable or known_tags(text):
+        return text
+    tags = [t for t in FEELING_TAGS.get(_feeling_key(p), ())
+            if t.replace("[", "").replace("]", "") in SUPPORTED_TAGS]
+    if not tags:
+        return text
+    tag = tags[int((wobble(text, "tag") + 0.5) * len(tags))]
+    # The panel measures `.length`, which is UTF-16 code units, so the cut-off
+    # for a mid-line sigh lands on the same line here as there.
+    width = len(text.encode("utf-16-le", "surrogatepass")) // 2
+    mid = " [exhales]" if width > 60 and wobble(text, "breath") < -0.1 else ""
+    return f"{tag} {text}{mid}"
+
+
 def minimax_body(text: str, p: Preset, model: str) -> dict[str, Any]:
     """The request MiniMax is sent, without the network around it.
 
@@ -1223,7 +1298,7 @@ def minimax_body(text: str, p: Preset, model: str) -> dict[str, Any]:
     voice = p.voice or os.environ.get("ELLA_MINIMAX_VOICE", "English_Graceful_Lady")
     return {
         "model": model,
-        "text": minimax_text(text, model),
+        "text": minimax_text(tagged_text(text, p, model), model),
         "stream": False,
         "voice_setting": {
             "voice_id": voice,
