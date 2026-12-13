@@ -727,7 +727,13 @@
     const decay = human && isLast && !exclaim && !question && !lead ? 0.9 : 1;
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
     const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
-    const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
+    /* A short line runs: the phone's `short ? 0.97 : 1` and the server's
+       `(0.97 if short else 1.0)` both quicken a clause under 26 characters, so
+       "Haan." and "Chalo." were the one place the panel alone stayed slow. The
+       length is the phone's measure, the clause without its closing quotes. */
+    const shortLine = String(clause || '').trim().replace(/[)\]"'”’»]+$/, '').length < 26;
+    const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend
+      * (shortLine ? 0.97 : 1), 0.6, 1.4);
     const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0);
     const contour = human ? clausePitchOffset(clause, index, isLast, emo) : 0;
     // The character's and feeling's own pitch is a fraction; the contour is
