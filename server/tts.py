@@ -383,19 +383,28 @@ def _apply(p: Preset, d: Delivery | None) -> Preset:
 def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Preset:
     key = (name or "").lower()
     key = ALIASES.get(key, key)
+    character = PRESETS.get(key, PRESETS[DEFAULT_PRESET])
     if delivery is not None and not (delivery.emotion or "").strip() and text:
         said = infer_emotion(text)
-        if said:
-            # A caller that shaped nothing gets the feeling's own tempo and
-            # breath, the numbers the panel and the phone send for it. A caller
-            # that shaped its clause keeps every number it sent.
+        # A caller that shaped nothing gets the feeling's own tempo, breath and
+        # height, the numbers the panel and the phone send for it. With no
+        # feeling in the line the character's own stands in — the panel's
+        # `detectEmotion(text) || cfg.emotion` — so a neutral Night line runs at
+        # seductive's pace rather than the preset's flat 1.0. A caller that
+        # shaped its clause keeps every number it sent.
+        feeling = said or character.base
+        if feeling:
             shaped = {}
             if float(delivery.pace or 1.0) == 1.0:
-                shaped["pace"] = EMOTION_PACE.get(said, 1.0)
+                shaped["pace"] = EMOTION_PACE.get(feeling, 1.0)
             if not float(delivery.breath or 0.0):
-                shaped["breath"] = EMOTION_BREATH.get(said, 0.0)
-            delivery = replace(delivery, emotion=said, **shaped)
-    return _apply(PRESETS.get(key, PRESETS[DEFAULT_PRESET]), delivery)
+                shaped["breath"] = EMOTION_BREATH.get(feeling, 0.0)
+            if float(delivery.pitch or 0.0) == 0.0:
+                shaped["pitch"] = EMOTION_PITCH.get(feeling, 0.0)
+            if said:
+                shaped["emotion"] = said
+            delivery = replace(delivery, **shaped)
+    return _apply(character, delivery)
 
 
 def google_key() -> str:
@@ -1181,6 +1190,15 @@ EMOTION_BREATH: dict[str, float] = {
     "warm": 0.4, "seductive": 0.72, "playful": 0.3, "caring": 0.55,
     "focused": 0.2, "excited": 0.25, "apologetic": 0.5, "urgent": 0.15,
     "sad": 0.6, "happy": 0.3, "tired": 0.75, "annoyed": 0.25,
+}
+# The feeling's own height in semitones, `profile.pitch` in js/voice.js. The
+# panel adds it to a clause's marks before sending; a caller that shaped nothing
+# never sent it, so a sad line sat at the character's height instead of sinking
+# the ninth of a semitone the panel gives it.
+EMOTION_PITCH: dict[str, float] = {
+    "warm": -0.03, "seductive": -0.08, "playful": 0.06, "caring": -0.04,
+    "focused": -0.02, "excited": 0.1, "apologetic": -0.07, "urgent": 0.04,
+    "sad": -0.09, "happy": 0.07, "tired": -0.11, "annoyed": -0.04,
 }
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
