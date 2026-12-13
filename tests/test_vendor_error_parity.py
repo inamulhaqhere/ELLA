@@ -78,6 +78,15 @@ def test_cartesia_refusal_carries_the_sentence(monkeypatch):
 
 BAD_KEY = {"error": {"code": 400, "status": "INVALID_ARGUMENT",
                      "message": "API key not valid. Please pass a valid API key."}}
+QUOTA = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                   "message": "You exceeded your current quota."}}
+
+
+@pytest.fixture(autouse=True)
+def _fresh_dead_keys():
+    tts._DEAD_KEYS.clear()
+    yield
+    tts._DEAD_KEYS.clear()
 
 
 def _only_google_keys(monkeypatch, saved: str = "", env: str = ""):
@@ -138,3 +147,63 @@ def test_the_same_key_under_two_names_is_tried_once(monkeypatch):
     monkeypatch.setenv("GOOGLE_AI_STUDIO_KEY", "same")
     assert tts.google_keys() == ["same"]
     assert tts.google_key() == "same"
+
+
+def _gemini_calls(handler):
+    async def run():
+        transport = httpx.MockTransport(handler)
+        async with httpx.AsyncClient(transport=transport) as client:
+            try:
+                await tts._gemini(client, "Haan theek hai.", tts.preset("night"))
+            except Exception:
+                pass
+    asyncio.run(run())
+
+
+def test_a_refused_key_is_not_paid_for_again(monkeypatch):
+    """A dead saved key costs one failed round-trip, not one per clause."""
+    _only_google_keys(monkeypatch, saved="saved-dead", env="env-working")
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["x-goog-api-key"])
+        if request.headers["x-goog-api-key"] == "saved-dead":
+            return _response(str(request.url), 400, BAD_KEY)
+        return _response(str(request.url), 200, {"candidates": [{"content": {"parts": []}}]})
+
+    _gemini_calls(handler)
+    assert seen == ["saved-dead", "env-working"]
+    # Second line: the dead key is already known, so only the live one is asked.
+    seen.clear()
+    _gemini_calls(handler)
+    assert seen == ["env-working"]
+
+
+def test_a_spent_key_is_tried_again(monkeypatch):
+    """A quota is not a bad key: it may work again, so it is not remembered."""
+    _only_google_keys(monkeypatch, saved="saved-spent", env="env-working")
+    seen = []
+
+    def handler(request):
+        seen.append(request.headers["x-goog-api-key"])
+        return _response(str(request.url), 429, QUOTA)
+
+    _gemini_calls(handler)
+    assert seen == ["saved-spent", "env-working"]
+    seen.clear()
+    _gemini_calls(handler)
+    assert seen == ["saved-spent", "env-working"]
+    assert tts._DEAD_KEYS == set()
+
+
+def test_the_dead_key_memory_holds_no_key(monkeypatch):
+    _only_google_keys(monkeypatch, saved="saved-secret-value", env="env-working")
+
+    def handler(request):
+        if request.headers["x-goog-api-key"] == "saved-secret-value":
+            return _response(str(request.url), 401, BAD_KEY)
+        return _response(str(request.url), 200, {"candidates": [{"content": {"parts": []}}]})
+
+    _gemini_calls(handler)
+    assert tts._DEAD_KEYS
+    assert all("saved-secret-value" not in held for held in tts._DEAD_KEYS)

@@ -411,6 +411,15 @@ def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Prese
 # AI Studio name the Vault uses.
 GOOGLE_KEY_ENVS = ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY")
 
+# A key the vendor already refused, remembered for the life of the process: a
+# dead saved key otherwise costs one failed round-trip on every single line, and
+# a reply is several clauses. Only a fingerprint is kept, never the key.
+_DEAD_KEYS: set[str] = set()
+
+
+def _key_fingerprint(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
 
 def google_keys() -> list[str]:
     """Every Google AI Studio key that is set, the saved one first, no duplicates.
@@ -1684,19 +1693,23 @@ async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     # An empty slot keeps the old single attempt when no key is set: a fake
     # client still answers, and a real Google answers "API key not valid".
     keys = google_keys() or [""]
+    # Skip a key the vendor already refused, unless skipping would leave none.
+    live = [k for k in keys if _key_fingerprint(k) not in _DEAD_KEYS] or keys
     r = None
-    for key in keys:
+    for key in live:
         r = await client.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
             headers={"x-goog-api-key": key, "content-type": "application/json"},
             json=body, timeout=30.0)
-        if r.status_code not in (400, 401, 403):
+        if r.status_code not in (400, 401, 403, 429):
             break
-        # Only a key the vendor blamed moves on; a rejected voice name or a
-        # spend limit would fail the same way on the next key.
+        # A rejected voice name would fail the same way on the next key; a bad
+        # key or a spent one can be another account, so those move on.
         why = _vendor_why(r).lower()
         if r.status_code == 400 and "api key" not in why and "credential" not in why:
             break
+        if r.status_code in (401, 403) or "api key" in why or "credential" in why:
+            _DEAD_KEYS.add(_key_fingerprint(key))
     _raise_vendor(r)
     data = r.json()
     parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
