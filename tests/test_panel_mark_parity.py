@@ -31,7 +31,8 @@ def _fn(text: str, name: str) -> str:
     raise AssertionError(f"unbalanced braces in {name}")
 
 
-def _panel_shape(clause: str, feeling: str) -> dict:
+def _panel_shape(clause: str, feeling: str, intensity: float = 0.7,
+                 humanise: bool = True) -> dict:
     start = PANEL.index("const EMOTIONS = {")
     emotions = PANEL[start:PANEL.index("\n  };", start) + len("\n  };")].rstrip(";")
     sets = "\n".join(re.findall(r"const (?:CLIPPED|SOFT|PUSHED)_FEELINGS = new Set\(\[[^\]]*\]\);", PANEL))
@@ -45,7 +46,7 @@ const humanised = (s) => s;  // the clause is already short and plain here
 const CLAUSE_PITCH = {{ question: 1.2, exclaim: 0.9, lead: 0.4, stop: -0.8 }};
 {helpers}
 {_fn(PANEL, "shape")}
-const cfg = {{ intensity: 0.7, humanise: true, pace: 1, pitch: 0, breath: 0 }};
+const cfg = {{ intensity: {intensity}, humanise: {str(humanise).lower()}, pace: 1, pitch: 0, breath: 0 }};
 console.log(JSON.stringify(shape({clause!r}, {feeling!r}, cfg, 0, false, 2)));"""
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
@@ -58,7 +59,7 @@ console.log(JSON.stringify(shape({clause!r}, {feeling!r}, cfg, 0, false, 2)));""
 def test_the_panel_mark_is_the_servers_mark(feeling):
     clause = "Aa jao?"
     shaped = _panel_shape(clause, feeling)
-    panel_lift = shaped["pitch"] - shaped["drift"]  # base is 0 for this cfg
+    panel_lift = shaped["pitch"] - shaped["drift"] - _panel_feeling_pitch(feeling)
     server = tts.clause_delivery(clause, 0, 2, tts.Delivery(emotion=feeling))
     server_lift = server.pitch - tts.clause_drift(clause, 0)
     # The per-feeling curves differ by up to ~0.08 between the layers; the
@@ -70,3 +71,22 @@ def test_the_panel_mark_is_the_servers_mark(feeling):
 def test_the_boost_is_gone():
     shape = _fn(PANEL, "shape")
     assert "(0.5 + intensity)" not in shape
+
+
+def _panel_feeling_pitch(feeling: str) -> float:
+    start = PANEL.index(f"    {feeling}: {{")
+    block = PANEL[start:PANEL.index("\n    },", start)]
+    return float(re.search(r"[ ,]pitch:\s*(-?[\d.]+)", block).group(1))
+
+
+@pytest.mark.parametrize("feeling", ["seductive", "sad", "focused", "annoyed"])
+def test_the_feeling_height_is_the_shared_number(feeling):
+    """`EMOTION_PITCH` is the panel's `pitch` field; intensity is not part of it."""
+    shaped = _panel_shape("Aa jao?", feeling, humanise=False)
+    base = shaped["pitch"] - shaped["drift"]  # contour is 0 with humanise off
+    assert base == pytest.approx(_panel_feeling_pitch(feeling), abs=0.001)
+
+
+def test_the_character_intensity_does_not_move_the_pitch():
+    shapes = [_panel_shape("Aa jao?", "sad", intensity=i) for i in (0.4, 1.0)]
+    assert shapes[0]["pitch"] == pytest.approx(shapes[1]["pitch"], abs=0.001)

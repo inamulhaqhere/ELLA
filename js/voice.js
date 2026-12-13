@@ -726,7 +726,7 @@
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
     const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
     const pace = clamp((cfg.pace || 1) * (profile.pace || 1) * decay * jitter * bend, 0.6, 1.4);
-    const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0) * intensity;
+    const base = (cfg.pitch || 0) * 0.5 + (profile.pitch || 0);
     const contour = human ? clausePitchOffset(clause, index, isLast, emo) : 0;
     // The character's and feeling's own pitch is a fraction; the contour is
     // semitones. The sum is what the server reads as `Delivery.pitch` and what
