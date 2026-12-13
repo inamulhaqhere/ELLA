@@ -405,6 +405,16 @@ const EMOTION_GAIN: Record<string, number> = {
   sad: 0.8, happy: 1.02,
 };
 
+/* The feeling each character speaks in when a clause carries none: the panel's
+   `CHARACTERS[name].emotion`, which `shape()` falls back to
+   (`EMOTIONS[emo] || EMOTIONS.warm`). The phone read a neutral clause as no
+   feeling at all, so Night lost seductive's loudness (0.72), breath and height
+   and that line came out at a flat 1.0, further from the microphone than the
+   panel's. */
+const CHARACTER_FEELING: Record<Character, string> = {
+  night: "seductive", warm: "warm", studio: "focused", playful: "playful",
+};
+
 /* A feeling also sits at its own baseline pitch, the same numbers as
    EMOTIONS[feeling].pitch in js/voice.js: tired and sad lower, excited higher.
    Without it the phone said a tired line at the same height as a neutral one. */
@@ -550,7 +560,7 @@ function humanised(text: string): string {
 }
 
 function contour(index: number, total: number, clause: string, character: Character,
-                 next = "") {
+                 next = "", overall = "") {
   /* `"Aa jao?"` closes on the quote, not the mark: without this strip a quoted
      question was read as a statement (same rule as spoken_tail in server/tts.py). */
   const said = clause.trim().replace(/[)\]"'”’»]+$/, "");
@@ -565,7 +575,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const spoken = humanised(said);
   const trailing = /…$|\.\.\.$/.test(spoken);
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
-  const feeling = detectEmotion(clause) ?? "";
+  const feeling = detectEmotion(clause) || overall || CHARACTER_FEELING[character] || "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
   const gain = clauseGain(said, index, last) * feelingGain;
   const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
@@ -915,16 +925,19 @@ export async function speak(text: string, style: string) {
   if (graph?.ctx.state === "suspended") { try { await graph.ctx.resume(); } catch { /* needs a tap */ } }
 
   let prefetch: Promise<AudioBuffer | null> | null = null;
+  /* The panel's `overall`: a feeling anywhere in the reply carries into a
+     clause that has none of its own, before the character's own stands in. */
+  const overall = detectEmotion(parts.join(" ")) ?? "";
   for (let i = 0; i < parts.length; i++) {
     if (mine !== stopFlag) return;
-    const c = contour(i, parts.length, parts[i], character, parts[i + 1] ?? "");
+    const c = contour(i, parts.length, parts[i], character, parts[i + 1] ?? "", overall);
     const previous = parts[i - 1] ?? "";
     const next = parts[i + 1] ?? "";
     if (serverUsable()) {
       try {
         const audio = await (prefetch ?? fetchClause(parts[i], character, c.delivery, previous, next));
         if (i + 1 < parts.length) {
-          const n = contour(i + 1, parts.length, parts[i + 1], character, parts[i + 2] ?? "");
+          const n = contour(i + 1, parts.length, parts[i + 1], character, parts[i + 2] ?? "", overall);
           prefetch = fetchClause(parts[i + 1], character, n.delivery, parts[i], parts[i + 2] ?? "");
         } else {
           prefetch = null;
