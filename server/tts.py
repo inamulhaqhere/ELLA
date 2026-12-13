@@ -407,13 +407,32 @@ def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Prese
     return _apply(character, delivery)
 
 
+# Google key arrives as GEMINI_API_KEY (the panel saves it there) or under the
+# AI Studio name the Vault uses.
+GOOGLE_KEY_ENVS = ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY")
+
+
+def google_keys() -> list[str]:
+    """Every Google AI Studio key that is set, the saved one first, no duplicates.
+
+    `keys.load()` lets a key typed into the panel replace the one the server was
+    started with, because typing it is the more recent act. The cost: a key saved
+    once and later revoked answered "API key not valid" for every reply, while a
+    working key sat in the environment untouched — her voice said 400 while the
+    same machine could speak. The spare keys are tried in order, as ElevenLabs's.
+    """
+    out: list[str] = []
+    for name in GOOGLE_KEY_ENVS:
+        value = os.environ.get(name, "").strip()
+        if value and value not in out:
+            out.append(value)
+    return out
+
+
 def google_key() -> str:
     """Google AI Studio key under any of the names people actually paste it as."""
-    for name in ("GEMINI_API_KEY", "GOOGLE_AI_STUDIO_KEY", "GOOGLE_API_KEY", "ELLA_GEMINI_KEY"):
-        value = os.environ.get(name, "").strip()
-        if value:
-            return value
-    return ""
+    keys = google_keys()
+    return keys[0] if keys else ""
 
 
 def providers() -> list[tuple[str, bool]]:
@@ -898,16 +917,41 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
 
 def _vendor_why(r: httpx.Response) -> str:
     """The vendor's own words for a refused call: "quota_exceeded — 3 credits
-    remaining" tells the owner what to do, "HTTPStatusError" does not."""
+    remaining" tells the owner what to do, "HTTPStatusError" does not.
+
+    Two shapes: MiniMax and the rest answer `{"detail": …}`; Google answers
+    `{"error": {"message": …}}`. The panel's own Google branch reads exactly
+    that (`json.error.message` in js/voice.js), so a spent free tier said
+    "400 Bad Request" on the server and its real sentence on the panel.
+    """
     try:
-        detail = (r.json() or {}).get("detail")
+        body = r.json() or {}
     except ValueError:
         return ""
+    detail = body.get("detail")
     if isinstance(detail, dict):
         return str(detail.get("message") or detail.get("code") or "")[:160]
     if isinstance(detail, str):
         return detail[:160]
+    error = body.get("error")
+    if isinstance(error, dict):
+        return str(error.get("message") or error.get("status") or "")[:160]
+    if isinstance(error, str):
+        return error[:160]
     return ""
+
+
+def _raise_vendor(r: httpx.Response) -> None:
+    """Raise, with the vendor's own sentence when it refused the call."""
+    try:
+        r.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        why = _vendor_why(r)
+        if not why:
+            raise
+        code = exc.response.status_code if exc.response is not None else "?"
+        raise httpx.HTTPStatusError(f"{why} (HTTP {code})",
+                                    request=exc.request, response=exc.response) from exc
 
 
 MINIMAX_EMOTIONS = frozenset({"happy", "sad", "angry", "fearful", "disgusted",
@@ -1637,11 +1681,23 @@ async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
             "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": voice}}},
         },
     }
-    r = await client.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": google_key(), "content-type": "application/json"},
-        json=body, timeout=30.0)
-    r.raise_for_status()
+    # An empty slot keeps the old single attempt when no key is set: a fake
+    # client still answers, and a real Google answers "API key not valid".
+    keys = google_keys() or [""]
+    r = None
+    for key in keys:
+        r = await client.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            headers={"x-goog-api-key": key, "content-type": "application/json"},
+            json=body, timeout=30.0)
+        if r.status_code not in (400, 401, 403):
+            break
+        # Only a key the vendor blamed moves on; a rejected voice name or a
+        # spend limit would fail the same way on the next key.
+        why = _vendor_why(r).lower()
+        if r.status_code == 400 and "api key" not in why and "credential" not in why:
+            break
+    _raise_vendor(r)
     data = r.json()
     parts = (((data.get("candidates") or [{}])[0].get("content") or {}).get("parts") or [])
     for part in parts:
@@ -1704,7 +1760,7 @@ async def _cartesia(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
                                    "Cartesia-Version": "2024-06-10",
                                    "content-type": "application/json"},
                           json=body, timeout=25.0)
-    r.raise_for_status()
+    _raise_vendor(r)
     if not r.content:
         raise RuntimeError("empty audio")
     return r.content
