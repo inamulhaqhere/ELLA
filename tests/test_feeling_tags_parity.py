@@ -16,7 +16,6 @@ import json
 import pathlib
 import re
 import subprocess
-import shutil
 
 import pytest
 
@@ -60,8 +59,6 @@ def test_the_hash_is_the_panels_hash():
     Hashing code points instead sent an emoji line to a different tag than the
     panel chose for it.
     """
-    if not shutil.which("node"):
-        pytest.skip("node is not installed")
     lines = ["Aa jao?", "Main tumse pyar karti hoon.", "Kya baat hai 😄",
              "नमस्ते, कैसे हो?", "Tumhe bahut miss kar rahi thi.", "Hmm..."]
     script = """
