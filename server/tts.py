@@ -377,7 +377,15 @@ def preset(name: str, delivery: Delivery | None = None, text: str = "") -> Prese
     if delivery is not None and not (delivery.emotion or "").strip() and text:
         said = infer_emotion(text)
         if said:
-            delivery = replace(delivery, emotion=said)
+            # A caller that shaped nothing gets the feeling's own tempo and
+            # breath, the numbers the panel and the phone send for it. A caller
+            # that shaped its clause keeps every number it sent.
+            shaped = {}
+            if float(delivery.pace or 1.0) == 1.0:
+                shaped["pace"] = EMOTION_PACE.get(said, 1.0)
+            if not float(delivery.breath or 0.0):
+                shaped["breath"] = EMOTION_BREATH.get(said, 0.0)
+            delivery = replace(delivery, emotion=said, **shaped)
     return _apply(PRESETS.get(key, PRESETS[DEFAULT_PRESET]), delivery)
 
 
@@ -1141,6 +1149,22 @@ EMOTION_GAIN: dict[str, float] = {
     "seductive": 0.72, "caring": 0.82, "apologetic": 0.8, "warm": 1.0,
     "playful": 1.0, "focused": 1.0, "excited": 1.05, "urgent": 1.08,
     "tired": 0.78, "annoyed": 1.02, "sad": 0.8, "happy": 1.02,
+}
+
+# A feeling's own tempo and breath, the same numbers as `EMOTIONS[*].pace` and
+# `EMOTIONS[*].breath` in js/voice.js and web/src/voice.ts. The clients fold
+# them into the delivery they send; a caller that shapes nothing (a bare
+# /api/tts, a script) got the character's flat tempo and no breath at all, so
+# the feeling the server inferred was then thrown away.
+EMOTION_PACE: dict[str, float] = {
+    "warm": 0.97, "seductive": 0.9, "playful": 1.04, "caring": 0.93,
+    "focused": 1.02, "excited": 1.08, "apologetic": 0.92, "urgent": 1.14,
+    "sad": 0.9, "happy": 1.04, "tired": 0.86, "annoyed": 1.02,
+}
+EMOTION_BREATH: dict[str, float] = {
+    "warm": 0.4, "seductive": 0.72, "playful": 0.3, "caring": 0.55,
+    "focused": 0.2, "excited": 0.25, "apologetic": 0.5, "urgent": 0.15,
+    "sad": 0.6, "happy": 0.3, "tired": 0.75, "annoyed": 0.25,
 }
 
 # A bracket is a direction for ElevenLabs and a parenthesis is one for MiniMax;
