@@ -9,8 +9,9 @@ only faithful conversion is 2^(semitones / 12). The panel used
 fallback bent every line several times harder than ElevenLabs or MiniMax were
 told to.
 
-The phone's browser voice keeps its own ratio-space scheme (0.9 / 1.12 / 1.02
-around 1) and is deliberately left alone.
+The phone's browser voice uses the same conversion: its `c.delivery.pitch` is
+already in semitones, so it adds the character height and converts once
+(`tests/test_phone_browser_pitch.py`).
 """
 import math
 import pathlib

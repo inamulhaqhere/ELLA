@@ -2345,7 +2345,7 @@ def test_the_phone_hears_each_feelings_height():
     assert len(panel_pitch) == 12 and hud_pitch == panel_pitch, (panel_pitch, hud_pitch)
     # And the phone applies it, in the audio path and the browser fallback.
     assert "EMOTION_PITCH[feeling]" in hud
-    assert "EMOTION_PITCH[c.delivery.emotion]" in hud
+    assert "Math.pow(2, (c.delivery.pitch ?? 0) / 12)" in hud
 
 
 def test_the_server_voice_hears_a_feelings_height():
@@ -3009,8 +3009,8 @@ def test_a_fed_up_line_does_not_sigh_away():
 
     assert "const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;" in phone
     assert "last ? settle : 0" in phone
-    assert ("c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0"
-            in phone)
+    # The browser fallback now reads that settled mark from the delivery itself.
+    assert "Math.pow(2, (c.delivery.pitch ?? 0) / 12)" in phone
 
     annoyed = tts.clause_delivery("Bas bas ho gaya.", 1, 2,
                                   tts.Delivery(emotion="annoyed"))
@@ -3121,7 +3121,7 @@ def test_two_identical_sentences_are_not_one_note():
     assert "function clauseDrift(text, index)" in panel
     assert "function clauseDrift(text: string, index: number)" in phone
     assert "pitch: shaped.pitch," in panel
-    assert "clauseDrift(clause, index) * 0.35" in phone
+    assert "contour * arc + clauseDrift(clause, index)" in phone
     assert "browserClause(parts[i], character, c, i)" in phone
 
     a = tts.clause_drift("Theek hai.", 0)

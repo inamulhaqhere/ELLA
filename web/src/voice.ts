@@ -821,13 +821,14 @@ function browserClause(clause: string, style: Character, c: ReturnType<typeof co
        Reading `c.rate` alone left a tired or an urgent line at the mark's pace,
        so the phone's browser voice had no feeling in its tempo at all. */
     u.rate = clamp(characterPace * c.delivery.pace, 0.6, 1.5);
-    u.pitch = Math.pow(2, CHARACTER_HEIGHT[style] / 12)
-      + (c.question ? 0.08 : c.exclaim ? 0.06 : c.last && !CLIPPED_FEELINGS.has(c.delivery.emotion) ? -0.06 : 0)
-      // The same feeling height as the audio paths, scaled for a 0..2 pitch, and
-      // the same small drift clause to clause (clause_drift) so two identical
-      // sentences are not said on one note.
-      + (EMOTION_PITCH[c.delivery.emotion] ?? 0) * 0.35
-      + clauseDrift(clause, index) * 0.35;
+    /* The panel's own conversion: `2^(clause semitones / 12) * 2^(height / 12)`.
+       `c.delivery.pitch` is already in semitones — the feeling's height, the
+       clause's mark scaled by the arc and the drift — so it multiplies in
+       exactly as the panel's `shaped.pitch` does. It used to be added as flat
+       ratio offsets (`+ 0.08`, `feeling * 0.35`, `drift * 0.35`), which made a
+       sad line drop about 0.6 semitones deeper here than anywhere else and let
+       the mark lift every clause by the same amount, arc or no arc. */
+    u.pitch = Math.pow(2, CHARACTER_HEIGHT[style] / 12) * Math.pow(2, (c.delivery.pitch ?? 0) / 12);
     u.volume = Math.min(1, c.gain);
     const want = pickBrowserVoice(s.lang);
     if (want) u.voice = want;
