@@ -2319,7 +2319,7 @@ def test_a_closing_question_keeps_its_pace_everywhere():
     assert "!question" in decay and "!lead" in decay
     # The other two already order the marks ahead of the settle; keep them there.
     assert "1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last" in server
-    assert "question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1" in hud
+    assert "question ? 1.03 : exclaim ? 1.05 : COLON_END.test(said) ? 0.98 : last ? 0.9 : 1" in hud
     # A closing statement still softens on the panel, by the server's tenth.
     assert "? 0.9 : 1" in decay
 
@@ -3239,7 +3239,7 @@ def test_a_closing_line_slows_by_a_tenth_everywhere():
 
     assert "!exclaim && !question && !lead ? 0.9 : 1;" in panel
     assert "? 0.96 : 1;" not in panel
-    assert 'const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;' in phone
+    assert 'const rate = question ? 1.03 : exclaim ? 1.05 : COLON_END.test(said) ? 0.98 : last ? 0.9 : 1;' in phone
 
     base = tts.Delivery(pace=1.0)
     last = tts.clause_delivery("Theek hai.", 2, 3, base)

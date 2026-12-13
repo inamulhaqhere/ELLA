@@ -578,7 +578,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const feeling = detectEmotion(clause) || overall || CHARACTER_FEELING[character] || "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
   const gain = clauseGain(said, index, last) * feelingGain;
-  const rate = question ? 1.03 : exclaim ? 1.05 : last ? 0.9 : 1;
+  const rate = question ? 1.03 : exclaim ? 1.05 : COLON_END.test(said) ? 0.98 : last ? 0.9 : 1;
   /* A question lifts, an exclamation lifts and runs on, a closing line settles
      and slows, a short line is said softer — the same moves a person makes
      across one reply. The energy curve is the shared one (`clauseArc`). */
