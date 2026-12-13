@@ -904,7 +904,11 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                   # line is said outside her preview sentence; each is long enough
                   # to clear the two-point floor alone.
                   "tum pasand ho", "mohabbat", "baahon mein", "kareeb aao",
-                  "mujhe pasand ho", "tum bahut special"),
+                  "mujhe pasand ho", "tum bahut special",
+                  # English affection was nearly absent from the tables: these
+                  # are the sentences an English line actually uses.
+                  "i really like you", "you look beautiful", "hold me", "i miss us",
+                  "mean a lot to me", "i need you"),
     "caring": ("aram", "thak gaye", "thak lag", "thak rahe", "thak lage", "pani pi", "so jao", "khana kha", "bhookh", "take care", "tired",
                "rest well", "breathe", "ghabrao mat", "tension mat", "fikr mat", "main hoon na",
                "koi baat nahi", "ro mat", "honsla", "sambhal jaoge",
@@ -918,7 +922,8 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
                "care", "eat", "hurt", "okay", "rest", "sleep", "water",
                # "Apna khayal rakho" and "main tumhare saath hoon" are the two
                # things said when someone is low; neither cleared the floor.
-               "apna khayal", "khayal rakho", "saath hoon"),
+               "apna khayal", "khayal rakho", "saath hoon",
+               "here for you", "get some rest", "worried about you", "need a hug"),
     "playful": ("haha", "mazaa", "mazedaar", "joke", "kya baat", "wah wah", "acha joke", "plot twist",
                 "cool", "fun", "game", "guess", "nice"),
     "excited": ("zabardast", "shabash", "ho gaya", "finally", "great", "amazing", "perfect", "well done",
@@ -948,7 +953,9 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             # "Kuch bura ho gaya" hit the generic happy "ho gaya" and came out
             # cheerful; the phrase beats it. "Udaas hoon" was one point short.
             "akela hoon", "akela feel", "kami mehsoos", "rula diya",
-            "bura ho gaya", "udaas hoon", "udas hoon"),
+            "bura ho gaya", "udaas hoon", "udas hoon",
+            "i feel so alone", "nobody cares", "feel invisible", "that really hurt",
+            "it hurts so much", "i feel nothing", "done with this", "take it anymore"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
               "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga",
               "good news", "kitna pyaara"),
