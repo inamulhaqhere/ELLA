@@ -45,3 +45,11 @@ def test_the_body_carries_the_feelings_emotions():
 def test_a_line_with_no_feeling_sends_no_steering():
     plain = tts.preset("warm", tts.Delivery(emotion=""))
     assert "__experimental_controls" not in tts.cartesia_body("Theek hai.", plain)
+
+
+def test_the_panel_puts_it_where_cartesia_reads_it():
+    """Top-level `emotion` is ignored by Cartesia; the panel now uses the
+    server's `__experimental_controls` field."""
+    text = PANEL.read_text()
+    assert "body.__experimental_controls = { emotion: shaped.profile.cartesia };" in text
+    assert "emotion: shaped.profile.cartesia," not in text

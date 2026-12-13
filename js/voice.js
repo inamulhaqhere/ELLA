@@ -1294,8 +1294,13 @@
           speed: clamp(shaped.pace, 0.7, 1.2),
           volume: 1.0,
         },
-        emotion: shaped.profile.cartesia,
       };
+      // Cartesia reads emotion steering under `__experimental_controls`, the
+      // field the server's `cartesia_body()` uses; sent at the top level it was
+      // ignored, so a line steered here came back emotionally neutral.
+      if (shaped.profile.cartesia && shaped.profile.cartesia.length) {
+        body.__experimental_controls = { emotion: shaped.profile.cartesia };
+      }
       const url = 'https://api.cartesia.ai/tts/bytes';
       const res = proxy
         ? await proxyRequest({ provider, url, body })
