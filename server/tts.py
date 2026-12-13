@@ -38,6 +38,7 @@ class Preset:
     said: str = ""           # the client's own word for the feeling, before mapping
     clause_pitch: float = 0.0  # the clause's own lift, semitones, before the height
     clause_breath: float = 0.0  # the clause's own closeness, 0..1, as shaped
+    base: str = ""  # the character's own feeling, for a line that carries none
 
 
 @dataclass(frozen=True)
@@ -313,19 +314,27 @@ def eleven_settings(p: Preset, model: str) -> dict:
 # lower stability lets the model breathe and vary, higher style pushes expression.
 PRESETS: dict[str, Preset] = {
     "night":   Preset(stability=0.32, similarity=0.82, style=0.62, speed=0.92, pitch=-2, volume=1.0,
-                      emotion=["whisper", "calm"], softening=0.62),
+                      emotion=["whisper", "calm"], softening=0.62, base="seductive"),
     "warm":    Preset(stability=0.45, similarity=0.80, style=0.45, speed=0.97, pitch=0,   volume=1.0,
-                      emotion=["happy"], softening=0.35),
+                      emotion=["happy"], softening=0.35, base="warm"),
     "studio":  Preset(stability=0.60, similarity=0.85, style=0.25, speed=1.00, pitch=0,   volume=1.0,
-                      emotion=["calm"], softening=0.10),
+                      emotion=["calm"], softening=0.10, base="focused"),
     "playful": Preset(stability=0.38, similarity=0.78, style=0.72, speed=1.06, pitch=2,   volume=1.0,
-                      emotion=["happy", "surprised"], softening=0.22),
+                      emotion=["happy", "surprised"], softening=0.22, base="playful"),
 }
 DEFAULT_PRESET = "night"
 
 # The persona names its delivery by hour (dawn/day/evening/night); those map onto
 # the four characters the audio layer actually has, so both names work.
 ALIASES = {"dawn": "studio", "day": "studio", "evening": "warm", "night": "night"}
+
+# The feeling each character speaks in when a line carries none: the panel's
+# `CHARACTERS[name].emotion`, which `shape()` falls back to
+# (`EMOTIONS[emo] || EMOTIONS.warm`). The preset's own `emotion` list is
+# MiniMax's direction word, not a feeling, so it must not stand in here —
+# it made a neutral Night line take warm's tags and a warm one say "happy".
+BASE_FEELING = {"night": "seductive", "warm": "warm",
+                "studio": "focused", "playful": "playful"}
 
 
 def clamp(value: float, low: float, high: float) -> float:
@@ -1519,7 +1528,27 @@ EMOTION_MOODS: dict[str, str] = {
 
 
 def _feeling_key(p: Preset) -> str:
-    """The feeling name both tables are keyed by, or "" when none is recognised."""
+    """The feeling name both tables are keyed by, or "" when none is recognised.
+
+    A detected feeling wins; with none, the character's own (`base`), which is
+    what the panel falls back to. The preset's `emotion` list is the provider's
+    direction word ("calm", "whisper") and is only read for a hand-built preset
+    that carries no base.
+    """
+    for name in [p.said, p.base, *(p.emotion or [])]:
+        for key in ((name or "").strip().lower(), (name or "").strip().lower().rstrip("s")):
+            if key in GEMINI_DIRECTIONS:
+                return key
+    return ""
+
+
+def _spoken_feeling(p: Preset) -> str:
+    """The feeling for a spoken direction: the line's own, or the preset's word.
+
+    Gemini's direction words are a prompt, not a mood: a character's base feeling
+    does not go here, or Night would be asked for a "breathy" voice on every
+    clause it has nothing to say about (its closeness is `softening`).
+    """
     for name in [p.said, *(p.emotion or [])]:
         for key in ((name or "").strip().lower(), (name or "").strip().lower().rstrip("s")):
             if key in GEMINI_DIRECTIONS:
@@ -1530,7 +1559,7 @@ def _feeling_key(p: Preset) -> str:
 def feeling_direction(p: Preset) -> str:
     """The feeling's own words, from GEMINI_DIRECTIONS: "in a low, breathy,
     intimate voice" for a seductive line. Empty when nothing is recognised."""
-    return GEMINI_DIRECTIONS.get(_feeling_key(p), "")
+    return GEMINI_DIRECTIONS.get(_spoken_feeling(p), "")
 
 
 def gemini_direction(p: Preset) -> str:
@@ -1539,7 +1568,7 @@ def gemini_direction(p: Preset) -> str:
     Empty when the preset has nothing to add, so a plain studio read stays a
     plain read. Otherwise it returns the sentence to put before the words.
     """
-    key = _feeling_key(p)
+    key = _spoken_feeling(p)
     said = feeling_direction(p)
     bits = [said] if said else []
     # The feeling's whole sentence follows the short one, as on the panel

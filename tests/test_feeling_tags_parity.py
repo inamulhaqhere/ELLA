@@ -83,7 +83,8 @@ console.log(JSON.stringify(lines.map((t) => ['tag', 'breath'].map((s) => api.wob
 
 
 def _preset(feeling: str) -> tts.Preset:
-    return tts.Preset(**{**tts.preset("warm").__dict__, "emotion": [feeling]})
+    fields = {k: v for k, v in tts.preset("warm").__dict__.items() if k != "base"}
+    return tts.Preset(**{**fields, "emotion": [feeling]})
 
 
 @pytest.mark.parametrize("model", ["eleven_v3", "eleven_v4", "speech-2.8-turbo"])

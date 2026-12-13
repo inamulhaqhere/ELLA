@@ -24,7 +24,9 @@ def _panel_instructions() -> dict:
 
 
 def _preset(feeling: str = "") -> "tts.Preset":
-    return dataclasses.replace(tts.PRESETS["warm"], emotion=[feeling] if feeling else [])
+    # `base` is the character's own feeling; these presets state one through
+    # `emotion`, so Warm's is cleared or it would win over the given feeling.
+    return dataclasses.replace(tts.PRESETS["warm"], emotion=[feeling] if feeling else [], base="")
 
 
 def test_every_panel_feeling_has_the_same_sentence():
