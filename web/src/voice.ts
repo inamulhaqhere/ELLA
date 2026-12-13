@@ -550,6 +550,28 @@ function clauseGain(said: string, index: number, isLast: boolean): number {
 /* The panel's humanised() move for move (js/voice.js): a comma where a person
    would draw breath inside a long clause, and a trailing softener on a very short
    line, which reads warm rather than clipped. */
+/* Deterministic micro-variation, the panel's `hash()` and `wobble()` move for
+   move: -0.5..0.5 from a string, always the same for the same line so a
+   replayed clause breathes the same way twice and the server's cache stays
+   honest. The phone had none, so every line came out at exactly the same pace
+   and every gap the same length, while the panel was never mechanically
+   identical. */
+function hash(str: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function wobble(text: string, salt: string): number {
+  const h = hash(`${salt || ""}|${text || ""}`);
+  let n = 0;
+  for (let i = 0; i < h.length; i++) n = (n * 36 + parseInt(h[i], 36)) % 10007;
+  return n / 10007 - 0.5;
+}
+
 function humanised(text: string): string {
   let s = String(text || "");
   if (s.length > 70 && !/[,;:—]/.test(s)) {
@@ -605,7 +627,8 @@ function contour(index: number, total: number, clause: string, character: Charac
        runs `clause_delivery` (only the streaming path does), so this is the only
        place the bend exists on the phone's server voice. `rate` carries the mark
        (1.03 / 1.05 / 0.9); the arc scales how far it travels. */
-    pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4),
+    pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace
+      * (1 + wobble(clause, "pace") * 0.03), 0.6, 1.4),
     /* The character's own height, halved as the panel halves it (shape():
        `(cfg.pitch || 0) * 0.5`). It was missing here, so Night was not lower than
        Playful on the phone — 0.12 semitones of character simply absent — while
@@ -882,16 +905,19 @@ function breath(g: Graph, amount: number): Promise<void> {
 }
 
 /* The silence after a clause. At a sentence end she takes a breath into it;
-   after a comma she does not. */
+   after a comma she does not. The gap is jittered and padded as the panel's
+   sleep is (`base + wobble(text, 'pause') * 40 + 20` in js/voice.js): without
+   it every gap here was exactly 20 ms shorter and always the same length. */
 async function gap(c: ReturnType<typeof contour>): Promise<void> {
   const g = ensureGraph();
+  const ms = c.pause + wobble(c.delivery.text, "pause") * 40 + 20;
   if (g && c.pause >= 290 && c.delivery.breath >= 0.35) {
     const b = breath(g, c.delivery.breath);
-    await new Promise<void>((r) => setTimeout(r, Math.max(0, c.pause - 130)));
+    await new Promise<void>((r) => setTimeout(r, Math.max(0, ms - 130)));
     await b;
     return;
   }
-  await new Promise<void>((r) => setTimeout(r, c.pause));
+  await new Promise<void>((r) => setTimeout(r, ms));
 }
 
 /* A clause that fails does not silence the server voice for the rest of the

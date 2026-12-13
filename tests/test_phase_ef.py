@@ -3093,7 +3093,7 @@ def test_the_mark_is_bent_where_the_clause_is_spoken():
 
     # The phone carries the mark and its arc itself.
     assert "const contour = question ? askLift(feeling)" in phone
-    assert "pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace, 0.6, 1.4)" in phone
+    assert 'pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace\n      * (1 + wobble(clause, "pace") * 0.03), 0.6, 1.4)' in phone
     assert "pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
 
     last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
