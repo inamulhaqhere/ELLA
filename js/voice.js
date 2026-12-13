@@ -608,7 +608,7 @@
   const QUESTION_END = /[?؟？]$/;
   const THOUGHT_END = /[.!۔।！。]$/;
   const SOFT_END = /[,;،؛]$/;
-  function pauseAfter(clause, next) {
+  function pauseAfter(clause, next, overall) {
     const s = String(clause || '').trim().replace(/[)\]"'\u2019\u201d]+$/, '');
     let ms;
     if (/…$|\.\.\.$/.test(s)) ms = 230;
@@ -622,8 +622,10 @@
     else ms = 55;
     if (OPENER.test(String(next || '').trim())) ms += 40;
     /* The feeling holds or shortens the gap: a tired or sad line hangs, an
-       excited one runs on. Mirrors FEELING_PAUSE in web/src/voice.ts. */
-    ms *= PAUSE_FEELING[detectEmotion(clause) || ''] || 1;
+       excited one runs on. The clause's own first, then the reply's — the
+       phone's `detectEmotion(clause) || overall` — so a clause with no cue of
+       its own still hangs inside a tired reply instead of snapping on. */
+    ms *= PAUSE_FEELING[detectEmotion(clause) || overall || ''] || 1;
     return clamp(Math.round(ms), 40, 420);
   }
 
@@ -1630,7 +1632,7 @@
              frames used to be scheduled 40 ms apart, so on this path her
              sentences ran together while the same reply read from a buffer
              breathed at the full stops. */
-          const gap = prevClause ? pauseAfter(prevClause, msg.clause || '') : 0;
+          const gap = prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0;
           const at = Math.max(ctx.currentTime + 0.04, nextStart + gap / 1000);
           /* Loudness per clause, which the buffered path gets from
              setClauseLevel: a soft line came out as loud as an excited one on
@@ -1847,7 +1849,7 @@
 
       if (cfg.humanise && i < shapedClauses.length - 1) {
         // punctuation sets the breath, and the same line keeps the same rhythm
-        const base = pauseAfter(shaped.text, shapedClauses[i + 1].text);
+        const base = pauseAfter(shaped.text, shapedClauses[i + 1].text, emotion);
         await sleep(base + wobble(shaped.text, 'pause') * 40 + 20);
       }
     }

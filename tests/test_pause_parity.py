@@ -85,3 +85,35 @@ def test_the_phone_holds_what_a_person_holds(clause, next_clause, expected):
     """The panel's documented numbers, spelled out once."""
     i = PAIRS.index((clause, next_clause))
     assert _gaps(PHONE)[i] == expected
+
+
+REPLY = "Chal theek hai, dekh leti hoon. Thak gayi hoon yaar."
+FIRST_CLAUSE = "Chal theek hai, dekh leti hoon"
+SECOND_CLAUSE = "Thak gayi hoon yaar."
+
+
+def _gaps_feeling(src: str, feeling: str) -> list:
+    """The same run with the reply's feeling in force, the phone's
+    `pauseAfter(clause, next, overall)` with `overall` from the whole reply."""
+    tables = "\n".join(re.findall(
+        r"const (?:PAUSE_FEELING|FEELING_PAUSE)(?:: Record<string, number>)? = \{[\s\S]*?\};",
+        src)).replace(": Record<string, number>", "")
+    script = ("const clamp = (v, a, b) => Math.max(a, Math.min(b, v));\n"
+              + tables + "\n"
+              "const detectEmotion = (s) => s.includes('Thak gayi') ? 'tired' : '';\n"
+              + _regexes(src) + "\n" + _body(src, "pauseAfter") + "\n"
+              + "const pairs = " + json.dumps([(FIRST_CLAUSE, SECOND_CLAUSE)]) + ";\n"
+              + "console.log(JSON.stringify(pairs.map(p => pauseAfter(p[0], p[1], "
+              + json.dumps(feeling) + "))));")
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_a_cueless_clause_hangs_inside_a_feeling_reply_on_both_layers():
+    """The clause carries no cue of its own, so the reply's tired must hold the
+    gap on the panel the way the phone's `|| overall` always did: 55 -> 71."""
+    tired = round(55 * 1.3)
+    assert _gaps_feeling(PHONE, "tired") == [tired]
+    assert _gaps_feeling(PANEL, "tired") == [tired]
+    assert _gaps_feeling(PANEL, "") == [55]

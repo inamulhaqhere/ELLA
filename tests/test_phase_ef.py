@@ -1576,10 +1576,10 @@ def test_the_streamed_voice_leaves_the_same_gap_as_the_buffered_one():
     src = (root / "js" / "voice.js").read_text()
     stream = src.split("async function streamEleven(", 1)[1].split("async function speak(", 1)[0]
     assert "let prevClause = '';" in stream
-    assert "const gap = prevClause ? pauseAfter(prevClause, msg.clause || '') : 0;" in stream
+    assert "const gap = prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0;" in stream
     assert "nextStart + gap / 1000" in stream
     # The buffered path keeps its own gap, from the same function.
-    assert "const base = pauseAfter(shaped.text, shapedClauses[i + 1].text);" in src
+    assert "const base = pauseAfter(shaped.text, shapedClauses[i + 1].text, emotion);" in src
     # The gap is computed from the clause text the server puts on every frame.
     server = (root / "server" / "tts.py").read_text()
     assert '"clause": piece' in server
@@ -2387,7 +2387,7 @@ def test_a_feeling_sets_how_long_she_breathes():
     assert panel_table["tired"] > 1 > panel_table["excited"]
     assert panel_table["sad"] > panel_table["playful"]
     # The gap is scaled, not replaced, and both paths apply it.
-    assert "ms *= PAUSE_FEELING[detectEmotion(clause) || ''] || 1;" in panel
+    assert "ms *= PAUSE_FEELING[detectEmotion(clause) || overall || ''] || 1;" in panel
     assert "FEELING_PAUSE[feeling] ?? 1" in hud
     # The clamp was raised so a held sad gap is not cut back to a comma's length.
     assert "return clamp(Math.round(ms), 40, 420);" in panel
