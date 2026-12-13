@@ -18,7 +18,8 @@ def test_the_numbers_reach_the_instruction():
     text = tts.openai_instructions(p, "playfully, with a smile you can hear")
     assert f"Pace {p.speed:.2f}x" in text and "Pace 1.00x" not in text
     assert f"pitch {'+' if p.clause_pitch > 0 else ''}{p.clause_pitch:.2f}" in text
-    assert "Delivery: playfully" in text
+    assert text.startswith(tts.FEELING_INSTRUCTIONS[tts._feeling_key(p)])
+    assert "Delivery:" not in text
 
 
 def test_a_slowed_clause_tells_the_model_so():

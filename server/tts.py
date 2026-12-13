@@ -1275,6 +1275,27 @@ def _pcm_to_wav(pcm: bytes, rate: int = 24000, channels: int = 1) -> bytes:
     return header + b"data" + struct.pack("<I", len(pcm)) + pcm
 
 
+# The panel's own OpenAI steer (`js/voice.js`, EMOTIONS[*].instructions): one
+# full direction per feeling, in the same words the panel's direct call sends.
+# A server clause used to get only the short "Delivery: in a low, breathy,
+# intimate voice." phrase, so the default path steered the steerable model far
+# more thinly than the panel did — the same feeling, two different actors.
+FEELING_INSTRUCTIONS = {
+    "warm": "Warm, low and unhurried. Speak like someone who is glad you walked in — close, easy, a little smiling.",
+    "seductive": "Intimate and slow, close to the microphone. Breathy consonants, long vowels, small pauses that let the room breathe. Never theatrical — restrained is what makes it land.",
+    "playful": "Light, quick, amused — a smile you can hear. Little upward lifts at the end of phrases.",
+    "caring": "Gentle and steady, the way you talk to someone tired. Slow the last two words of every sentence.",
+    "focused": "Crisp, low, efficient. No filler, no lift at the end. Confident and level.",
+    "excited": "Bright and quick with real energy behind it — the voice of someone who found something good.",
+    "apologetic": "Quiet and sincere, slightly slower, trailing off at the end. Say it plainly — no performance.",
+    "urgent": "Fast, tight, front-loaded. Hit the important word first and keep the rest short.",
+    "sad": "Quiet, slow and low, with a little space around the words. Nothing bright in it.",
+    "happy": "Warm and bright, a real smile behind it, quickening slightly towards the end.",
+    "tired": "Slow and heavy, the words arriving a little late, air going out of the line.",
+    "annoyed": "Flat and clipped, an irritated edge held back, no brightness at all.",
+}
+
+
 def openai_instructions(p: Preset, feeling: str = "") -> str:
     """The steerable model's direction, with the panel's numbers in words.
 
@@ -1292,6 +1313,14 @@ def openai_instructions(p: Preset, feeling: str = "") -> str:
             f"{'+' if lift > 0 else ''}{lift:.2f}.")
     humanise = (" Take small audible breaths at commas; "
                 "let the last words of a sentence soften.")
+    # The panel steers the same model with the feeling's whole sentence; with no
+    # feeling at all it uses warm's (`EMOTIONS[emo] || EMOTIONS.warm`). Only a
+    # feeling the panel has no entry for (curious, thoughtful) keeps the short
+    # Delivery phrase.
+    key = _feeling_key(p)
+    said = FEELING_INSTRUCTIONS.get(key) or (FEELING_INSTRUCTIONS["warm"] if not key else "")
+    if said:
+        return said + pace + (humanise if p.softening > 0.02 else "")
     return (
         "Speak as a close, warm female assistant. Low and unhurried, soft breath "
         "between phrases, expressive but never theatrical. "
