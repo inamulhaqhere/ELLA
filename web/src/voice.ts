@@ -508,8 +508,9 @@ function pauseAfter(clause: string, next: string, feeling: string): number {
    closing line. Without it two identical sentences are said at one pitch. */
 function clauseDrift(text: string, index: number) {
   let h = 0;
-  const s = String(text || "").slice(0, 120);
-  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+  // Code points, the server's own loop: see the note in js/voice.js.
+  const s = Array.from(String(text || "")).slice(0, 120);
+  for (let i = 0; i < s.length; i++) h = (h * 31 + (s[i].codePointAt(0) ?? 0)) % 997;
   return (h / 997 - 0.5) * 0.36 + (index % 2 ? 0.05 : -0.05);
 }
 

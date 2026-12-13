@@ -574,8 +574,12 @@
      read-not-said tell. */
   function clauseDrift(text, index) {
     let h = 0;
-    const s = String(text || '').slice(0, 120);
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
+    /* Counted in code points, the server's `for ch in text[:120]`: a clause with
+       a mark in it ("Theek hai yaar 😊") was one surrogate pair here and one
+       character there, so the drift that keeps her off one flat note came out
+       -0.2217 on the panel against -0.1419 on the server for the same line. */
+    const s = Array.from(String(text || '')).slice(0, 120);
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s[i].codePointAt(0)) % 997;
     return (h / 997 - 0.5) * 0.36 + (index % 2 ? 0.05 : -0.05);
   }
 
