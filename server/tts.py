@@ -1191,6 +1191,15 @@ EMOTION_BREATH: dict[str, float] = {
     "focused": 0.2, "excited": 0.25, "apologetic": 0.5, "urgent": 0.15,
     "sad": 0.6, "happy": 0.3, "tired": 0.75, "annoyed": 0.25,
 }
+# How close each character is said: `CHARACTERS[*].breath` in js/voice.js and
+# `CHARACTER_DELIVERY[*].breath` in web/src/voice.ts. The panel mixes it with the
+# feeling's breath (`cfg.breath * 0.6 + profile.breath * 0.6`) and sends the sum
+# with the clause; the streamed caller sends text and style only, so the
+# character's half reached nobody and a Night answer was said from across the
+# room.
+CHARACTER_BREATH: dict[str, float] = {
+    "night": 0.78, "warm": 0.45, "studio": 0.22, "playful": 0.30,
+}
 # The feeling's own height in semitones, `profile.pitch` in js/voice.js. The
 # panel adds it to a clause's marks before sending; a caller that shaped nothing
 # never sent it, so a sad line sat at the character's height instead of sinking
@@ -2004,7 +2013,8 @@ def spoken_tail(text: str) -> str:
 
 
 def clause_delivery(piece: str, index: int, total: int,
-                    base: Delivery | None = None) -> Delivery:
+                    base: Delivery | None = None,
+                    character: str = "") -> Delivery:
     """How one clause of a reply is said, from its place in the reply.
 
     The HUD shapes the same way client-side (shape() in js/voice.js) so a stream
@@ -2034,6 +2044,21 @@ def clause_delivery(piece: str, index: int, total: int,
              * (0.97 if short else 1.0))
     pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
     emotion = (d.emotion or "").strip() or infer_emotion(text)
+    # The feeling's own tempo, `EMOTIONS[*].pace`. The panel sends it as the
+    # clause's pace over the character's (`shaped.pace / cfg.pace`), so a caller
+    # that shaped nothing dropped it and a tired line moved at the character's
+    # clock. Only an unshaped pace takes it, so a client that already folded it
+    # in is never slowed twice.
+    key = ALIASES.get((character or "").strip().lower(), (character or "").strip().lower())
+    # With no feeling in the line the character's own stands in, the panel's
+    # `detectEmotion(text) || cfg.emotion`; the preset's backfill cannot supply it
+    # any more now that this function fills the pace and breath itself.
+    felt = emotion or BASE_FEELING.get(key, "")
+    if float(d.pace or 1.0) == 1.0:
+        pace *= EMOTION_PACE.get(felt, 1.0)
+    base_breath = (float(d.breath) if d.breath
+                   else CHARACTER_BREATH.get(key, 0.0) * 0.6
+                   + EMOTION_BREATH.get(felt, 0.0) * 0.6)
     # A question lifts, but not by the same amount whatever she is feeling: a
     # tired or sad question rises barely at all, an excited one nearly sings. The
     # lift used to be a flat 1.2 semitones for every feeling.
@@ -2066,13 +2091,13 @@ def clause_delivery(piece: str, index: int, total: int,
     # in js/voice.js, the same line in web/src/voice.ts). It used to be added flat,
     # so the streamed answer stood at one distance from the listener while the
     # browser voices moved in and back across the reply.
-    breath = (float(d.breath or 0.0) * arc * (1.12 if last else 1.0)
+    breath = (base_breath * arc * (1.12 if last else 1.0)
               + (0.30 if trailing else 0.0)
-              + (0.20 if emotion in SOFT_EMOTIONS else 0.0)
+              + (0.20 if felt in SOFT_EMOTIONS else 0.0)
               # A clipped line stays where it is: it was pushed back with the
               # excited ones, so an irritated remark arrived from across the room.
-              - (0.05 if emotion in CLIPPED_EMOTIONS
-                 else 0.20 if exclaim or emotion in PUSHED_EMOTIONS else 0.0)
+              - (0.05 if felt in CLIPPED_EMOTIONS
+                 else 0.20 if exclaim or felt in PUSHED_EMOTIONS else 0.0)
               + (0.10 if short and not exclaim else 0.0)
               + (0.12 if last else 0.0))
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),
@@ -2119,7 +2144,8 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         spoken = clause_softener(clause_breath(piece))
         try:
             audio, provider = await synthesize(spoken, style,
-                                               clause_delivery(piece, index, len(parts), delivery), ctx,
+                                               clause_delivery(piece, index, len(parts), delivery,
+                                                               character=style), ctx,
                                                prefer=speaker)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
