@@ -52,6 +52,28 @@ def test_the_words_that_used_to_disagree_land_on_the_same_feeling():
         assert tts.infer_emotion(line) == feeling, line
 
 
+def test_error_belongs_to_focused_in_every_table():
+    """Two feelings hearing "error" made a mixed line land on neither.
+
+    The panel carried it under urgent as well as focused, so "abhi error dekho"
+    was urgent on the panel (urgent 2, focused 1) and feeling-less through the
+    server and the phone, where both cues tie at one and a tie is no feeling.
+    The panel now lists it under focused only.
+    """
+    panel = _panel_cues()
+    assert "error" in panel["focused"]
+    for feeling, cues in panel.items():
+        if feeling != "focused":
+            assert "error" not in cues, feeling
+    for feeling, cues in tts.EMOTION_CUES.items():
+        if feeling != "focused":
+            assert "error" not in cues, feeling
+    phone = (PANEL.parents[1] / "web" / "src" / "voice.ts").read_text()
+    for feeling, words in re.findall(r"\n  ([a-z]+): \[([^\]]*)\]", phone):
+        if feeling != "focused":
+            assert '"error"' not in words, feeling
+
+
 def test_a_bare_sorry_is_one_apology_in_both_client_tables():
     """A second copy under caring split the score, so a lone "sorry" said nothing.
 
