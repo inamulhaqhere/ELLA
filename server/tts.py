@@ -945,7 +945,10 @@ EMOTION_CUES: dict[str, tuple[str, ...]] = {
             "afsos", "o", "dukh", "bura hua", "dil dukha", "laga", "miss you",
             # "Bahut akela feel ho raha hai": the bare "akela" was one point and
             # never reached the floor, so the line was read in her neutral voice.
-            "akela hoon", "akela feel", "kami mehsoos", "rula diya"),
+            # "Kuch bura ho gaya" hit the generic happy "ho gaya" and came out
+            # cheerful; the phrase beats it. "Udaas hoon" was one point short.
+            "akela hoon", "akela feel", "kami mehsoos", "rula diya",
+            "bura ho gaya", "udaas hoon", "udas hoon"),
     "happy": ("khush", "khushi", "acha laga", "mubarak", "so happy", "bahut acha", "khushkhabri",
               "khushkhabri hai", "khush hoon", "khush hu", "bahut khush", "mazaa aa gaya", "accha laga",
               "good news", "kitna pyaara"),
