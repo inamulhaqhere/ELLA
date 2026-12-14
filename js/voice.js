@@ -651,11 +651,13 @@
     // The server's own ask numbers divided out (clause_delivery: 0.5 clipped,
     // 0.85 soft, 1.45 pushed, 1.2 plain), because the contour below is
     // multiplied by them on the way out and `clausePitchOffset` already carries
-    // the mark. As fractions of the plain 1.2 they are 0.42 / 0.71 / 1.21.
-    if (CLIPPED_FEELINGS.has(emo)) return 0.42;
-    if (SOFT_FEELINGS.has(emo)) return 0.71;
-    if (PUSHED_FEELINGS.has(emo)) return 1.21;
-    return 1;
+    // the mark. Divided exactly: rounded to two decimals (0.42 / 0.71 / 1.21)
+    // the product landed 0.002 to 0.005 semitones above the server's number, so
+    // a sad question sat a shade high against the same line through the server.
+    const ask = CLIPPED_FEELINGS.has(emo) ? 0.5
+      : SOFT_FEELINGS.has(emo) ? 0.85
+        : PUSHED_FEELINGS.has(emo) ? 1.45 : 1.2;
+    return ask / CLAUSE_PITCH.question;
   }
 
   /* How far a clause's own ending moves the pitch, in semitones — the same

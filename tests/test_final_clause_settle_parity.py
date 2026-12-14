@@ -23,10 +23,8 @@ PHONE = (ROOT / "web" / "src" / "voice.ts").read_text()
 # The last clause of a four-clause reply, in each ending she writes.
 LINES = ["theek hai.", "theek hai", "theek hai\u2026", "aa jao?", "abhi ja!", "Suniye:"]
 
-# The panel keeps its question scale as a fraction of 1.2 rounded to two
-# decimals (sad 0.71 → 0.852 semitones), the server as the semitone (0.85): the
-# 0.002 either way is the table's precision, not a shaped mark.
-SCALE_ROUNDING = 0.005
+# The panel's question scale is the server's semitone divided by the plain 1.2,
+# unrounded (see `askScale`), so the product is the server's own number.
 
 
 def _block(src, marker):
@@ -71,7 +69,7 @@ def test_the_last_clause_lands_on_the_same_note_on_both_layers():
                                      character="", overall=feeling)
         # The panel's own feeling height is applied where its provider is built.
         gap = (pitch - tts.EMOTION_PITCH[feeling]) - server.pitch
-        assert abs(gap) <= SCALE_ROUNDING, (line, feeling, gap)
+        assert gap == pytest.approx(0.0, abs=1e-9), (line, feeling, gap)
 
 
 def test_a_marked_close_settles_by_a_tenth_of_the_arc():
