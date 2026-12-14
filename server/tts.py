@@ -2170,11 +2170,11 @@ def clause_delivery(piece: str, index: int, total: int,
     # zero on the way to MiniMax, so it never reached the voice.
     pitch = (float(d.pitch or 0.0) + lift * arc + (0.4 if trailing else 0.0)
              + drift)
-    # MiniMax and the Gemini direction take the note in whole semitones, so a
-    # drift under half a semitone was rounded to zero and two plain clauses
-    # arrived at exactly the same pitch. Tempo is a float on every provider, so
-    # the same drift rides there too: a reply no longer keeps one clock.
-    pace *= 1.0 + drift * 0.08
+    # Tempo's micro-variation is the clients' own: the panel and the phone both
+    # take `wobble(clause, 'pace')` at ±3%. This used to ride the pitch drift at
+    # ±8%, a different hash at a different amplitude, so one clause ran up to 6%
+    # apart on the server and on the panel while both were "jittered".
+    pace *= 1.0 + wobble(text, "pace") * 0.03
     # How close to the microphone this clause is said. The panel asks for no
     # breath of its own (its request carries text and style only), so every
     # clause used to reach ElevenLabs at the same stability and the whole answer
