@@ -2109,9 +2109,13 @@ def clause_delivery(piece: str, index: int, total: int,
     trailing = tail.endswith("…") or tail.endswith("...")
     short = len(tail) < 26
     arc = clause_arc(index, total)
-    shape = ((1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last else 1.0)
-             * (0.97 if short else 1.0))
-    pace = float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
+    shape = (1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last else 1.0)
+    # A short line is 3% quicker wherever it sits: both clients multiply the
+    # clamp by `(short ? 0.97 : 1)` flat, so with the factor folded into `shape`
+    # the arc scaled it too and a short opening clause was barely quickened here
+    # (0.98 against the panel's 0.97 at the start of a four-clause reply).
+    pace = (float(d.pace or 1.0) * (1.0 + (shape - 1.0) * arc)
+            * (0.97 if short else 1.0))
     emotion = (d.emotion or "").strip() or infer_emotion(text)
     # The feeling's own tempo, `EMOTIONS[*].pace`. The panel sends it as the
     # clause's pace over the character's (`shaped.pace / cfg.pace`), so a caller
