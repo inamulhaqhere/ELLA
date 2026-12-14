@@ -74,4 +74,4 @@ def test_the_server_leans_in_on_both_lengths():
 def test_the_panel_measures_the_clause_as_written():
     assert "shortLine && !exclaim ? 0.10 : 0" in PANEL
     assert "spoken.trim().length < 26" not in PANEL
-    assert "said.length < 26" in PHONE
+    assert "heardLength(said) < 26" in PHONE

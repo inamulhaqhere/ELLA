@@ -2164,7 +2164,12 @@ def clause_delivery(piece: str, index: int, total: int,
     # phone's THOUGHT_END — while the pace keeps using the position.
     closing = last and tail.endswith((".", "。", "।", "۔"))
     trailing = tail.endswith("…") or tail.endswith("...")
-    short = len(tail) < 26
+    # A short line is measured as she says it, in code points: the panel is
+    # handed the spoken text and the phone now uses `heardLength()`. Counting
+    # the written clause here left a marked-up line ("**Haan yaar abhi dekhti
+    # hoon**", 30 written) at the unslowed pace of a long one, where the panel
+    # quickened its 24 spoken characters.
+    short = len(speakable(tail)) < 26
     arc = clause_arc(index, total)
     shape = (1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last else 1.0)
     # A short line is 3% quicker wherever it sits: both clients multiply the

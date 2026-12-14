@@ -7,6 +7,7 @@ and its punctuation set counted a hyphen, so "Haan" was clipped through the
 server (the default path) and warm on the panel and the phone.
 """
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -43,21 +44,37 @@ def _function(src: str, name: str) -> str:
     raise AssertionError(f"unbalanced braces in {name}")
 
 
-def _run(path: Path, name: str, text: str, strip: bool) -> str:
+def _run(path: Path, name: str, text: str, strip: bool, prelude: str = "") -> str:
     body = _function(path.read_text(), name)
     if strip:  # TypeScript annotations: `function humanised(text: string)`
         body = body.replace("(text: string)", "(text)").replace("let s: string", "let s")
-    script = f"{body}\nconsole.log(JSON.stringify({name}({json.dumps(text)})));"
+    script = f"{prelude}{body}\nconsole.log(JSON.stringify({name}({json.dumps(text)})));"
     out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+def _phone_prelude() -> str:
+    """`humanised()` reads the spoken line, so the phone's rule set comes with it."""
+    src = PHONE.read_text()
+
+    def const(marker, end):
+        i = src.index(marker)
+        j = src.index(end, i)
+        return src[i:j + len(end)]
+
+    body = "\n".join([const("const SOUNDABLE", ");"), const("const ACRONYMS", "};"),
+                      const("const SPOKEN_FRACTIONS", "};"), const("const MONTHS", "];"),
+                      _function(src, "spokenDate"), _function(src, "speaksAloud")])
+    return re.sub(r":\s*(string|number|Record<[^>]*>)", "", body) + "\n"
 
 
 @pytest.mark.parametrize("text", CORPUS)
 def test_the_breath_and_the_softener_are_the_same_everywhere(text):
     server = tts.clause_softener(tts.clause_breath(text))
     assert server == _run(PANEL, "humanised", text, strip=False), text
-    assert server == _run(PHONE, "humanised", text, strip=True), text
+    assert server == _run(PHONE, "humanised", text, strip=True,
+                          prelude=_phone_prelude()), text
 
 
 def test_a_short_line_gets_the_warm_ending_and_a_long_one_the_comma():

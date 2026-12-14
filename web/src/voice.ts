@@ -588,13 +588,25 @@ function wobble(text: string, salt: string): number {
   return n / 10007 - 0.5;
 }
 
+/* The line as it will be heard. Both length tests in this file measure the
+   line she says, not the markdown around it: the panel is handed the spoken
+   text (`spokenText()` in js/voice.js) and the server measures `speakable()`
+   (`clause_softener` in server/tts.py). Counting the written clause left
+   "main abhi aa rahi hoon 😊😊" (28 units written, 22 spoken) without the "…"
+   the other two layers give it, and "achha 👍👍 theek hai bilkul" running at the
+   unslowed pace of a long line here while the panel and the server quickened it. */
+function heardLength(text: string): number {
+  return speaksAloud(String(text || "")).length;
+}
+
 function humanised(text: string): string {
   let s = String(text || "");
-  if (s.length > 70 && !/[,;:—]/.test(s)) {
+  const heard = speaksAloud(s);
+  if (heard.length > 70 && !/[,;:—]/.test(heard)) {
     const mid = s.indexOf(" ", Math.floor(s.length * 0.55));
     if (mid > 24) s = `${s.slice(0, mid)},${s.slice(mid)}`;
   }
-  if (s.length < 26 && !/[.!?…۔।؟！]$/.test(s)) s += "…";
+  if (heard.length < 26 && !/[.!?…۔।؟！]$/.test(heard)) s += "…";
   return s;
 }
 
@@ -606,7 +618,7 @@ function contour(index: number, total: number, clause: string, character: Charac
   const question = QUESTION_END.test(said);
   const exclaim = EXCLAIM_END.test(said);
   const last = index === total - 1;
-  const short = said.length < 26;
+  const short = heardLength(said) < 26;
   /* Tested on the humanised text, as the panel does: humanised() gives a short
      line its trailing "…", so testing the raw clause missed the breath on
      exactly the lines that just earned it — and ASCII "..." was not read as a

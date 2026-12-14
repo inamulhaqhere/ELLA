@@ -7,6 +7,7 @@ breath and "Haan" arrived clipped — the two moves behind "make the voice human
 were simply absent there. Both copies are read from the files and run in node.
 """
 import json
+import re
 import pathlib
 import subprocess
 
@@ -38,29 +39,43 @@ def _body(src: str, name: str) -> str:
     raise AssertionError(f"unbalanced braces in {name}")
 
 
-def _out(src: str) -> list:
-    script = _body(src, "humanised") + "\nconsole.log(JSON.stringify(" \
+def _out(src: str, prelude: str = "") -> list:
+    script = prelude + _body(src, "humanised") + "\nconsole.log(JSON.stringify(" \
         + json.dumps(CLAUSES) + ".map(humanised)));"
     res = subprocess.run(["node", "-e", script], capture_output=True, text=True)
     assert res.returncode == 0, res.stderr
     return json.loads(res.stdout)
 
 
+def _phone_prelude() -> str:
+    """`humanised()` reads the spoken line, so the phone's rule set comes with it."""
+    def const(marker, end):
+        i = PHONE.index(marker)
+        j = PHONE.index(end, i)
+        return PHONE[i:j + len(end)]
+
+    body = "\n".join([const("const SOUNDABLE", ");"), const("const ACRONYMS", "};"),
+                      const("const SPOKEN_FRACTIONS", "};"), const("const MONTHS", "];"),
+                      _body(PHONE, "spokenDate"), _body(PHONE, "speaksAloud"),
+                      _body(PHONE, "humanised")])
+    return re.sub(r":\s*(string|number|Record<[^>]*>)", "", body) + "\n"
+
+
 @pytest.mark.parametrize("clause", CLAUSES)
 def test_the_phone_humanises_a_clause_like_the_panel(clause):
-    panel, phone = _out(PANEL), _out(PHONE)
+    panel, phone = _out(PANEL), _out(PHONE, _phone_prelude())
     i = CLAUSES.index(clause)
     assert phone[i] == panel[i]
 
 
 def test_a_long_run_on_gets_a_breath():
-    said = _out(PHONE)[0]
+    said = _out(PHONE, _phone_prelude())[0]
     assert said.count(",") == 1 and said.startswith("Aaj maine subah se")
 
 
 def test_a_short_line_gets_the_softener():
-    assert _out(PHONE)[1] == "Haan…"
+    assert _out(PHONE, _phone_prelude())[1] == "Haan…"
 
 
 def test_a_short_line_that_already_ends_stays_as_it_is():
-    assert _out(PHONE)[2] == "Theek hai."
+    assert _out(PHONE, _phone_prelude())[2] == "Theek hai."

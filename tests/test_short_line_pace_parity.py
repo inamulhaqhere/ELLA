@@ -5,8 +5,8 @@
 The panel's `shape()` multiplied the character's pace, the feeling's, the closing
 decay, the jitter and the mark's bend — and stopped there, so every short line
 was the one place she slowed down instead of picking up. All three now measure
-the same thing: the clause under 26 characters, measured without its closing
-quotes (the phone's `said`).
+the same thing: the line she says, under 26 characters, measured without its
+closing quotes (the phone's `said`, read through `heardLength()`).
 """
 import pathlib
 import re
@@ -28,8 +28,8 @@ def test_all_three_measure_short_the_same_way():
     assert ("const shortLine = String(clause || '').trim()"
             ".replace(/[)\\]\"'”’»]+$/, '').length < 26;") in PANEL
     assert "const said = clause.trim().replace(/[)\\]\"'”’»]+$/, \"\");" in PHONE
-    assert "const short = said.length < 26;" in PHONE
-    assert "len(tail) < 26" in SERVER
+    assert "const short = heardLength(said) < 26;" in PHONE
+    assert "len(speakable(tail)) < 26" in SERVER
 
 
 def test_the_character_and_the_feeling_still_hold_the_pace():
