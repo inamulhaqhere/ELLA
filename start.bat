@@ -30,7 +30,9 @@ if not exist ".venv\Scripts\python.exe" (
   )
 )
 
-if not exist "web\node_modules" (
+rem Check for tsc itself, not just the node_modules folder: an interrupted or
+rem mis-placed first run can leave a partial install that skips this step but cannot build.
+if not exist "web\node_modules\.bin\tsc.cmd" (
   echo [ella] installing the HUD deps...
   call npm --prefix web install
   if errorlevel 1 (
