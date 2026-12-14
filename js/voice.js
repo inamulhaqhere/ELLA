@@ -442,9 +442,15 @@
       /* A stop after a title is not the end of a sentence: "Mr. | Khan ne kiya"
          read the title alone and paused inside a name. Masked here, restored
          below, the same set as ABBREVIATIONS in server/tts.py. */
-      .replace(/\b(Mr|Mrs|Ms|Dr|Er|Prof|Sr|Jr|St|Vs|Cf|etc|e\.g|i\.e|approx|No|Ltd|Pvt|Inc|Co|Fig|Vol)\./gi,
+      .replace(/\b(Mr|Mrs|Ms|Dr|Er|Prof|Sr|Jr|St|Vs|Cf|etc|e\.g|i\.e|approx|No|Ltd|Pvt|Inc|Co|Fig|Vol|p)\./gi,
         (m) => m.replace(/\./g, '\u2024'))
-      .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, '$1\u2024');
+      .replace(/\b([A-Z])\.(?=\s+[A-Z])/g, '$1\u2024')
+      /* A dot inside a word is not a sentence end: "ella.ai pe file.txt kholo"
+         was cut into "ella." | "ai pe file." | "txt kholo.", and "3.5 baje" into
+         "3." | "5 baje." — the server (`src[i+1].isalnum()`) and the phone keep
+         the word whole. Masked after the title list above, so "e.g." has no dot
+         left to break on, and put back with it on every piece below. */
+      .replace(/(\w)\.(?=\w)/g, '$1\u2024');
     // The same end marks the server splits on (CLAUSE_BREAK): a full-width
     // ？ ！ and the CJK 。 were missing, so a line a model wrote with them stayed
     // one long clause here while the server gave it its own breath.
