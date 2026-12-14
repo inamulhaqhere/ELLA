@@ -614,11 +614,17 @@ function contour(index: number, total: number, clause: string, character: Charac
   /* A clipped feeling does not settle either: an irritated last line would drop
      away like a sighed one and read as hurt, not annoyed. The server's rule
      (clause_delivery: `settle`) and the panel's (clausePitchOffset). */
+  /* A closing line settles only when it ends the reply *and* ends on a full
+     stop: an unmarked last clause is a trailing thought, and humanised() has
+     already given it a "…" to lean in on. Position alone settled those, so
+     "theek hai…" sank 0.8 where the panel lifted it 0.4. The panel's rule is
+     `[.!۔।。]` on the last clause; the pace keeps using the position. */
+  const closing = last && THOUGHT_END.test(said);
   const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;
   /* The clause's own mark: a question lifts, an exclamation lifts and runs on,
      a colon leads in, a closing line settles. */
   const contour = question ? askLift(feeling) : exclaim ? 0.9
-    : COLON_END.test(said) ? 0.4 : last ? settle : 0;
+    : COLON_END.test(said) ? 0.4 : closing ? settle : 0;
   const delivery: Delivery = {
     /* The two moves a person makes on a clause, the panel's humanised()
        (js/voice.js): a comma where they would draw breath in a long run-on, and

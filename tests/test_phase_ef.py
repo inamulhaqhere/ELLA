@@ -3012,7 +3012,7 @@ def test_a_fed_up_line_does_not_sigh_away():
     assert "clausePitchOffset(clause, index, isLast, emo)" in panel
 
     assert "const settle = CLIPPED_FEELINGS.has(feeling) ? 0 : -0.8;" in phone
-    assert "last ? settle : 0" in phone
+    assert "closing ? settle : 0" in phone
     # The browser fallback now reads that settled mark from the delivery itself.
     assert "Math.pow(2, (c.delivery.pitch ?? 0) / 12)" in phone
 
@@ -3158,10 +3158,10 @@ def test_the_arc_never_moves_the_feelings_own_height():
 
     # The server leaves the feeling's height where it is, whatever the arc.
     base = tts.Delivery(pitch=1.2, emotion="seductive")
-    first = tts.clause_delivery("Haan, suno,", 0, 3, base)
-    last = tts.clause_delivery("Haan, suno,", 2, 3, base)
-    assert abs((first.pitch - tts.clause_drift("Haan, suno,", 0)) - 1.2) < 0.05
-    assert abs((last.pitch - tts.clause_drift("Haan, suno,", 2)) - (1.2 - 0.8 * 0.86)) < 0.1
+    first = tts.clause_delivery("Haan, suno.", 0, 3, base)
+    last = tts.clause_delivery("Haan, suno.", 2, 3, base)
+    assert abs((first.pitch - tts.clause_drift("Haan, suno.", 0)) - 1.2) < 0.05
+    assert abs((last.pitch - tts.clause_drift("Haan, suno.", 2)) - (1.2 - 0.8 * 0.86)) < 0.1
 
 
 def test_the_energy_curve_is_one_curve():

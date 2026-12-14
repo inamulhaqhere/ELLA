@@ -2115,6 +2115,13 @@ def clause_delivery(piece: str, index: int, total: int,
     # announcement and the items after it all sat on one note.
     lead = tail.endswith((":", "："))
     last = index == max(0, total - 1)
+    # A closing line settles only when it ends the reply *and* ends on a full
+    # stop. A last clause with no mark is a trailing thought, and a "…" already
+    # leans it in 0.4: settling those too sank the very lines the panel and the
+    # phone lift ("theek hai…" arrived 0.4 below the note there, 0.4 above here).
+    # Both clients settle only a marked close — the panel's `[.!۔।。]`, the
+    # phone's THOUGHT_END — while the pace keeps using the position.
+    closing = last and tail.endswith((".", "。", "।", "۔"))
     trailing = tail.endswith("…") or tail.endswith("...")
     short = len(tail) < 26
     arc = clause_arc(index, total)
@@ -2156,7 +2163,7 @@ def clause_delivery(piece: str, index: int, total: int,
     # same step as the ask: the reply's feeling counts, not only the clause's.
     settle = 0.0 if felt in CLIPPED_EMOTIONS else -0.8
     lift = (ask if question else 0.9 if exclaim else 0.4 if lead
-            else settle if last else 0.0)
+            else settle if closing else 0.0)
     drift = clause_drift(text, index)
     # The feeling's own height is a whole semitone and is applied where the
     # provider is built (`_apply`, EMOTION_STEP): a fraction here was rounded to
