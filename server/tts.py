@@ -2083,7 +2083,8 @@ def spoken_tail(text: str) -> str:
 
 def clause_delivery(piece: str, index: int, total: int,
                     base: Delivery | None = None,
-                    character: str = "") -> Delivery:
+                    character: str = "",
+                    overall: str = "") -> Delivery:
     """How one clause of a reply is said, from its place in the reply.
 
     The HUD shapes the same way client-side (shape() in js/voice.js) so a stream
@@ -2123,10 +2124,11 @@ def clause_delivery(piece: str, index: int, total: int,
     # clock. Only an unshaped pace takes it, so a client that already folded it
     # in is never slowed twice.
     key = ALIASES.get((character or "").strip().lower(), (character or "").strip().lower())
-    # With no feeling in the line the character's own stands in, the panel's
-    # `detectEmotion(text) || cfg.emotion`; the preset's backfill cannot supply it
-    # any more now that this function fills the pace and breath itself.
-    felt = emotion or BASE_FEELING.get(key, "")
+    # With no feeling in the line the reply's own stands in, then the
+    # character's — the panel's `detectEmotion(clause) || overall || cfg.emotion`.
+    # The reply wide step was missing, so a neutral clause inside a sad answer
+    # borrowed Night's seductive breath (0.72) instead of the reply's (0.6).
+    felt = emotion or (overall or "").strip() or BASE_FEELING.get(key, "")
     if float(d.pace or 1.0) == 1.0:
         pace *= EMOTION_PACE.get(felt, 1.0)
     base_breath = (float(d.breath) if d.breath
@@ -2206,6 +2208,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
     the difference between a voice that answers and a voice that waits.
     """
     parts, cut = stream_clauses(text)
+    overall = infer_emotion(text)
     speaker = ""
     for index, piece in enumerate(parts):
         # Each clause is conditioned on its neighbours so the answer keeps one
@@ -2218,7 +2221,7 @@ async def synthesize_stream(text: str, style: str = DEFAULT_PRESET,
         try:
             audio, provider = await synthesize(spoken, style,
                                                clause_delivery(piece, index, len(parts), delivery,
-                                                               character=style), ctx,
+                                                               character=style, overall=overall), ctx,
                                                prefer=speaker)
         except (LookupError, RuntimeError, ValueError) as exc:
             yield {"error": str(exc)[:200], "clause": piece}
