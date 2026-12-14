@@ -2097,9 +2097,22 @@ def clause_softener(text: str) -> str:
     "Haan" reads warm rather than clipped. This layer had no such move, so a
     short answer was clipped through the server (the default path) and warm on
     both clients.
+
+    Both tests measure the line as it will be *said* — `synthesize()` speaks
+    `speakable(text)`, and both clients hand `humanised()` the spoken text.
+    Measuring the markdown here instead left a bolded five-word reply (27 raw,
+    22 spoken) clipped through the server while the panel gave it the "…", and
+    gave a backticked file name (22 raw, 43 spoken) a trailing "…" that neither
+    client gives it. The marks still land in the text as written, so the feeling
+    read from the raw line (an emoji heart) is not lost.
     """
     spoken = text or ""
-    if len(spoken) < 26 and spoken[-1:] not in (".", "!", "?", "…", "۔", "।", "؟", "！"):
+    heard = speakable(spoken)
+    if len(heard) > 70 and not any(p in heard for p in ",;:—"):
+        mid = spoken.find(" ", int(len(spoken) * 0.55))
+        if mid > 24:
+            spoken = f"{spoken[:mid]},{spoken[mid:]}"
+    if len(heard) < 26 and heard[-1:] not in (".", "!", "?", "…", "۔", "।", "؟", "！"):
         spoken = f"{spoken}…"
     return spoken
 
