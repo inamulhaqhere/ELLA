@@ -1434,7 +1434,7 @@ def test_both_clients_carry_the_exclamation_rule():
     assert "/[!！][" in lift and "CLAUSE_PITCH.exclaim" in lift
     assert "const exclaim = /[!！][" in panel
     decay = panel.split("const decay =", 1)[1].split(";", 1)[0]
-    assert "!exclaim" in decay and decay.count("? 0.9 : 1") == 1
+    assert "!exclaim" in decay and "1 + (0.9 - 1) * arc" in decay
 
     assert "const EXCLAIM_END = /[!！]$/;" in hud
     assert "const exclaim = EXCLAIM_END.test(said);" in hud
@@ -1681,7 +1681,7 @@ def test_the_three_layers_bend_the_pace_the_same_way():
     flat = tts.clause_delivery("Tum sun rahi ho.", 0, 3, tts.Delivery(pace=1.0))
     assert asked.pace >= flat.pace  # the server leans a question forward
 
-    assert "const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;" in panel
+    assert "const bend = !human ? 1 : 1 + ((exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1) - 1) * arc;" in panel
     assert "const question = /[?？؟]" in panel and "const lead = /[:：]" in panel
     # The HUD's rate curve carries the same three marks.
     assert "question ? 1.03 : exclaim ? 1.05" in hud
@@ -2325,7 +2325,7 @@ def test_a_closing_question_keeps_its_pace_everywhere():
     assert "1.03 if question else 1.05 if exclaim else 0.98 if lead else 0.9 if last" in server
     assert "question ? 1.03 : exclaim ? 1.05 : COLON_END.test(said) ? 0.98 : last ? 0.9 : 1" in hud
     # A closing statement still softens on the panel, by the server's tenth.
-    assert "? 0.9 : 1" in decay
+    assert "1 + (0.9 - 1) * arc" in decay
 
 
 def test_the_phone_hears_each_feelings_height():
@@ -3241,7 +3241,7 @@ def test_a_closing_line_slows_by_a_tenth_everywhere():
     panel = (root / "js" / "voice.js").read_text()
     phone = (root / "web" / "src" / "voice.ts").read_text()
 
-    assert "!exclaim && !question && !lead ? 0.9 : 1;" in panel
+    assert "!exclaim && !question && !lead" in panel and "? 1 + (0.9 - 1) * arc : 1;" in panel
     assert "? 0.96 : 1;" not in panel
     assert 'const rate = question ? 1.03 : exclaim ? 1.05 : COLON_END.test(said) ? 0.98 : last ? 0.9 : 1;' in phone
 

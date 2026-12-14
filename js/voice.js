@@ -732,9 +732,15 @@
     // A closing line slows to 0.9: the server's `shape` and the phone's `rate`
     // both settle by a tenth. The panel used 0.96 and gave only a soft trailing
     // drop, so the same closing line ended noticeably quicker here than there.
-    const decay = human && isLast && !exclaim && !question && !lead ? 0.9 : 1;
+    /* Both steps travel only as far as the arc has: the server's
+       `1 + (shape - 1) * arc` and the phone's `1 + (rate - 1) * arc` scale the
+       mark, and applied flat here a closing line ran 0.9 against their 0.914 at
+       the end of a four-clause reply, and a question 1.03 against 1.0258. The
+       distance from 1 is what the arc scales; a plain clause stays at 1. */
+    const decay = human && isLast && !exclaim && !question && !lead
+      ? 1 + (0.9 - 1) * arc : 1;
     const jitter = human ? 1 + wobble(clause, 'pace') * 0.03 : 1;
-    const bend = !human ? 1 : exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1;
+    const bend = !human ? 1 : 1 + ((exclaim ? 1.05 : question ? 1.03 : lead ? 0.98 : 1) - 1) * arc;
     /* A short line runs: the phone's `short ? 0.97 : 1` and the server's
        `(0.97 if short else 1.0)` both quicken a clause under 26 characters, so
        "Haan." and "Chalo." were the one place the panel alone stayed slow. The
