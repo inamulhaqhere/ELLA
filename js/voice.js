@@ -748,12 +748,19 @@
     // semitones. The sum is what the server reads as `Delivery.pitch` and what
     // MiniMax takes whole, so the bound is the server's (-6..6), not -1..1.
     const drift = human ? clauseDrift(clause, index) : 0;
+    /* A trailing thought is a "…" she wrote: the server lifts the note 0.4 for
+       it (`trailing` in clause_delivery) and the clients never did, so "theek
+       hai…" sat 0.4 semitones lower on the panel and the phone. The breath is
+       read from what is spoken below, the softener's "…" included, as both
+       clients already did. */
+    const written = String(clause || '').trim().replace(/[)\]"'”’»]+$/, '');
+    const writtenTrailing = /(\u2026|\.\.\.)$/.test(written);
     // The arc scales the clause's marks (the lift, the settle), never the
     // feeling's own height: the server does the same (`pitch = d.pitch +
     // lift * arc`). Multiplying the whole sum shrank a feeling by 0.86 on a
     // closing line and swelled it by 1.06 on the first, which the server voice
     // never did — the same mood sat at two heights depending where it fell.
-    const pitch = clamp(base + contour * arc + drift, -6, 6);
+    const pitch = clamp(base + contour * arc + drift + (writtenTrailing ? 0.4 : 0), -6, 6);
     // How close to the microphone this clause is said — the server's rule
     // (clause_delivery: `breath`): the last line leans in, a trailing thought
     // and a soft feeling draw close, an excited or clipped one pulls back.

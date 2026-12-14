@@ -2175,7 +2175,12 @@ def clause_delivery(piece: str, index: int, total: int,
     # so the streamed answer stood at one distance from the listener while the
     # browser voices moved in and back across the reply.
     breath = (base_breath * arc * (1.12 if last else 1.0)
-              + (0.30 if trailing else 0.0)
+              # The breath follows what is spoken, the softener's "…" included:
+              # both clients test their humanised line (`trailingBreath` in
+              # js/voice.js, `trailing` in web/src/voice.ts), so a short line
+              # that earned its ellipsis leaned in there and stood at the same
+              # distance here.
+              + (0.30 if spoken_tail(clause_softener(text)).endswith(("…", "...")) else 0.0)
               + (0.20 if felt in SOFT_EMOTIONS else 0.0)
               # A clipped line stays where it is: it was pushed back with the
               # excited ones, so an irritated remark arrived from across the room.

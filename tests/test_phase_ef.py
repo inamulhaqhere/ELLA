@@ -843,7 +843,11 @@ def test_clause_delivery_matches_the_hud_rules():
     last = tts.clause_delivery("Main theek hoon.", 1, 2, base)
     mid = tts.clause_delivery("Aur tum kaise ho", 0, 3, base)
     assert q.pitch > mid.pitch > last.pitch
-    assert last.pace < mid.pace and last.breath > mid.breath
+    assert last.pace < mid.pace
+    # The breath follows what is spoken: `mid` has no punctuation, so the
+    # softener gives it a "…" and it leans in — the clients have always read it
+    # that way (`trailingBreath` in js/voice.js, `trailing` in web/src/voice.ts).
+    assert mid.breath > last.breath
     assert 0.6 <= last.pace <= 1.4 and -6 <= q.pitch <= 6
 
 
@@ -3094,7 +3098,7 @@ def test_the_mark_is_bent_where_the_clause_is_spoken():
     # The phone carries the mark and its arc itself.
     assert "const contour = question ? askLift(feeling)" in phone
     assert 'pace: clamp((1 + (rate - 1) * arc) * (short ? 0.97 : 1) * feelingPace\n      * (1 + wobble(clause, "pace") * 0.03), 0.6, 1.4)' in phone
-    assert "pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6)" in phone
+    assert "pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index)\n      + (writtenTrailing ? 0.4 : 0), -6, 6)" in phone
 
     last = tts.clause_delivery("Theek hai.", 2, 3, tts.Delivery(pace=1.0))
     mid = tts.clause_delivery("Theek hai.", 1, 3, tts.Delivery(pace=1.0))
@@ -3149,7 +3153,7 @@ def test_the_arc_never_moves_the_feelings_own_height():
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
 
-    assert "const pitch = clamp(base + contour * arc + drift, -6, 6);" in panel
+    assert "const pitch = clamp(base + contour * arc + drift + (writtenTrailing ? 0.4 : 0), -6, 6);" in panel
     assert "clamp((base + contour) * arc" not in panel
 
     # The server leaves the feeling's height where it is, whatever the arc.

@@ -597,6 +597,9 @@ function contour(index: number, total: number, clause: string, character: Charac
      trailing thought at all, where the panel accepts both. */
   const spoken = humanised(said);
   const trailing = /…$|\.\.\.$/.test(spoken);
+  /* The lift is the server's `trailing`: a "…" she wrote. The phone never made
+     it, so "theek hai…" sat 0.4 semitones lower here than through the server. */
+  const writtenTrailing = /…$|\.\.\.$/.test(said);
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const feeling = detectEmotion(clause) || overall || CHARACTER_FEELING[character] || "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
@@ -633,7 +636,8 @@ function contour(index: number, total: number, clause: string, character: Charac
        `(cfg.pitch || 0) * 0.5`). It was missing here, so Night was not lower than
        Playful on the phone — 0.12 semitones of character simply absent — while
        the panel and the server carried it. */
-    pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index), -6, 6),
+    pitch: clamp(mood.pitch * 0.5 + feelingPitch + contour * arc + clauseDrift(clause, index)
+      + (writtenTrailing ? 0.4 : 0), -6, 6),
     /* The character's own intensity, flat: it is the preset knob the server
        folds into `style` and `softening` (`_apply` in server/tts.py), not a
        clause mark. This was `mood.intensity * arc`, so her style and softening
