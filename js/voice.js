@@ -772,10 +772,15 @@
     const trailingBreath = /(\u2026|\.\.\.)$/.test(spoken) ? 0.30 : 0;
     const pullback = CLIPPED_FEELINGS.has(emo) ? -0.05
       : (exclaim || PUSHED_FEELINGS.has(emo)) ? -0.20 : 0;
+    /* The short line's lean is measured on the clause as written, like the pace
+       above: the phone's `said.length < 26` and the server's `len(tail) < 26`.
+       Reading `spoken` here counted the "…" humanised() appends, so a 25-letter
+       line came out at 26 and lost the +0.10 the other two gave it — the one
+       length the two measures disagree on. */
     const breath = clamp(((cfg.breath || 0) * 0.6 + (profile.breath || 0) * 0.6) * arc
       * (isLast ? 1.12 : 1) + trailingBreath
       + (SOFT_FEELINGS.has(emo) ? 0.20 : 0) + pullback
-      + (spoken.trim().length < 26 && !exclaim ? 0.10 : 0)
+      + (shortLine && !exclaim ? 0.10 : 0)
       + (isLast ? 0.12 : 0), 0, 1);
 
     // `emotion` is the feeling this clause is said with: elevenSettings() and the
