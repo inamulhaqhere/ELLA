@@ -2144,13 +2144,17 @@ def clause_delivery(piece: str, index: int, total: int,
                    + EMOTION_BREATH.get(felt, 0.0) * 0.6)
     # A question lifts, but not by the same amount whatever she is feeling: a
     # tired or sad question rises barely at all, an excited one nearly sings. The
-    # lift used to be a flat 1.2 semitones for every feeling.
-    ask = (0.5 if emotion in CLIPPED_EMOTIONS
-           else 0.85 if emotion in SOFT_EMOTIONS
-           else 1.45 if emotion in PUSHED_EMOTIONS else 1.2)
+    # lift used to be a flat 1.2 semitones for every feeling. It is the feeling in
+    # force, not only the clause's own: a plain question inside a sad reply rose
+    # the full 1.2 here while the panel and the phone bent it 0.85, because they
+    # read the reply's feeling and the character's when the clause carries none.
+    ask = (0.5 if felt in CLIPPED_EMOTIONS
+           else 0.85 if felt in SOFT_EMOTIONS
+           else 1.45 if felt in PUSHED_EMOTIONS else 1.2)
     # A clipped feeling does not settle either: an irritated last line drops away
-    # like a sighed one otherwise, which reads as hurt rather than annoyed.
-    settle = 0.0 if emotion in CLIPPED_EMOTIONS else -0.8
+    # like a sighed one otherwise, which reads as hurt rather than annoyed. The
+    # same step as the ask: the reply's feeling counts, not only the clause's.
+    settle = 0.0 if felt in CLIPPED_EMOTIONS else -0.8
     lift = (ask if question else 0.9 if exclaim else 0.4 if lead
             else settle if last else 0.0)
     drift = clause_drift(text, index)

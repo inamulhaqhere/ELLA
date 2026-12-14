@@ -39,7 +39,7 @@ def _server_rows() -> dict:
     i = SERVER.index("    ask = (")
     body = SERVER[i:SERVER.index(")\n", i)]
     rows = {}
-    for value, name in re.findall(r"([\d.]+) if emotion in (\w+)", body):
+    for value, name in re.findall(r"([\d.]+) if (?:emotion|felt) in (\w+)", body):
         rows[name.replace("_EMOTIONS", "").lower()] = float(value)
     rows["plain"] = float(re.search(r"else ([\d.]+)\s*$", body).group(1))
     return rows
