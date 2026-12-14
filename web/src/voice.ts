@@ -782,6 +782,10 @@ function speaksAloud(text: string): string {
       cells.split("|").map((c: string) => c.trim()).filter(Boolean).join(", "))
     .replace(/https?:\/\/\S+/g, "a link")
     .replace(/~\/[\w./-]*/g, "your project folder")
+    /* A mark is a feeling to read, not a word to say: the panel and the server
+       strip emoji before speaking (`speakable()` in server/tts.py), and this
+       layer handed "❤️" to the browser engine, which said "red heart" mid-line. */
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
     /* A file name is a name, not marks: the panel and the server both say
        "ELLA dot js" and "js slash voice dot js", and this layer handed the
        browser engine the raw "ELLA.js" and "js/voice.js". A slash between two
