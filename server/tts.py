@@ -1253,6 +1253,14 @@ EMOTION_BREATH: dict[str, float] = {
 CHARACTER_BREATH: dict[str, float] = {
     "night": 0.78, "warm": 0.45, "studio": 0.22, "playful": 0.30,
 }
+
+# How expressive each character is: `CHARACTERS[*].intensity` in js/voice.js and
+# `CHARACTER_DELIVERY[*].intensity` in web/src/voice.ts. A caller that sends no
+# intensity of its own inherits it (`preset()`), because `_apply` had the
+# preset's *style* standing in that slot — Warm's 0.45 against her 0.62.
+CHARACTER_INTENSITY: dict[str, float] = {
+    "night": 0.70, "warm": 0.62, "studio": 0.40, "playful": 0.66,
+}
 # The feeling's own height in semitones, `profile.pitch` in js/voice.js. The
 # panel adds it to a clause's marks before sending; a caller that shaped nothing
 # never sent it, so a sad line sat at the character's height instead of sinking
@@ -2176,7 +2184,14 @@ def clause_delivery(piece: str, index: int, total: int,
               + (0.10 if short and not exclaim else 0.0)
               + (0.12 if last else 0.0))
     return replace(d, pace=clamp(pace, 0.6, 1.4), pitch=clamp(pitch, -6.0, 6.0),
-                   breath=clamp(breath, 0.0, 1.0), emotion=emotion)
+                   breath=clamp(breath, 0.0, 1.0), emotion=emotion,
+                   # The character's own intensity, which both clients send with
+                   # every clause (`CHARACTERS[x].intensity`). `_apply` used the
+                   # preset's *style* in that slot when the delivery carried none,
+                   # so a streamed Warm clause was shaped at 0.45 where the panel
+                   # asks for 0.62 and came out a little flatter than hers.
+                   intensity=float(d.intensity) if d.intensity is not None
+                   else CHARACTER_INTENSITY.get(key, 0.0) or None)
 
 
 STREAM_CHARS = 1600
