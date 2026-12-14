@@ -189,16 +189,16 @@
   // panel's own-key path has to hear "dil se" and "thak gaye", not only English.
   const EMOTION_WORDS = {
     seductive: ['bed', 'night', 'miss', 'close', 'alone', 'stay', 'babe', 'darling', 'love', 'hold', 'dil se', 'jaan', 'pyar', 'paas aao', 'raat ko', 'miss kiya', 'close to me', 'pyar karti', 'pyar karta', 'tumse pyar', 'miss kar rahi', 'tumhare bina', 'dil karta', 'intezaar', 'raat ho gayi', 'miss karti', 'miss karta', 'tumhari yaad', 'tumhe yaad', 'tum pasand ho', 'mohabbat', 'baahon mein', 'kareeb aao', 'mujhe pasand ho', 'tum bahut special', 'i really like you', 'you look beautiful', 'hold me', 'i miss us', 'mean a lot to me', 'i need you'],
-    playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist', 'mazaa', 'mazedaar', 'kya baat', 'wah wah', 'acha joke'],
     caring: ['tired', 'sleep', 'rest', 'care', 'okay', 'hurt', 'water', 'eat', 'breathe', 'aram', 'thak gaye', 'thak lag', 'thak rahe', 'thak lage', 'pani pi', 'so jao', 'khana kha', 'bhookh', 'take care', 'rest well', 'ghabrao mat', 'tension mat', 'fikr mat', 'main hoon na', 'koi baat nahi', 'ro mat', 'honsla', 'sambhal jaoge', 'baith jao', 'chai bana', 'kya chal raha', 'apna khayal', 'khayal rakho', 'saath hoon', 'here for you', 'get some rest', 'worried about you', 'need a hug'],
+    playful: ['haha', 'fun', 'joke', 'nice', 'cool', 'game', 'guess', 'plot twist', 'mazaa', 'mazedaar', 'kya baat', 'wah wah', 'acha joke'],
     excited: ['great', 'done', 'shipped', 'win', 'yes', 'finally', 'amazing', 'passed', 'perfect', 'zabardast', 'shabash', 'ho gaya', 'well done'],
     apologetic: ['sorry', 'meri ghalti', 'galti ho gayi', 'maaf', 'my fault', 'mistake', 'maaf kar', 'maaf kar do', 'maaf karna', 'sorry yaar', 'apolog', 'failed', 'wrong'],
     urgent: ['now', 'urgent', 'immediately', 'broken', 'down', 'crash', 'alert', 'stop', 'abhi', 'turant', 'jaldi', 'right now', 'jaldi batao', 'jaldi karo', 'jaldi se', 'fatafat', 'abhi batao'],
     focused: ['code', 'build', 'test', 'file', 'deploy', 'commit', 'fix', 'error', 'log'],
     sad: ['udaas', 'udaasi', 'bura laga', 'dil bhar', 'afsoos', 'rona', 'rone', 'akela', 'miss karta', 'miss you', 'feel sad', 'so sad', 'dhoka diya', 'bahut dukhi', 'rona aa', 'afsos', 'o', 'dukh', 'bura hua', 'dil dukha', 'laga', 'akela hoon', 'akela feel', 'kami mehsoos', 'rula diya', 'bura ho gaya', 'udaas hoon', 'udas hoon', 'i feel so alone', 'nobody cares', 'feel invisible', 'that really hurt', 'it hurts so much', 'i feel nothing', 'done with this', 'take it anymore'],
+    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga', 'kitna pyaara'],
     tired: ['thak gaya', 'thak gayi', 'thaka hua', 'thaki hui', 'neend aa', 'neend nahi', 'soya nahi', 'soyi nahi', 'dimaag lag', 'exhausted', 'koi energy nahi', 'sust', 'kamzori', 'pressure mein', 'pressure hai'],
     annoyed: ['gussa', 'gussa aa', 'gussa hai', 'gussa ho', 'gusse', 'irritate', 'chidh', 'chidhaya', 'frustrat', 'annoyed', 'pareshan kar raha', 'sir dard kar raha', 'bas bas', 'bas bas ho gaya', 'bas bas ho gaya hai', 'ab bas', 'sab kuch bas', 'hadd ho gayi', 'naraz', 'naaraz', 'naraz kar', 'naraz ho', 'narazgi', 'bakwas', 'kya bakwas'],
-    happy: ['khush', 'khushi', 'acha laga', 'mubarak', 'so happy', 'bahut acha', 'khushkhabri', 'khushkhabri hai', 'good news', 'khush hoon', 'khush hu', 'bahut khush', 'mazaa aa gaya', 'accha laga', 'kitna pyaara'],
   };
 
   /* A negated feeling word says the opposite of what it looks like: "aaj bahut
