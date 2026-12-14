@@ -685,9 +685,13 @@
     if (/[.!۔।。]["'"”’)]*$/.test(s) && isLast) {
       return CLIPPED_FEELINGS.has(emo) ? 0 : CLAUSE_PITCH.stop;
     }
-    let h = 0;
-    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) % 997;
-    return (h / 997 - 0.5) * 0.4 + (index % 2 ? 0.08 : -0.08);
+    // A plain clause carries no mark of its own: the note it lands on comes
+    // from `clauseDrift`, added once by shape(). This branch used to return a
+    // drift of its own (0.4, ±0.08, counted in UTF-16 units), so every plain
+    // clause on the panel carried two drifts — "main aa raha hoon" bent 0.364
+    // semitones against the server's and the phone's 0.161. The server's `lift`
+    // is 0 here and the phone's `contour` returns 0.
+    return 0;
   }
 
   /* The two moves a person makes on a single clause: a comma where they would
