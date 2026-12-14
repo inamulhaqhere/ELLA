@@ -158,6 +158,28 @@ _FILE = re.compile(
     r"\b([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b",
     re.I)
 _SNAKE = re.compile(r"([A-Za-z0-9])_+([A-Za-z0-9])")
+_CAMEL = re.compile(r"([a-z])([A-Z])")
+# A known acronym is said, not read as a word: the panel's ACRONYMS, verbatim
+# and in its order of rules (camelCase, then this, then the plural `s`).
+ACRONYMS = {
+    "api": "A P I", "cli": "C L I", "url": "U R L", "http": "H T T P",
+    "https": "H T T P S", "json": "json", "sql": "sequel", "yaml": "yaml",
+    "ssh": "S S H", "sdk": "S D K", "cpu": "C P U", "gpu": "G P U", "ram": "ram",
+    "ui": "U I", "ux": "U X", "db": "database", "llm": "L L M", "tts": "T T S",
+    "stt": "speech to text", "jwt": "J W T", "dns": "D N S", "ci": "C I",
+    "cd": "C D", "aws": "A W S", "npm": "N P M", "os": "O S", "id": "I D",
+    "uuid": "U U I D", "grep": "grep", "regex": "regex", "env": "environment",
+}
+_ACRONYM = re.compile(r"\b([A-Za-z]{2,6})s?\b")
+
+
+def _acronym(m: re.Match) -> str:
+    word = m.group(1)
+    hit = ACRONYMS.get(word.lower())
+    if not hit:
+        return m.group(0)
+    plural = m.group(0).endswith("s") and not word.endswith("s")
+    return f"{hit}s" if plural else hit
 # A home path is a place, not symbols: the clients say "your project folder" and
 # this layer alone read "~/ella/app.js" as "tilde slash ell a slash app dot js".
 _HOME = re.compile(r"~/(?:[\w.-]+/)*[\w.-]*")
@@ -191,6 +213,12 @@ def speakable(text: str) -> str:
     s = _FILE.sub(r"\1 dot \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
     s = _SNAKE.sub(r"\1 \2", s)
+    # Two words written as one: the panel splits camelCase, then reads a known
+    # acronym as letters ("use State", "A P I"). This side had the snake rule
+    # alone, so "useState" stayed one run and "api" / "db" / "env" went to the
+    # voice as words — "appy" for an API, "db" for a database.
+    s = _CAMEL.sub(r"\1 \2", s)
+    s = _ACRONYM.sub(_acronym, s)
     # "&&" became "and and": the single-ampersand rule matched one at a time, so a
     # shell command was said with a stutter. The pair is taken before it.
     s = s.replace("&&", " and ")

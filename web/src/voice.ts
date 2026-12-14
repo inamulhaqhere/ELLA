@@ -222,6 +222,17 @@ const SOUNDABLE: Record<string, true> = Object.fromEntries(
     "chuckles", "pause", "short pause", "long pause"].map((t) => [t, true as const]),
 );
 
+/* The panel's ACRONYMS (js/voice.js), verbatim: a known acronym is said, not
+   read as a word. The server keeps the same table in server/tts.py. */
+const ACRONYMS: Record<string, string> = {
+  api: "A P I", cli: "C L I", url: "U R L", http: "H T T P", https: "H T T P S",
+  json: "json", sql: "sequel", yaml: "yaml", ssh: "S S H", sdk: "S D K",
+  cpu: "C P U", gpu: "G P U", ram: "ram", ui: "U I", ux: "U X", db: "database",
+  llm: "L L M", tts: "T T S", stt: "speech to text", jwt: "J W T", dns: "D N S",
+  ci: "C I", cd: "C D", aws: "A W S", npm: "N P M", os: "O S", id: "I D",
+  uuid: "U U I D", grep: "grep", regex: "regex", env: "environment",
+};
+
 /* The assistant's own feeling names. js/voice.js uses the same vocabulary, so a
    reply sounds the same in the classic panel and the HUD. */
 const EMOTION_WORDS: Record<string, string[]> = {
@@ -808,6 +819,21 @@ function speaksAloud(text: string): string {
       (/\d/.test(a) && /\d/.test(b) ? m : `${a} slash ${b}`))
     .replace(/\[([^\[\]]{1,40})\]/g, (m, tag) =>
       Object.prototype.hasOwnProperty.call(SOUNDABLE, tag.trim().toLowerCase()) ? " " : m);
+
+  /* Two words written as one, then a known acronym said as letters: the panel
+     splits snake_case and camelCase and reads ACRONYMS before speaking, and the
+     server does the same. This layer handed "api", "db" and "useState" to the
+     engine as words — "appy" for an API, "db" for a database. */
+  s = s
+    .replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, "$1 $2")
+    .replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, "$1 $2")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b([A-Za-z]{2,6})s?\b/g, (m: string, w: string) => {
+      const hit = ACRONYMS[w.toLowerCase()];
+      if (!hit) return m;
+      const plural = m.endsWith("s") && !w.endsWith("s");
+      return plural ? `${hit}s` : hit;
+    });
 
   s = s.replace(/&&/g, " and ")
     .replace(/\s*&\s*/g, " and ")

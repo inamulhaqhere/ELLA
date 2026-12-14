@@ -50,9 +50,10 @@ def _phone_script() -> str:
         "const SOUNDABLE = Object.fromEntries(")
     fractions = plain(_const_block(src, "SPOKEN_FRACTIONS"))
     months = re.search(r"const MONTHS = \[.*?\];", src, re.S).group(0)
+    acronyms = plain(_const_block(src, "ACRONYMS"))
     date = plain(_js_function(src, "spokenDate"))
     said = plain(_js_function(src, "speaksAloud"))
-    return "\n".join([soundable, fractions, months, date, said])
+    return "\n".join([soundable, fractions, months, acronyms, date, said])
 
 
 def _phone(text: str) -> str:
@@ -136,9 +137,12 @@ def test_a_file_name_is_a_name_on_the_phone(text):
 
 
 def test_a_folder_path_with_no_file_is_a_place_on_the_phone():
-    """The panel says "server slash tts". The server keeps a bare word pair's
-    slash (pinned: "and/or"), so the two clients are the pair compared here."""
-    assert _phone("server/tts me hai") == "server slash tts me hai"
+    """The panel says "server slash T T S": the slash is a word, and the folder
+    name goes through the same acronym table as the rest of the line — the old
+    expected text here ("server slash tts") was the phone's own output, not the
+    panel's. The server keeps a bare word pair's slash (pinned: "and/or"), so the
+    two clients are the pair compared here."""
+    assert _phone("server/tts me hai") == "server slash T T S me hai"
 
 
 def test_a_slash_between_digits_is_left_for_the_date_and_amount_rules():

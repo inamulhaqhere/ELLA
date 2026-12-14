@@ -1929,9 +1929,10 @@ def test_the_panel_and_the_hud_use_the_same_word_rule():
 
 def test_a_shell_command_is_not_said_with_a_stutter():
     """"&&" was replaced one ampersand at a time, so a command was read "build and
-    and deploy"."""
+    and deploy". The acronym table now runs here as it does on the panel, so
+    "npm" is said "N P M" — the word the test is about ("and") is unchanged."""
     assert "and and" not in tts.speakable("npm run build && deploy karo")
-    assert tts.speakable("npm run build && deploy karo") == "npm run build and deploy karo"
+    assert tts.speakable("npm run build && deploy karo") == "N P M run build and deploy karo"
     assert tts.speakable("chai & biscuit") == "chai and biscuit"
 
 

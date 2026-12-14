@@ -332,7 +332,7 @@
     s = s.replace(/\(\)/g, '');
     s = s.replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, '$1 $2')
       .replace(/([A-Za-z0-9])_+([A-Za-z0-9])/g, '$1 $2')
-      .replace(/([a-z0-9])([A-Z])/g, '$1 $2');
+      .replace(/([a-z])([A-Z])/g, '$1 $2');
 
     // known acronyms, and their plurals
     s = s.replace(/\b([A-Za-z]{2,6})s?\b/g, (m, w) => {
