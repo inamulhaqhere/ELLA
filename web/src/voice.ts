@@ -779,7 +779,14 @@ async function fetchClause(clause: string, style: Character, delivery: Delivery,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       text: delivery.text || clause, style,
-      pace: delivery.pace, pitch: delivery.pitch,
+      // The bare clause pitch, base half and feeling height left out: the
+      // server adds both inside its own clause_delivery before the round, so
+      // sending them too double-counted them and a question could round a
+      // semitone low ("Udaas udaas?" said level where the server said sad).
+      // The browser voice below keeps the full contour.
+      pace: delivery.pace,
+      pitch: delivery.pitch - CHARACTER_DELIVERY[style].pitch * 0.5
+        - (EMOTION_PITCH[delivery.emotion] ?? 0),
       intensity: delivery.intensity, breath: delivery.breath,
       emotion: delivery.emotion,
       previous: previous.slice(0, 600), next: next.slice(0, 600),

@@ -1282,6 +1282,16 @@ CHARACTER_BREATH: dict[str, float] = {
     "night": 0.78, "warm": 0.45, "studio": 0.22, "playful": 0.30,
 }
 
+# Each character's own height, the fraction the phone sends with every clause
+# (`CHARACTER_DELIVERY[*].pitch` in web/src/voice.ts, halved in `contour()` the
+# way the panel halves `cfg.pitch`): Night -0.06, Warm -0.03, Studio 0, Playful
+# +0.06. The phone sends `delivery.pitch` minus this half and the feeling's
+# own fraction to `/api/tts`, so the number the server rounds is the same one
+# its own path rounds — the base and the feeling never decide the semitone twice.
+CHARACTER_PITCH: dict[str, float] = {
+    "night": -0.06, "warm": -0.03, "studio": 0.0, "playful": 0.06,
+}
+
 # How expressive each character is: `CHARACTERS[*].intensity` in js/voice.js and
 # `CHARACTER_DELIVERY[*].intensity` in web/src/voice.ts. A caller that sends no
 # intensity of its own inherits it (`preset()`), because `_apply` had the
