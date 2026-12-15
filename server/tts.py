@@ -2212,7 +2212,7 @@ def clause_delivery(piece: str, index: int, total: int,
     # A colon is a lead-in, not a full stop: "Teen cheezein:" rises slightly into
     # the list it announces. It used to be shaped like a plain statement, so the
     # announcement and the items after it all sat on one note.
-    lead = tail.endswith((":", "："))
+    lead = tail.endswith((":", "：", "—", "–"))
     last = index == max(0, total - 1)
     # A closing line settles only when it ends the reply *and* ends on a full
     # stop. A last clause with no mark is a trailing thought, and a "…" already

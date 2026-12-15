@@ -491,7 +491,12 @@ const THOUGHT_END = /[.!۔।！。]$/;
 /* `!` is separated from a full stop: an exclamation lifts and runs on instead of
    settling like the end of a statement (same rule as clause_delivery). */
 const EXCLAIM_END = /[!！]$/;
-/* A colon or a dash announces what follows: it is held longer than a comma. */
+/* A colon or a dash announces what follows: it is held longer than a comma.
+   The pause reads it, and so do the pace and the clause's own lift — the panel
+   and the server now read the dash too (`lead` in js/voice.js and in
+   clause_delivery), so a closing line that trails off "Theek hai —" keeps its
+   pace and its lead-in lift on every layer. It used to slow to 0.9 and stay
+   flat on the panel and through the server while the phone alone held it. */
 const COLON_END = /[:：—–]$/;
 const SOFT_END = /[,;،؛]$/;
 /* A line that opens with one of these is being led into: she holds a little

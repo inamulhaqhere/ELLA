@@ -732,7 +732,8 @@
     // announces. Only the exclamation was here, so the panel's questions and
     // lead-ins sat at a different pace than the server's and the HUD's.
     const question = /[?？؟]["'”’)\]]*$/.test(String(clause || '').trim());
-    const lead = /[:：]["'”’)\]]*$/.test(String(clause || '').trim());
+    const lead = /[:：]["'”’)\]]*$/.test(String(clause || '').trim())
+      || /[—–]["'”’)\]]*$/.test(String(clause || '').trim());
     // sentence-final decay: the last clause of a thought softens. A question or a
     // colon lead-in closes a reply but is not a finished thought, so it keeps its
     // pace — the server (clause_delivery) and the HUD (spokenClauses) let those
