@@ -2089,6 +2089,27 @@ def clause_breath(text: str) -> str:
     return spoken
 
 
+def breath_point(text: str, heard: str | None = None) -> int:
+    """Where the breath comma goes inside `text`: 55% of the way through what
+    she says.
+
+    Counting the characters *written* put the comma a word or two late whenever
+    a mark sits in the line — "…bata deti hoon ki kya karna hai 😊 theek hai na"
+    took it after "deti" here and on the phone, where the panel (handed the
+    spoken text) took it after "bata". So the point is read off the spoken line
+    and carried back to the written one at the first space whose spoken prefix
+    has reached it — the same rule as the panel's `indexOf(" ")`. A prefix is
+    measured whole, so a mark split across two words ("**Theek hai**") still
+    weighs what it is said as.
+    """
+    spoken = heard if heard is not None else speakable(text)
+    target = int(len(spoken) * 0.55)
+    for i, ch in enumerate(text):
+        if ch == " " and len(speakable(text[:i])) >= target:
+            return i
+    return -1
+
+
 def clause_softener(text: str) -> str:
     """The warm ending the clients give a very short line.
 
@@ -2109,7 +2130,7 @@ def clause_softener(text: str) -> str:
     spoken = text or ""
     heard = speakable(spoken)
     if len(heard) > 70 and not any(p in heard for p in ",;:—"):
-        mid = spoken.find(" ", int(len(spoken) * 0.55))
+        mid = breath_point(spoken, heard)
         if mid > 24:
             spoken = f"{spoken[:mid]},{spoken[mid:]}"
     if len(heard) < 26 and heard[-1:] not in (".", "!", "?", "…", "۔", "।", "؟", "！"):

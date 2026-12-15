@@ -57,6 +57,7 @@ def _phone_prelude() -> str:
     body = "\n".join([const("const SOUNDABLE", ");"), const("const ACRONYMS", "};"),
                       const("const SPOKEN_FRACTIONS", "};"), const("const MONTHS", "];"),
                       _body(PHONE, "spokenDate"), _body(PHONE, "speaksAloud"),
+                      _body(PHONE, "heardLength"), _body(PHONE, "breathPoint"),
                       _body(PHONE, "humanised")])
     return re.sub(r":\s*(string|number|Record<[^>]*>)", "", body) + "\n"
 

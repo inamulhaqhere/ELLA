@@ -599,11 +599,23 @@ function heardLength(text: string): number {
   return speaksAloud(String(text || "")).length;
 }
 
+/* Where the breath comma goes inside `text`: 55% of the way through what she
+   says, walked back onto the written line word by word so a mark in the middle
+   does not push the comma a word late. Mirrors `breath_point()` in
+   server/tts.py, and the panel's own `indexOf(" ")` on the spoken text. */
+function breathPoint(text: string): number {
+  const target = Math.floor(heardLength(text) * 0.55);
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === " " && heardLength(text.slice(0, i)) >= target) return i;
+  }
+  return -1;
+}
+
 function humanised(text: string): string {
   let s = String(text || "");
   const heard = speaksAloud(s);
   if (heard.length > 70 && !/[,;:—]/.test(heard)) {
-    const mid = s.indexOf(" ", Math.floor(s.length * 0.55));
+    const mid = breathPoint(s);
     if (mid > 24) s = `${s.slice(0, mid)},${s.slice(mid)}`;
   }
   if (heard.length < 26 && !/[.!?…۔।؟！]$/.test(heard)) s += "…";

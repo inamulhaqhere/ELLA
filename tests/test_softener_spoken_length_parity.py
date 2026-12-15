@@ -65,7 +65,10 @@ def _phone(lines=LINES):
     months = months[:months.index("];") + 2]
     said = _block(PHONE, "function speaksAloud(").replace("(text: string)", "(text)")
     return _node(src + "\n" + months + "\n" + _block(PHONE, "function spokenDate(")
-                 + "\n" + said + "\n" + _block(PHONE, "function humanised(")
+                 + "\n" + said
+                 + "\n" + _block(PHONE, "function heardLength(")
+                 + "\n" + _block(PHONE, "function breathPoint(")
+                 + "\n" + _block(PHONE, "function humanised(")
                  + "\nconsole.log(JSON.stringify(" + json.dumps(lines)
                  + ".map(t => humanised(speaksAloud(t)))));")
 
