@@ -40,6 +40,7 @@ class Preset:
     clause_pitch: float = 0.0  # the clause's own lift, semitones, before the height
     clause_breath: float = 0.0  # the clause's own closeness, 0..1, as shaped
     base: str = ""  # the character's own feeling, for a line that carries none
+    gemini_voice: str = ""  # Gemini prebuilt voice for this character, when no env override is set
 
 
 @dataclass(frozen=True)
@@ -342,14 +343,25 @@ def eleven_settings(p: Preset, model: str) -> dict:
 # One character per preset. Numbers were chosen for a low, slow, close-mic feel:
 # lower stability lets the model breathe and vary, higher style pushes expression.
 PRESETS: dict[str, Preset] = {
+    # Gemini is the provider that actually spoke while ElevenLabs was out of
+    # credits and MiniMax unset, and all four characters answered in one voice
+    # (Kore) — Night, Warm, Studio and Playful sounded like the same person
+    # with different notes. Each character now has its own Gemini voice, named
+    # by Google's own description of it: Kore (firm, the heard default for
+    # Night, unchanged), Sulafat (warm), Erinome (clear), Zephyr (bright).
+    # ELLA_GEMINI_VOICE or a per-request voice still overrides all of them.
     "night":   Preset(stability=0.32, similarity=0.82, style=0.62, speed=0.92, pitch=-2, volume=1.0,
-                      emotion=["whisper", "calm"], softening=0.62, base="seductive"),
+                      emotion=["whisper", "calm"], softening=0.62, base="seductive",
+                      gemini_voice="Kore"),
     "warm":    Preset(stability=0.45, similarity=0.80, style=0.45, speed=0.97, pitch=0,   volume=1.0,
-                      emotion=["happy"], softening=0.35, base="warm"),
+                      emotion=["happy"], softening=0.35, base="warm",
+                      gemini_voice="Sulafat"),
     "studio":  Preset(stability=0.60, similarity=0.85, style=0.25, speed=1.00, pitch=0,   volume=1.0,
-                      emotion=["calm"], softening=0.10, base="focused"),
+                      emotion=["calm"], softening=0.10, base="focused",
+                      gemini_voice="Erinome"),
     "playful": Preset(stability=0.38, similarity=0.78, style=0.72, speed=1.06, pitch=2,   volume=1.0,
-                      emotion=["happy", "surprised"], softening=0.22, base="playful"),
+                      emotion=["happy", "surprised"], softening=0.22, base="playful",
+                      gemini_voice="Zephyr"),
 }
 DEFAULT_PRESET = "night"
 
@@ -1781,7 +1793,7 @@ def gemini_direction(p: Preset) -> str:
 
 async def _gemini(client: httpx.AsyncClient, text: str, p: Preset) -> bytes:
     model = os.environ.get("ELLA_GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts")
-    voice = p.voice or os.environ.get("ELLA_GEMINI_VOICE", "Kore")
+    voice = p.voice or os.environ.get("ELLA_GEMINI_VOICE") or p.gemini_voice or "Kore"
     body = {
         "contents": [{"parts": [{"text": gemini_direction(p) + text}]}],
         "generationConfig": {

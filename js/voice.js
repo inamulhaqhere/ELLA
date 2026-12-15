@@ -248,6 +248,12 @@
     browser: { voiceId: '', model: '' },
   };
 
+  /* Each character's own Google AI Studio voice (Google's description of each):
+     the server's `gemini_voice` per preset, so the panel's own key and the
+     server's key say a character in the same voice. Night keeps Kore, the voice
+     her user has heard; a voice picked by hand in settings still wins. */
+  const CHARACTER_GOOGLE = { night: 'Kore', warm: 'Sulafat', studio: 'Erinome', playful: 'Zephyr' };
+
   const LABELS = {
     server: 'Server voice', elevenlabs: 'ElevenLabs', minimax: 'MiniMax', cartesia: 'Cartesia',
     openai: 'OpenAI TTS', google: 'Google AI Studio', local: 'Local TTS', browser: 'Browser speech',
@@ -833,6 +839,10 @@
     return settings.voiceId || DEFAULTS_BY_PROVIDER[settings.provider].voiceId || '';
   }
 
+  function googleVoice(cfg) {
+    return settings.voiceId || CHARACTER_GOOGLE[cfg.character] || 'Kore';
+  }
+
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
   /* ── audio graph ─────────────────────────────────────── */
@@ -1393,7 +1403,7 @@
         contents: [{ parts: [{ text: said ? `${said} ${shaped.text}` : shaped.text }] }],
         generationConfig: {
           responseModalities: ['AUDIO'],
-          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voiceId() || 'Kore' } } },
+          speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: googleVoice(cfg) } } },
         },
       };
       const res = proxy
@@ -1800,7 +1810,7 @@
       ensureAudio();
       // breath and intensity change how a line lands too — a cache keyed only on
       // pace/pitch replays a whispered close at full strength
-      const cacheKey = `${prov}|${voiceId()}|${shapedClause.emotion || emotion}|${Number(shapedClause.pace).toFixed(3)}|${Number(shapedClause.pitch).toFixed(3)}|${Number(shapedClause.breath || 0).toFixed(2)}|${Number(shapedClause.intensity || 0).toFixed(2)}|${shapedClause.text}`;
+      const cacheKey = `${prov}|${prov === 'google' ? googleVoice(cfg) : voiceId()}|${shapedClause.emotion || emotion}|${Number(shapedClause.pace).toFixed(3)}|${Number(shapedClause.pitch).toFixed(3)}|${Number(shapedClause.breath || 0).toFixed(2)}|${Number(shapedClause.intensity || 0).toFixed(2)}|${shapedClause.text}`;
       let buf = cfg.cache ? audioCache.get(cacheKey) : null;
       if (buf) return buf;
       const ab = await fetchAudio(prov, shapedClause.text, shapedClause, cfg);
