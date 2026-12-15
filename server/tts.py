@@ -18,6 +18,7 @@ import hashlib
 import os
 import re
 import struct
+import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -486,6 +487,30 @@ ELEVEN_KEY_ENVS = ("ELLA_ELEVEN_KEY", "ELEVEN_LABS_KEY", "ELEVENLABS_API_KEY", "
 ELEVEN_SPARE_ENVS = ("ELLA_ELEVEN_KEY_2", "ELLA_ELEVEN_KEY_3")
 # Which key speaks next, so a spent key is not retried on every clause.
 _KEY_AT = [0]
+# A key the vendor said is out of characters, remembered for a cooldown. With one
+# key, every clause paid a doomed round trip (401 "exceeds your quota … 10
+# credits are required", ~0.4 s) before the chain reached the provider that
+# actually spoke, so a six-clause reply started two seconds late. After the
+# cooldown the key is tried again: credits can be topped up mid-session. Only a
+# fingerprint is kept, never the key. ELLA_ELEVEN_COOLDOWN overrides the wait.
+_SPENT_KEYS: dict[str, float] = {}
+SPENT_COOLDOWN = float(os.environ.get("ELLA_ELEVEN_COOLDOWN", "600") or 600)
+
+
+def _key_spent(key: str) -> bool:
+    at = _SPENT_KEYS.get(_key_fingerprint(key))
+    if at is None:
+        return False
+    if time.monotonic() - at >= SPENT_COOLDOWN:
+        _SPENT_KEYS.pop(_key_fingerprint(key), None)
+        return False
+    return True
+
+
+def eleven_spent() -> bool:
+    """Whether every ElevenLabs key is in its out-of-credits cooldown."""
+    keys = [k for k in eleven_keys() if k]
+    return bool(keys) and all(_key_spent(k) for k in keys)
 
 
 def eleven_keys() -> list[str]:
@@ -647,6 +672,7 @@ VOICE_OPTIONS: dict[str, list[tuple[str, str]]] = {
 def status() -> dict[str, Any]:
     return {
         "providers": [{"name": n, "configured": ok,
+                       **({"credits": "spent"} if n == "elevenlabs" and eleven_spent() else {}),
                        **{k: v for k, v in VOICES.get(n, {}).items() if k != "env"}}
                       for n, ok in providers()],
         "presets": list(PRESETS),
@@ -871,6 +897,22 @@ def _retry_voice(r: httpx.Response, voice: str, p: Preset) -> str | None:
     return None if alt == voice else alt
 
 
+def _out_of_credits(r: httpx.Response) -> bool:
+    """Whether this key itself is out of characters, whatever the status code.
+
+    The older shape is 402 with a ``quota`` code; this machine's spent free tier
+    answered 401 with "This request exceeds your quota of 10000. You have 3
+    credits remaining, while 10 credits are required for this request." Either
+    way the key is worth resting, and a spare account may still speak.
+    """
+    if _quota_spent(r):
+        return True
+    if r.status_code not in (401, 402, 403):
+        return False
+    why = _vendor_why(r).lower()
+    return "quota" in why or "credit" in why
+
+
 def _quota_spent(r: httpx.Response) -> bool:
     """Whether this key itself is out of characters, so a spare key is worth
     trying. The vendor says so in the body — 402 with a ``quota`` code — while a
@@ -926,6 +968,13 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
     # A spent key answers 402 quota_exceeded; the next key speaks the same voice
     # instead of the whole chain falling back to the browser voice.
     keys = eleven_keys() or [""]
+    live = [k for k in keys if not k or not _key_spent(k)]
+    if not live:
+        # Every key is in its out-of-credits cooldown: say so without a request,
+        # so the chain reaches MiniMax or Gemini in the same breath instead of
+        # one refused round trip per clause.
+        raise RuntimeError("elevenlabs: every key is out of credits")
+    keys = live
     start = _KEY_AT[0] % len(keys)
     for step in range(len(keys)):
         at = (start + step) % len(keys)
@@ -935,8 +984,12 @@ async def _elevenlabs(client: httpx.AsyncClient, text: str, p: Preset,
             _BLOCKED_VOICE[voice] = alt
             voice = alt
             r = await speak(voice, keys[at])
-        if step + 1 < len(keys) and _quota_spent(r):
-            continue
+        if _out_of_credits(r):
+            _SPENT_KEYS[_key_fingerprint(keys[at])] = time.monotonic()
+            if step + 1 < len(keys):
+                continue
+            # The last key: remembered, so the next clause starts at the
+            # provider that actually speaks instead of here.
         _KEY_AT[0] = at
         break
     try:
