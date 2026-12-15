@@ -60,7 +60,7 @@ agree on every table the parity tests read.
 
 | Commit | What changed | Rollback |
 |---|---|---|
-| `PENDING` | Voice: a link written with a capital scheme ("HTTP://…") is a link again — the URL rule is case-insensitive in `js/voice.js`, `web/src/voice.ts` and `_URL` in `server/tts.py`, so it no longer reaches the acronym table and gets spelled "H T T P" | `git revert PENDING` |
+| `05bb8b5` | Voice: a link written with a capital scheme ("HTTP://…") is a link again — the URL rule is case-insensitive in `js/voice.js`, `web/src/voice.ts` and `_URL` in `server/tts.py`, so it no longer reaches the acronym table and gets spelled "H T T P" | `git revert 05bb8b5` |
 | `5a1338e` | Voice: the softener's "…" and the 70-character breath comma land on the line she says — the "…" inside a closing `*`/`**` so the star strip still fires, the comma mapped back from 55% of the spoken text onto the written line (`split_tail_marks()`, `spoken_index()` in `server/tts.py`; inside `humanised()` in `web/src/voice.ts`) | `git revert 5a1338e` |
 | `f5c1963` | Shell rebuilt: HUD markup, CSS system, canvases (feeds, radar, emblem, wave, LED pad), avatar panel | `git reset --hard 5bb4045` |
 | `8c4d55b` | Stable idle waveform; honest provider badge instead of a fake "online" | revert `8c4d55b` |
