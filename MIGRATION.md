@@ -60,6 +60,7 @@ agree on every table the parity tests read.
 
 | Commit | What changed | Rollback |
 |---|---|---|
+| `d773005` | Voice: the panel sends a clause's contour, not the base the server adds again — `js/voice.js`'s `/api/tts` body now takes out the character's half-height and the feeling's fraction (as the phone's already did), so a clause lands on the same semitone through the panel as through the server's own shaping ("Haan." said caring was a semitone lower on the panel) | `git revert d773005` |
 | `c70de69` | Voice: a clause rounds to the same semitone however it reaches the voice — the phone's `/api/tts` body subtracts the character's half-height and the feeling's fraction (`web/src/voice.ts`), which the server's own path adds only on its side, so the two roads no longer round to different sides of the half-semitone ("Udaas udaas?" said sad on the server, level through the phone) | `git revert c70de69` |
 | `7500283` | Voice: a trailing dash ("Theek hai —") announces what follows on every layer — `lead` in `js/voice.js` and in `clause_delivery()` (`server/tts.py`) now take the dash the way the phone's `COLON_END` already did, so a closing line that trails off keeps its pace and its lead-in lift instead of slowing to 0.9 and going flat | `git revert 7500283` |
 | `05bb8b5` | Voice: a link written with a capital scheme ("HTTP://…") is a link again — the URL rule is case-insensitive in `js/voice.js`, `web/src/voice.ts` and `_URL` in `server/tts.py`, so it no longer reaches the acronym table and gets spelled "H T T P" | `git revert 05bb8b5` |
