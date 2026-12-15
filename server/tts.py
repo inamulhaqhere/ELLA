@@ -1615,7 +1615,11 @@ def openai_instructions(p: Preset, feeling: str = "") -> str:
     # The panel steers the same model with the feeling's whole sentence; with no
     # feeling at all it uses warm's (`EMOTIONS[emo] || EMOTIONS.warm`). Only a
     # feeling the panel has no entry for (curious, thoughtful) keeps the short
-    # Delivery phrase.
+    # Delivery phrase. `_feeling_key` here, not `_spoken_feeling`: with no
+    # feeling in the line it reaches the character's own base, which is what
+    # `preset()` already shaped the pace, breath and height from — a plain Night
+    # line read "whisper, breathy" (its provider word) where the panel said
+    # seductive's whole sentence.
     key = _feeling_key(p)
     said = FEELING_INSTRUCTIONS.get(key) or (FEELING_INSTRUCTIONS["warm"] if not key else "")
     if said:
@@ -1759,8 +1763,8 @@ def gemini_direction(p: Preset) -> str:
     Empty when the preset has nothing to add, so a plain studio read stays a
     plain read. Otherwise it returns the sentence to put before the words.
     """
-    key = _spoken_feeling(p)
-    said = feeling_direction(p)
+    key = _feeling_key(p)
+    said = GEMINI_DIRECTIONS.get(key, "")
     bits = [said] if said else []
     # The feeling's whole sentence follows the short one, as on the panel
     # (`geminiDirection` pushes both). The preset's softening is what the

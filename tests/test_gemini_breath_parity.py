@@ -42,4 +42,10 @@ def test_a_far_clause_is_not_breathy_whatever_the_character():
 def test_the_characters_base_alone_does_not_make_it_breathy():
     p = tts.preset("night")  # softening 0.62, no clause breath
     assert p.softening > 0.6 and p.clause_breath == 0.0
-    assert "breathy" not in tts.gemini_direction(p)
+    # The gate appends the bare word "breathy" as its own last item in the
+    # comma list; seductive's sentence only describes the voice as "breathy"
+    # inside its own words. With the gate shut, the steer must end at the
+    # sentence's own colon tail — nothing added after it.
+    steer = tts.gemini_direction(p)
+    assert steer.endswith("a little slower than normal: ")
+    assert not steer.endswith("breathy: ")

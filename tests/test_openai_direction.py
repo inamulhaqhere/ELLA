@@ -43,4 +43,15 @@ def test_openai_uses_the_feeling():
 
 
 def test_the_helper_is_the_one_gemini_uses():
-    assert "feeling_direction(p)" in inspect.getsource(tts.gemini_direction)
+    """`gemini_direction` reaches GEMINI_DIRECTIONS through the shared lookup.
+
+    It reads `_feeling_key(p)` (the detected feeling, else the character's own
+    base — what the panel falls back to), then takes that key's words from
+    `GEMINI_DIRECTIONS`, the same table `feeling_direction()` reads. The two
+    differ only in the fallback: a spoken direction must not reach the
+    character's provider word, a prompt steer must reach its base.
+    """
+    src = inspect.getsource(tts.gemini_direction)
+    assert "_feeling_key(p)" in src
+    assert "GEMINI_DIRECTIONS.get" in src
+    assert "_spoken_feeling" not in src
