@@ -313,7 +313,7 @@
     // row goes silent and a data row becomes its cells (mirrors _TABLE_ROW)
     s = s.replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$/gm, ' ');
     s = s.replace(/^\s*\|(.+)\|\s*$/gm, (m, cells) => cells.split('|').map((c) => c.trim()).filter(Boolean).join(', '));
-    s = s.replace(/https?:\/\/\S+/g, 'a link');
+    s = s.replace(/https?:\/\/\S+/gi, 'a link');
     s = s.replace(/~\/[\w./-]*/g, 'your project folder');
     s = s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, ' ');
     // a tag is direction for the providers; a phone would say "sighs" out loud

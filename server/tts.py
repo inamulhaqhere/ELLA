@@ -152,7 +152,7 @@ _BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+", re.M)
 # becomes silence and a data row becomes its cells, comma-separated.
 _TABLE_RULE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$", re.M)
 _TABLE_ROW = re.compile(r"^\s*\|(.+)\|\s*$", re.M)
-_URL = re.compile(r"https?://\S+")
+_URL = re.compile(r"https?://\S+", re.I)
 _EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
 _FILE = re.compile(
     r"\b([\w-]+)\.(js|ts|tsx|jsx|py|json|md|css|html|sh|yml|yaml|sql|toml|env|lock|txt|png|jpg|svg)\b",

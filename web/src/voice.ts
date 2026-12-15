@@ -840,7 +840,7 @@ function speaksAloud(text: string): string {
     .replace(/^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-*:?\s*$/gm, " ")
     .replace(/^\s*\|(.+)\|\s*$/gm, (m, cells) =>
       cells.split("|").map((c: string) => c.trim()).filter(Boolean).join(", "))
-    .replace(/https?:\/\/\S+/g, "a link")
+    .replace(/https?:\/\/\S+/gi, "a link")
     .replace(/~\/[\w./-]*/g, "your project folder")
     /* A mark is a feeling to read, not a word to say: the panel and the server
        strip emoji before speaking (`speakable()` in server/tts.py), and this
