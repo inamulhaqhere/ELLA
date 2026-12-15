@@ -60,6 +60,7 @@ agree on every table the parity tests read.
 
 | Commit | What changed | Rollback |
 |---|---|---|
+| `PENDING` | Voice: the softener's "…" and the 70-character breath comma land on the line she says — the "…" inside a closing `*`/`**` so the star strip still fires, the comma mapped back from 55% of the spoken text onto the written line (`split_tail_marks()`, `spoken_index()` in `server/tts.py`; inside `humanised()` in `web/src/voice.ts`) | `git revert PENDING` |
 | `f5c1963` | Shell rebuilt: HUD markup, CSS system, canvases (feeds, radar, emblem, wave, LED pad), avatar panel | `git reset --hard 5bb4045` |
 | `8c4d55b` | Stable idle waveform; honest provider badge instead of a fake "online" | revert `8c4d55b` |
 | `c0e1189` | Provider chain (ElevenLabs → MiniMax → Cartesia → OpenAI → Local TTS → browser); code-aware speech; per-sentence emotion; voice picker | revert `c0e1189` |

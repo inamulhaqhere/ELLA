@@ -49,6 +49,6 @@ def test_both_clients_lift_the_written_ellipsis():
     assert "const trailingBreath = /(\\u2026|\\.\\.\\.)$/.test(spoken) ? 0.30 : 0;" in panel, "panel breath"
 
     phone = PHONE.read_text()
-    assert "const writtenTrailing = /…$|\\.\\.\\.$/.test(said);" in phone, "phone"
+    assert 'const writtenTrailing = /…$|\\.\\.\\.$/.test(said.replace(/[*_`~]+$/, ""));' in phone, "phone"
     assert "(writtenTrailing ? 0.4 : 0)" in phone, "phone lift"
-    assert "const trailing = /…$|\\.\\.\\.$/.test(spoken);" in phone, "phone breath"
+    assert 'const trailing = /…$|\\.\\.\\.$/.test(spoken.replace(/[*_`~]+$/, ""));' in phone, "phone breath"

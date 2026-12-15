@@ -2089,6 +2089,23 @@ def clause_breath(text: str) -> str:
     return spoken
 
 
+def spoken_index(text: str, target: int) -> int:
+    """The index in `text` whose spoken prefix reaches `target` characters.
+
+    The breath comma is cut on the spoken line (the panel's rule), but the mark
+    has to land in the written one. Walking the written text and stripping each
+    prefix in turn keeps a markdown wrapper from shifting it: with a leading
+    backtick the raw index sat one word early, so "`…bahut bahut`" took its
+    breath before the second "bahut" here and after it on both clients.
+    """
+    if target <= 0:
+        return 0
+    for i, ch in enumerate(text):
+        if ch == " " and len(speakable(text[:i])) >= target:
+            return i
+    return -1
+
+
 def breath_point(text: str, heard: str | None = None) -> int:
     """Where the breath comma goes inside `text`: 55% of the way through what
     she says.
@@ -2108,6 +2125,24 @@ def breath_point(text: str, heard: str | None = None) -> int:
         if ch == " " and len(speakable(text[:i])) >= target:
             return i
     return -1
+
+
+EMPHASIS_TAIL = "*_`~"
+
+
+def split_tail_marks(text: str) -> tuple[str, str]:
+    """The line, and the emphasis marks that close it.
+
+    `speakable()` and both clients strip a `*italic*` only when the closing star
+    sits at the end of the line or before a space. The softener used to put its
+    "…" after that star, so `_STAR_EM` never matched and a short italic line was
+    said with a stray asterisk ("*Chalo theek hai dekho *…"). The "…" goes
+    inside the marks instead.
+    """
+    i = len(text)
+    while i > 0 and text[i - 1] in EMPHASIS_TAIL:
+        i -= 1
+    return text[:i], text[i:]
 
 
 def clause_softener(text: str) -> str:
@@ -2130,11 +2165,13 @@ def clause_softener(text: str) -> str:
     spoken = text or ""
     heard = speakable(spoken)
     if len(heard) > 70 and not any(p in heard for p in ",;:—"):
-        mid = breath_point(spoken, heard)
+        cut = heard.find(" ", int(len(heard) * 0.55))
+        mid = spoken_index(spoken, cut) if cut > 24 else -1
         if mid > 24:
             spoken = f"{spoken[:mid]},{spoken[mid:]}"
     if len(heard) < 26 and heard[-1:] not in (".", "!", "?", "…", "۔", "।", "؟", "！"):
-        spoken = f"{spoken}…"
+        body, tail = split_tail_marks(spoken)
+        spoken = f"{body}…{tail}"
     return spoken
 
 

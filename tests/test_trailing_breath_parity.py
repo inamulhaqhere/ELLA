@@ -15,7 +15,7 @@ PANEL = (ROOT / "js" / "voice.js").read_text()
 
 def test_the_phone_reads_the_humanised_text():
     assert "const spoken = humanised(said);" in PHONE
-    assert r"const trailing = /…$|\.\.\.$/.test(spoken);" in PHONE
+    assert r"""const trailing = /…$|\.\.\.$/.test(spoken.replace(/[*_`~]+$/, ""));""" in PHONE
     assert "/…$/.test(said)" not in PHONE
 
 

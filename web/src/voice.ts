@@ -565,8 +565,7 @@ function clauseGain(said: string, index: number, isLast: boolean): number {
 
 /* The panel's humanised() move for move (js/voice.js): a comma where a person
    would draw breath inside a long clause, and a trailing softener on a very short
-   line, which reads warm rather than clipped. */
-/* Deterministic micro-variation, the panel's `hash()` and `wobble()` move for
+   line, which reads warm rather than clipped. *//* Deterministic micro-variation, the panel's `hash()` and `wobble()` move for
    move: -0.5..0.5 from a string, always the same for the same line so a
    replayed clause breathes the same way twice and the server's cache stays
    honest. The phone had none, so every line came out at exactly the same pace
@@ -612,13 +611,28 @@ function breathPoint(text: string): number {
 }
 
 function humanised(text: string): string {
+  /* Both moves land on the line she says, and the mark is placed on the written
+     one: the panel is handed `spokenText()`, so its comma falls at 55% of the
+     words. Measuring the written line here drew it a word early on a marked
+     line ("`Koi baat nahi … bahut bahut`"), and the softener put its "…" after
+     a closing `*`, where `speaksAloud()`'s star strip could no longer see it. */
   let s = String(text || "");
   const heard = speaksAloud(s);
   if (heard.length > 70 && !/[,;:—]/.test(heard)) {
-    const mid = breathPoint(s);
+    const cut = heard.indexOf(" ", Math.floor(heard.length * 0.55));
+    let mid = -1;
+    if (cut > 24) {
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] === " " && heardLength(s.slice(0, i)) >= cut) { mid = i; break; }
+      }
+    }
     if (mid > 24) s = `${s.slice(0, mid)},${s.slice(mid)}`;
   }
-  if (heard.length < 26 && !/[.!?…۔।؟！]$/.test(heard)) s += "…";
+  if (heard.length < 26 && !/[.!?…۔।؟！]$/.test(heard)) {
+    let end = s.length;
+    while (end > 0 && "*_`~".includes(s[end - 1])) end -= 1;
+    s = `${s.slice(0, end)}…${s.slice(end)}`;
+  }
   return s;
 }
 
@@ -636,10 +650,10 @@ function contour(index: number, total: number, clause: string, character: Charac
      exactly the lines that just earned it — and ASCII "..." was not read as a
      trailing thought at all, where the panel accepts both. */
   const spoken = humanised(said);
-  const trailing = /…$|\.\.\.$/.test(spoken);
+  const trailing = /…$|\.\.\.$/.test(spoken.replace(/[*_`~]+$/, ""));
   /* The lift is the server's `trailing`: a "…" she wrote. The phone never made
      it, so "theek hai…" sat 0.4 semitones lower here than through the server. */
-  const writtenTrailing = /…$|\.\.\.$/.test(said);
+  const writtenTrailing = /…$|\.\.\.$/.test(said.replace(/[*_`~]+$/, ""));
   const mood = CHARACTER_DELIVERY[character] ?? CHARACTER_DELIVERY.warm;
   const feeling = detectEmotion(clause) || overall || CHARACTER_FEELING[character] || "";
   const feelingGain = EMOTION_GAIN[feeling] ?? 1;
