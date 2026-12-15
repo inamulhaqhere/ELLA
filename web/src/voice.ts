@@ -163,7 +163,10 @@ export function getCharacter(): Character | "auto" {
    sentence runs long — a semicolon, a dash, a comma, and a colon followed by a
    space (never 12:30 or https:). Shorter pieces are what let the voice turn and
    breathe like a person. */
-const CLAUSE_PARTS = /(?<=[,;；—–])\s+|(?<=:：)\s+/;
+/* `[:：]` must be bracketed: written bare, `(?<=:：)` is a fixed two-character
+   sequence — a colon followed by a full-width colon — so it matched nothing and
+   a long clause never broke at its colon either. */
+const CLAUSE_PARTS = /(?<=[,;；—–])\s+|(?<=[:：])\s+/;
 /* Matches the server's STREAM_CHARS: a reply is kept whole up to this many
    characters. A hard "first 12 clauses" cut here left a long answer half-spoken
    on the phone with no sign that the rest was dropped. */
@@ -189,9 +192,26 @@ function clauses(text: string): string[] {
        an abbreviation, so "e.g. report kal aayegi" opened with a clause of just
        "e.g." — the server and the panel keep the word and its sentence whole. */
     .replace(/(\w)\.(?=\w)/g, "$1\u2024");
-  // The same end marks the server splits on (CLAUSE_BREAK): ？ ！ and 。 too.
+  /* A colon lead-in opens its own breath on the panel and the server
+     ("Suno:" | "main kuch kehna chahti hoon:"), but here a colon only split a
+     sentence once it ran past 120 characters, so "Note: kal chhutti hai." and
+     "Suno: ruko." were one breath on the phone and two everywhere else. Split
+     on it always — never at 12:30 or https:// (no space after the mark). */
+  const sentences: string[] = [];
   for (const sentence of flat.match(/[^.!?…۔।？！。;；—–]+[.!?…।؟？！;；—–]*/g) ?? []) {
-    const s = sentence.trim().replace(/\u2024/g, ".");
+    for (const q of sentence.split(/(?<=[:：])\s+/)) {
+      const piece = q.trim();
+      if (!piece) continue;
+      /* A closing quote after the stop belongs to the sentence it closes: cut
+         loose it was sent as a one-character clause, said on its own with a
+         pause ("Usne kaha, \"theek hai." | "\""), where the panel keeps it. */
+      if (/^["'”’)\]]+$/.test(piece) && sentences.length) sentences[sentences.length - 1] += piece;
+      else sentences.push(piece);
+    }
+  }
+  // The same end marks the server splits on (CLAUSE_BREAK): ？ ！ and 。 too.
+  for (const sentence of sentences) {
+    const s = sentence.replace(/\u2024/g, ".");
     if (!s) continue;
     if (s.length <= 120) { out.push(s); continue; }
     const parts = s.split(CLAUSE_PARTS);

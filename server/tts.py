@@ -2019,7 +2019,7 @@ def clauses(text: str, limit: int = 220) -> list[str]:
                 # clause it ends. Emitted on its own it became a one-character
                 # clause that was sent to the provider and spoken as a separate,
                 # meaningless chunk with its own pause.
-                if not piece.strip(CLAUSE_SPLIT + " \t"):
+                if not piece.strip(CLAUSE_SPLIT + " \t" + '"\'”’)'):
                     if out:
                         out[-1] += piece
                 else:
@@ -2029,7 +2029,13 @@ def clauses(text: str, limit: int = 220) -> list[str]:
             out.append(buf.strip())
             buf = ""
     if buf.strip():
-        out.append(buf.strip())
+        # The same run of marks, left in the final buffer ("…theek hai." | "\""):
+        # the guard above only runs at a break, so a closing quote at the very
+        # end was still sent as its own one-character clause.
+        if not buf.strip().strip(CLAUSE_SPLIT + " \t" + '"\'”’)') and out:
+            out[-1] += buf.strip()
+        else:
+            out.append(buf.strip())
     # A short piece separated only by a comma joins the breath it belongs to, the
     # way both clients do it (`splitSentences` in js/voice.js, `clauses()` in
     # web/src/voice.ts): on the server path "Haan, theek hai." was split into two
