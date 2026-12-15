@@ -1215,8 +1215,12 @@
         pace: clausePace,
         // The drift stays in: this clause is spoken by `/api/tts`, which never
         // runs `clause_delivery` (only the streaming path does), so the note
-        // would otherwise be one flat pitch per clause.
-        pitch: shaped.pitch,
+        // would otherwise be one flat pitch per clause. The two fractions the
+        // server adds again on its own side (the character's half-height and
+        // the feeling's, `_apply`) stay out: sending them too put the same
+        // clause on different sides of the half-semitone, so "Haan." said
+        // caring closed a semitone lower here than the server's own shaping.
+        pitch: shaped.pitch - (cfg.pitch || 0) * 0.5 - (shaped.profile.pitch || 0),
         intensity: shaped.intensity,
         breath: shaped.breath,
         voice: (cfg.voices && cfg.voices.server) || '',

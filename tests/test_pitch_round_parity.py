@@ -42,6 +42,74 @@ console.log(c.delivery.pitch - base * 0.5 - feel);
     return float(out.stdout.strip())
 
 
+def _panel_sends(clauses, indices, totals, characters, feelings):
+    """The panel's shape() per clause, as js/voice.js sends it to `/api/tts`."""
+    script = f"""
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const PANEL = require("fs").readFileSync("js/voice.js", "utf8");
+const pick = (name) => {{
+  const start = PANEL.indexOf("function " + name + "(");
+  let i = PANEL.indexOf("{{", start), depth = 0;
+  for (;;) {{
+    depth += PANEL[i] === "{{" ? 1 : PANEL[i] === "}}" ? -1 : 0;
+    i += 1;
+    if (!depth) return PANEL.slice(start, i);
+  }}
+}};
+const emo = PANEL.slice(PANEL.indexOf("const EMOTIONS = {{"));
+const tables = emo.slice(0, emo.indexOf("\\n  }};") + 5);
+const sets = [...PANEL.matchAll(/const (?:CLIPPED|SOFT|PUSHED)_FEELINGS = new Set\\(\\[[^\\]]*\\]\\);/g)].map(m => m[0]).join("\\n");
+const marks = PANEL.match(/const CLAUSE_PITCH = \\{{[^}}]*\\}};/)[0];
+eval(tables + "\\n" + marks + "\\n" + sets + "\\n" + ["hash", "wobble", "intensityArc", "clausePitchOffset", "askScale", "clauseDrift", "humanised", "shape"].map(pick).join("\\n"));
+const chars = {json.dumps({k: v for k, v in CHARS.items()})};
+const rows = {json.dumps(list(zip(clauses, indices, totals, characters, feelings)))};
+console.log(JSON.stringify(rows.map(([clause, i, total, ch, emo]) => {{
+  const c = chars[ch];
+  const cfg = {{ intensity: c.intensity, pace: c.pace, pitch: c.pitch, breath: c.breath, humanise: true, character: ch }};
+  const s = shape(clause, emo, cfg, i, i === total - 1, total);
+  return s.pitch - (cfg.pitch || 0) * 0.5 - (s.profile.pitch || 0);
+}})));
+"""
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True,
+                         cwd=str(ROOT))
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+CHARS = {"night": {"intensity": 0.7, "pace": 0.92, "pitch": -0.06, "breath": 0.78},
+         "warm": {"intensity": 0.62, "pace": 0.97, "pitch": -0.03, "breath": 0.45},
+         "studio": {"intensity": 0.4, "pace": 1.0, "pitch": 0.0, "breath": 0.22},
+         "playful": {"intensity": 0.66, "pace": 1.06, "pitch": 0.06, "breath": 0.3}}
+
+
+def test_the_panel_subtracts_the_base_half_and_the_feeling():
+    panel = (ROOT / "js" / "voice.js").read_text()
+    assert "pitch: shaped.pitch - (cfg.pitch || 0) * 0.5" in panel
+    assert "- (shaped.profile.pitch || 0)" in panel
+
+
+def test_the_panels_clause_rounds_to_the_servers_semitone():
+    parts = [["Theek hai.", "Aa jao?"], ["Haan."], ["Kal dekho:", "Bolo tum…", "Suno…"]]
+    chars = ["night", "warm", "playful"]
+    feels = [["caring", "excited"], ["seductive"], ["happy", "annoyed", "seductive"]]
+    clauses, idx, totals, chs, fels = [], [], [], [], []
+    for ch, (line, em) in zip(chars, zip(parts, feels)):
+        for i, clause in enumerate(line):
+            clauses.append(clause)
+            idx.append(i)
+            totals.append(len(line))
+            chs.append(ch)
+            fels.append(em[i])
+    sent = _panel_sends(clauses, idx, totals, chs, fels)
+    for clause, i, total, ch, feel, number in zip(clauses, idx, totals, chs, fels, sent):
+        own = _apply(PRESETS[ch], clause_delivery(
+            clause, i, total, Delivery(emotion=feel), character=ch, overall="")).pitch
+        cfg = CHARS[ch]
+        via = _apply(PRESETS[ch], Delivery(
+            pace=max(0.6, min(1.4, 1)), pitch=number, emotion=feel, voice="")).pitch
+        assert via == own, (clause, ch, feel, number, via, own)
+
+
 def test_the_phone_subtracts_the_base_half_and_the_feeling():
     assert "pitch: delivery.pitch - CHARACTER_DELIVERY[style].pitch * 0.5" in PHONE
     assert "- (EMOTION_PITCH[delivery.emotion] ?? 0)" in PHONE

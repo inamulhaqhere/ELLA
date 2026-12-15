@@ -3125,7 +3125,10 @@ def test_two_identical_sentences_are_not_one_note():
 
     assert "function clauseDrift(text, index)" in panel
     assert "function clauseDrift(text: string, index: number)" in phone
-    assert "pitch: shaped.pitch," in panel
+    # The drift (and the mark's contour) stay in what is sent; only the two
+    # fractions `_apply` adds again on the server side come back out.
+    assert ("pitch: shaped.pitch - (cfg.pitch || 0) * 0.5 - "
+            "(shaped.profile.pitch || 0),") in panel
     assert "contour * arc + clauseDrift(clause, index)" in phone
     assert "browserClause(parts[i], character, c, i)" in phone
 
