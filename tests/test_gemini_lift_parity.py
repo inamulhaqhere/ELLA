@@ -1,11 +1,11 @@
 """Gemini's lift and settle follow the clause, at the panel's own threshold.
 
-`geminiDirection` in js/voice.js asks `shaped.pitch >= 0.15` — the clause's own
-swing in semitones. The server asked `p.pitch >= 1` on the *combined* pitch,
-which carries the character's height: Night sits at -2, so every Night clause was
-told "settling at the end" and a question at +1.2 came out at -0.8 and never
-lifted. The clause's swing is kept apart now (`clause_pitch`) and the gate is the
-panel's.
+`geminiDirection` in js/voice.js asks the clause's own swing `>= 0.15` — the
+clause's pitch without the character's height. The server asked `p.pitch >= 1`
+on the *combined* pitch, which carries the character's height: Night sits at
+-2, so every Night clause was told "settling at the end" and a question at
++1.2 came out at -0.8 and never lifted. The clause's swing is kept apart now
+(`clause_pitch`) and both sides read it through the same gate.
 """
 import pathlib
 import re
@@ -16,8 +16,8 @@ PANEL = (pathlib.Path(__file__).resolve().parents[1] / "js" / "voice.js").read_t
 
 
 def _panel_thresholds() -> tuple[float, float]:
-    m = re.search(r"shaped\.pitch >= ([\d.]+)\) bits\.push\('lifting", PANEL)
-    n = re.search(r"shaped\.pitch <= -([\d.]+)\) bits\.push\('settling", PANEL)
+    m = re.search(r"swing >= ([\d.]+)\) bits\.push\('lifting", PANEL)
+    n = re.search(r"swing <= -([\d.]+)\) bits\.push\('settling", PANEL)
     assert m and n, "the panel's Gemini pitch gate moved"
     return float(m.group(1)), float(n.group(1))
 

@@ -62,3 +62,38 @@ def test_the_feeling_reaches_the_prompt(feeling):
 def test_the_character_still_reaches_the_prompt():
     said = _direction("warm")
     assert "warm, low and unhurried" in said.lower(), said
+
+
+def _direction_full(emotion: str, cfg: dict) -> str:
+    start = PANEL.index("function geminiDirection(")
+    i, depth = PANEL.index("{", start), 0
+    while i < len(PANEL):
+        depth += {"{": 1, "}": -1}.get(PANEL[i], 0)
+        i += 1
+        if depth == 0:
+            break
+    table = PANEL[PANEL.index("const GEMINI_DIRECTIONS = {"):]
+    table = table[:table.index("\n  };")] + "\n  };"
+    shaped = {"emotion": emotion, "pace": 1, "pitch": -2.2, "breath": 0.2,
+              "profile": {"instructions": "Warm, low and unhurried.", "pitch": -2}}
+    script = (table + "\n" + PANEL[start:i] + "\n"
+              + "console.log(JSON.stringify(geminiDirection(" + json.dumps(shaped)
+              + ", " + json.dumps(cfg) + ")));")
+    out = subprocess.run(["node", "-e", script], capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_the_lift_tests_the_swing_not_the_height():
+    """Night sits at -2: her base height must not read as a settle.
+
+    The server tests `clause_pitch`, the clause's own swing, and never the
+    character's base pitch (`gemini_direction` in server/tts.py). The panel read
+    the whole `shaped.pitch`, so a Night clause with no swing of its own was
+    told to "settle" here and nowhere else.
+    """
+    night = {"humanise": True, "pitch": -4}
+    said = _direction_full("warm", night)
+    assert "settling at the end" not in said, said
+    server = tts.preset("night", tts.Delivery(pitch=0), "theek hai")
+    assert "settling at the end" not in tts.gemini_direction(server)
