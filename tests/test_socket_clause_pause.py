@@ -6,7 +6,9 @@ every frame: the pause between clauses never happened and every frame played
 at the shared node's plain gain. The clause's character span in the sent text
 is now read from `normalizedAlignment.chars`, so finishing a clause queues the
 buffered `pauseAfter` for the next frame and each frame gets the buffered
-clause loudness (`emotionGain * clauseGain`).
+clause loudness (`emotionGain * clauseGain`). `alignment` holds the characters
+as sent (ours are offsets in the sent text), so it is preferred over
+`normalizedAlignment`, which ElevenLabs rewrites.
 """
 import json
 import pathlib
@@ -60,7 +62,7 @@ V.speak('Haan. Theek hai', { ...cfg, stream:true, emotion:'sad' });
 setTimeout(() => {
   const pcm = Buffer.from(new Int16Array(2205).buffer).toString('base64');
   const frame = (chars, isFinal) => JSON.stringify({
-    audio: pcm, isFinal, normalizedAlignment: { chars, charStartTimesMs: [], charDurationsMs: [] } });
+    audio: pcm, isFinal, alignment: { chars, charStartTimesMs: [], charDurationsMs: [] } });
   sock.onmessage({ data: frame(['H', 'a', 'a', 'n', '.'], false) });
   sock.onmessage({ data: frame([' ', 'T', 'h', 'e', 'e', 'k', ' ', 'h', 'a', 'i', '…'], false) });
   sock.onmessage({ data: frame([], true) });
@@ -100,3 +102,8 @@ def test_each_frame_gets_the_buffered_clause_loudness():
     assert abs(frame_gains[1][0] - 0.8 * 0.83) < 1e-9
     assert abs(frame_gains[2][0] - 0.8 * 0.83) < 1e-9
     assert data["sentText"] == "Haan. Theek hai… "
+
+
+def test_the_original_alignment_is_preferred_over_the_normalized_one():
+    src = PANEL.read_text(encoding="utf-8")
+    assert "const align = msg.alignment || msg.normalizedAlignment;" in src

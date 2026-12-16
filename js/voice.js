@@ -1731,7 +1731,9 @@
           try { src.start(at); } catch (e) { /* ignore */ }
           nextStart = at + buf.duration;
           prevClause = msg.clause || '';
-          const align = msg.normalizedAlignment || msg.alignment;
+          /* `alignment` is the characters as sent; `normalizedAlignment` is
+             rewritten (numbers, abbreviations, script), so it is the fallback. */
+          const align = msg.alignment || msg.normalizedAlignment;
           if (!msg.clause && align && Array.isArray(align.chars)) {
             consumed += align.chars.join('').length;
             while (clauseIdx < spans.length - 1 && consumed >= spans[clauseIdx].end) {
