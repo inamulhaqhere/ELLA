@@ -1580,7 +1580,10 @@ def test_the_streamed_voice_leaves_the_same_gap_as_the_buffered_one():
     src = (root / "js" / "voice.js").read_text()
     stream = src.split("async function streamEleven(", 1)[1].split("async function speak(", 1)[0]
     assert "let prevClause = '';" in stream
-    assert "const gap = prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0;" in stream
+    assert "const gap = msg.clause ? (prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0) : pendingGap;" in stream
+    # Real ElevenLabs frames carry alignment, not clause text; finishing a
+    # clause's character span queues its pause for the next frame.
+    assert "pendingGap = pauseAfter(spans[clauseIdx].text, spans[clauseIdx + 1].text, emotion);" in stream
     assert "nextStart + gap / 1000" in stream
     # The buffered path keeps its own gap, from the same function.
     assert "const base = pauseAfter(shaped.text, shapedClauses[i + 1].text, emotion);" in src
@@ -1648,7 +1651,7 @@ def test_the_streamed_path_sets_each_clause_loudness():
     src = (root / "js" / "voice.js").read_text()
     stream = src.split("async function streamEleven(", 1)[1].split("async function speak(", 1)[0]
     assert "level.gain.setValueAtTime(" in stream
-    assert "level.gain.setValueAtTime(clauseGain(msg.clause || '', prevClause ? 1 : 0, false), at);" in stream
+    assert "level.gain.setValueAtTime(emotionGain(emotion) * clauseGain(frameClause, clauseIdx, clauseIdx === spans.length - 1), at);" in stream
     # The buffered path keeps using the same helper.
     assert "setClauseLevel(shaped.emotion || overall, clauseGain(shaped.text, i, i === shapedClauses.length - 1));" in src
 

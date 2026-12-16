@@ -1639,7 +1639,14 @@
       if (local && local !== emotion) closeEmo = local;
     }
     const shaped = shape(closing, closeEmo, cfg, clauses.length - 1, true, clauses.length);
-    const spoken = clauses.map((c) => (cfg.humanise ? humanised(c) : c)).join(' ');
+    const pieces = clauses.map((c) => (cfg.humanise ? humanised(c) : c));
+    const spoken = pieces.join(' ');
+    /* Character spans of each clause in `spoken`, so the alignment on every
+       ElevenLabs frame says which clause is playing. The frames carry no
+       `clause` text of their own, so the gap and loudness below read these. */
+    const spans = [];
+    let off = 0;
+    pieces.forEach((p) => { spans.push({ start: off, end: off + p.length, text: p }); off += p.length + 1; });
     const url = `wss://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream-input`
       + `?model_id=${encodeURIComponent(model())}&output_format=pcm_22050&auto_mode=true&inactivity_timeout=20`;
     return new Promise((resolve) => {
@@ -1648,6 +1655,9 @@
       let started = false;
       let nextStart = 0;
       let prevClause = '';
+      let consumed = 0;
+      let clauseIdx = 0;
+      let pendingGap = 0;
       const finishWith = (value) => {
         if (settled) return;
         settled = true;
@@ -1704,17 +1714,31 @@
              frames used to be scheduled 40 ms apart, so on this path her
              sentences ran together while the same reply read from a buffer
              breathed at the full stops. */
-          const gap = prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0;
+          const span = spans[clauseIdx];
+          const frameClause = msg.clause || (span ? span.text : '');
+          /* Real ElevenLabs frames carry no clause text, only an alignment, so
+             the clause's own gap is queued when its character span is covered
+             and applied to the next frame. */
+          const gap = msg.clause ? (prevClause ? pauseAfter(prevClause, msg.clause || '', emotion) : 0) : pendingGap;
+          pendingGap = 0;
           const at = Math.max(ctx.currentTime + 0.04, nextStart + gap / 1000);
           /* Loudness per clause, which the buffered path gets from
              setClauseLevel: a soft line came out as loud as an excited one on
              this path because the shared node was never set. */
           try {
-            level.gain.setValueAtTime(clauseGain(msg.clause || '', prevClause ? 1 : 0, false), at);
+            level.gain.setValueAtTime(emotionGain(emotion) * clauseGain(frameClause, clauseIdx, clauseIdx === spans.length - 1), at);
           } catch (e) { /* ignore */ }
           try { src.start(at); } catch (e) { /* ignore */ }
           nextStart = at + buf.duration;
           prevClause = msg.clause || '';
+          const align = msg.normalizedAlignment || msg.alignment;
+          if (!msg.clause && align && Array.isArray(align.chars)) {
+            consumed += align.chars.join('').length;
+            while (clauseIdx < spans.length - 1 && consumed >= spans[clauseIdx].end) {
+              pendingGap = pauseAfter(spans[clauseIdx].text, spans[clauseIdx + 1].text, emotion);
+              clauseIdx += 1;
+            }
+          }
           src.onended = () => { sources = sources.filter((s) => s !== src); };
         }
         if (msg.isFinal) {
