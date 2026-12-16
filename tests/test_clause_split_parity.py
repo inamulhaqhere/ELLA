@@ -111,6 +111,15 @@ def test_every_layer_breaks_a_reply_into_the_same_breaths(tmp_path):
         assert said == served == typed, (text, said, typed, served)
 
 
+def test_a_long_sentence_without_punctuation_is_capped_at_the_same_word():
+    long = " ".join(f"word{i}" for i in range(60)) + "."
+    panel = _panel_clauses([long])[0]
+    served = server_clauses(long)
+    assert panel == served
+    assert [len(c) for c in served] == [220, 189]
+    assert all(len(c) <= 220 for c in panel)
+
+
 def test_a_time_or_a_url_is_never_cut_at_its_colon(tmp_path):
     for text in ("Yeh 12:30 baje hoga.", "Website https://ella.ai pe hai."):
         for layer in (server_clauses(text), _panel_clauses([text])[0],

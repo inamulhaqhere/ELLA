@@ -500,7 +500,20 @@
       }
       if (chunk.trim()) capped.push(chunk.trim());
     }
-    return capped.filter(Boolean);
+    // A long sentence with no punctuation to break on stayed whole here (410
+    // chars) while the server cut it at a space at 220. Same cut here.
+    const cappedAtWords = [];
+    for (const c of capped) {
+      let rest = c;
+      while (rest.length > 220) {
+        const cut = rest.indexOf(' ', 219);
+        if (cut < 0) break;
+        cappedAtWords.push(rest.slice(0, cut).trim());
+        rest = rest.slice(cut + 1);
+      }
+      if (rest.trim()) cappedAtWords.push(rest.trim());
+    }
+    return cappedAtWords.filter(Boolean);
   }
 
   function hits(s, cue) {
