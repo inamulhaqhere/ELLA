@@ -40,3 +40,77 @@ def test_openai_uses_the_helper():
     import inspect
     src = inspect.getsource(tts._openai)
     assert "openai_instructions(p, feeling)" in src
+
+
+def test_the_panel_writes_the_swing_not_the_height():
+    """The panel's own OpenAI instruction carries the same numbers as the server.
+
+    It wrote `shaped.pitch`, which includes the character's base height (Night
+    -2): the model was told "pitch -2.12" on a plain Night line while the
+    server's `openai_instructions` wrote the clause's own swing (`clause_pitch`).
+    """
+    import json
+    import pathlib
+    import subprocess
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    js = r"""
+const fs = require("fs");
+let src = fs.readFileSync("js/voice.js", "utf8");
+src = src.replace("window.ELLA.voice = api;",
+  "api.__shape = shape; api.__chars = CHARACTERS; api.__emo = EMOTIONS;" +
+  " api.__raw = fetchAudioRaw; api.__cfg = () => settings; window.ELLA.voice = api;");
+globalThis.window = globalThis;
+globalThis.document = { addEventListener(){}, querySelector(){return null;}, body:{classList:{add(){},remove(){}}} };
+globalThis.localStorage = { getItem(){return null;}, setItem(){} };
+globalThis.ELLA = {};
+globalThis.requestAnimationFrame = () => 0;
+let cap = [];
+globalThis.fetch = async (url, opts) => { try { cap.push(JSON.parse(opts.body)); } catch {}
+  return { ok: true, status: 200, headers: { get: () => "application/json" },
+           json: async () => ({}), arrayBuffer: async () => new ArrayBuffer(0) }; };
+new Function(src)();
+const V = globalThis.ELLA.voice, chars = V.__chars, st = V.__cfg();
+const clauses = ["Theek hai", "Kya hua?", "Wow!", "Chalo.", "theek hai…"];
+const out = [];
+(async () => {
+for (const ch of Object.keys(chars)) {
+  const cfg = { ...chars[ch], character: ch, humanise: true, autoEmotion: true,
+                keys: { openai: "k" }, voiceId: "" };
+  for (const feeling of Object.keys(V.__emo)) {
+    for (const text of clauses) {
+      for (const isLast of [true, false]) {
+        const shaped = V.__shape(text, feeling, cfg, 0, isLast, isLast ? 1 : 2);
+        st.provider = "openai"; st.model = "gpt-4o-mini-tts";
+        cap = [];
+        try { await V.__raw("openai", text, shaped, cfg); } catch {}
+        const c = chars[ch];
+        out.push({ ch, feeling, isLast, text, instructions: cap[0] && cap[0].instructions,
+          speed: cap[0] && cap[0].speed,
+          delivery: { pace: shaped.pace / c.pace,
+            pitch: shaped.pitch - c.pitch * 0.5 - shaped.profile.pitch,
+            intensity: shaped.intensity, breath: shaped.breath, emotion: shaped.emotion } });
+      }
+    }
+  }
+}
+console.log(JSON.stringify(out));
+})();
+"""
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True,
+                         check=True, cwd=str(root))
+    rows = json.loads(out.stdout)
+    assert len(rows) > 400
+    diffs = []
+    for row in rows:
+        d = row["delivery"]
+        p = tts.preset(row["ch"], tts.Delivery(pace=d["pace"], pitch=d["pitch"],
+                                               intensity=d["intensity"], breath=d["breath"],
+                                               emotion=d["emotion"]), row["text"])
+        srv = tts.openai_instructions(p, tts.feeling_direction(p))
+        if row["instructions"] != srv:
+            diffs.append((row["ch"], row["feeling"], row["isLast"], row["text"],
+                          row["instructions"][-90:], srv[-90:]))
+        if abs(row["speed"] - p.speed) > 1e-9:
+            diffs.append((row["ch"], row["feeling"], "SPEED", row["speed"], p.speed))
+    assert not diffs, diffs[:6]

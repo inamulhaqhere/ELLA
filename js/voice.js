@@ -1411,7 +1411,11 @@
     }
 
     if (provider === 'openai') {
-      const instructions = `${shaped.profile.instructions} Pace ${shaped.pace.toFixed(2)}x, pitch ${shaped.pitch > 0 ? '+' : ''}${shaped.pitch.toFixed(2)}.` +
+      // The clause's own swing, not the height: the server's
+      // `openai_instructions` writes `clause_pitch` (Night's -2 is the
+      // character, not a pitch the clause was told to take).
+      const swing = shaped.pitch - ((cfg.pitch || 0) * 0.5 + (shaped.profile.pitch || 0));
+      const instructions = `${shaped.profile.instructions} Pace ${shaped.pace.toFixed(2)}x, pitch ${swing > 0 ? '+' : ''}${swing.toFixed(2)}.` +
         (cfg.humanise ? ' Take small audible breaths at commas; let the last words of a sentence soften.' : '');
       const body = {
         model: model() || 'gpt-4o-mini-tts',
