@@ -2042,8 +2042,9 @@ def metrics() -> dict[str, Any]:
 # A person stops at more than a full stop: a semicolon, a dash and a colon each
 # open a beat. They were absent here, so "Teen cheezein: pehla ... — aur doosra"
 # arrived as one long clause with a single flat delivery.
-CLAUSE_BREAK = "。！？؟.!?…\n۔।;；—–"
-CLAUSE_SOFT = ":："          # a break only when a space follows (never 12:30, https:)
+CLAUSE_BREAK = "。！？؟.!?…\n۔।"
+# A break only when a space follows (never 12:30, https:, or "Haan—chalo").
+CLAUSE_SOFT = ":：;；—–"
 CLAUSE_SPLIT = CLAUSE_BREAK + CLAUSE_SOFT
 
 # A full stop that ends a title, an initial or a Latin abbreviation is not the

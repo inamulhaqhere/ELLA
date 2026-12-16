@@ -33,6 +33,9 @@ TEXTS = [
     "Abhi error dekho: line 12 pe crash.",
     'Usne kaha: "Aa jao." Main aayi.',
     "Aur...to...kya?",
+    "Haan—chalo abhi.",
+    "Main—ek min.",
+    "Haan;chalo.",
 ]
 
 

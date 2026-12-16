@@ -198,8 +198,10 @@ function clauses(text: string): string[] {
      "Suno: ruko." were one breath on the phone and two everywhere else. Split
      on it always — never at 12:30 or https:// (no space after the mark). */
   const sentences: string[] = [];
-  for (const sentence of flat.match(/[^.!?…۔।？！。;；—–]+[.!?…।؟？！;；—–]*["'”’)\]]*/g) ?? []) {
-    for (const q of sentence.split(/(?<=[:：])\s+/)) {
+  for (const sentence of flat.match(/[^.!?…۔।？！。]+[.!?…।؟？！。]*["'”’)\]]*/g) ?? []) {
+    // A semicolon or dash opens a beat only before a space, like the colon and
+    // the panel: "Haan—chalo" stayed one clause there and was cut here.
+    for (const q of sentence.split(/(?<=[:：])\s+|(?<=[;；—–])\s+/)) {
       const piece = q.trim();
       if (!piece) continue;
       /* A closing quote after the stop belongs to the sentence it closes: cut
