@@ -1627,7 +1627,19 @@
     if (!key || settings.proxy || !window.WebSocket) return false;
     ensureAudio();
     if (!ctx) return false;
-    const shaped = shape(String(text).slice(0, 400), emotion, cfg, 0, true);
+    /* ElevenLabs takes one voice setting for the whole socket, so it is the
+       closing clause's — shaped the way the buffered path shapes that clause
+       (its own feeling, the reply's arc) — and the text sent is the buffered
+       path's own per-clause humanised text, joined. */
+    const clauses = splitSentences(String(text));
+    const closing = clauses.length ? clauses[clauses.length - 1] : String(text);
+    let closeEmo = emotion;
+    if (cfg.arc !== false && cfg.autoEmotion && clauses.length > 1) {
+      const local = detectEmotion(closing);
+      if (local && local !== emotion) closeEmo = local;
+    }
+    const shaped = shape(closing, closeEmo, cfg, clauses.length - 1, true, clauses.length);
+    const spoken = clauses.map((c) => (cfg.humanise ? humanised(c) : c)).join(' ');
     const url = `wss://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId())}/stream-input`
       + `?model_id=${encodeURIComponent(model())}&output_format=pcm_22050&auto_mode=true&inactivity_timeout=20`;
     return new Promise((resolve) => {
@@ -1655,16 +1667,21 @@
           xi_api_key: key,
         }));
         // feed it in breath-sized pieces so the first chunk can be spoken early
-        const words = String(text).split(/(\s+)/);
+        const words = spoken.split(/(\s+)/);
         let chunk = '';
+        // The socket wants every piece to end with a single space.
+        const flush = (trigger) => {
+          const out = chunk.replace(/^\s+/, '');
+          chunk = '';
+          if (!out) return;
+          const piece = /\s$/.test(out) ? out : `${out} `;
+          ws.send(JSON.stringify(trigger ? { text: piece, try_trigger_generation: true } : { text: piece }));
+        };
         for (const w of words) {
           chunk += w;
-          if (chunk.length >= 80) {
-            ws.send(JSON.stringify({ text: chunk, try_trigger_generation: true }));
-            chunk = '';
-          }
+          if (chunk.length >= 80) flush(true);
         }
-        if (chunk) ws.send(JSON.stringify({ text: chunk }));
+        flush(false);
         ws.send(JSON.stringify({ text: '' }));
       };
       ws.onmessage = (ev) => {
