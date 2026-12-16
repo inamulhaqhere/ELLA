@@ -2596,16 +2596,20 @@ def test_the_panel_acts_her_the_way_the_server_does():
 
 
 def test_the_panel_sends_minimax_a_whole_semitone():
-    """MiniMax's voice_setting.pitch is whole semitones (-12..12), and the panel's
-    shaped pitch is semitones too (the contour in CLAUSE_PITCH, the character's
-    own share a fraction), so it goes out rounded and unscaled."""
+    """MiniMax's voice_setting.pitch is whole semitones (-12..12). The panel
+    sends the same number as the server's `_apply`: the clause's own swing
+    rounded half-to-even, the character's height on top, and the feeling's
+    whole-semitone step when the clause carries no swing at all."""
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("if (provider === 'minimax') {", 1)[1]
     pitch = body.split("pitch:", 1)[1].split("\n", 1)[0]
-    assert "Math.round(shaped.pitch)" in pitch
-    assert "* 6" not in pitch and "* 3" not in pitch
-    assert "clamp(" in pitch and "-12, 12" in pitch
+    assert "miniPitch" in pitch
+    calc = body.split("const swing =", 1)[1].split("const body =", 1)[0]
+    assert "* 6" not in calc and "* 3" not in calc
+    assert "clamp(" in calc and "-12, 12" in calc
+    assert "const swing = shaped.pitch - (cfg.pitch || 0) * 0.5 - (shaped.profile.pitch || 0);" in body
+    assert "FEELING_STEP[feeling]" in body
     # The server's own numbers are a whole semitone, so the two paths agree.
     d = tts.clause_delivery("Tum kaise ho?", 0, 1)
     assert tts.preset("warm", d).pitch == round(d.pitch) or abs(tts.preset("warm", d).pitch) == 1
@@ -2773,7 +2777,10 @@ def test_the_panel_moves_her_pitch_on_minimax():
     root = Path(__file__).resolve().parents[1]
     panel = (root / "js" / "voice.js").read_text()
     body = panel.split("voice_setting: {", 1)[1].split("},", 1)[0]
-    assert "pitch: clamp(Math.round(shaped.pitch), -12, 12)" in body
+    assert "pitch: miniPitch," in body
+    minimax = panel.split("if (provider === 'minimax') {", 1)[1]
+    assert "const miniPitch = clamp((cfg.height || 0) + rounded" in minimax
+    assert "FEELING_STEP[feeling]" in minimax
     shape = panel.split("function shape(", 1)[1].split("\n  }", 1)[0]
     assert "const pitch = clamp(" in shape and ", -6, 6)" in shape
     # A question lifts as far here as it does on the phone.

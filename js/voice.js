@@ -64,6 +64,14 @@
     sad: 'sad', happy: 'happy', tired: 'sad', annoyed: 'angry',
   };
 
+  /* Whole semitones a feeling adds when a clause carries no swing of its own,
+     the server's EMOTION_STEP: MiniMax pitch is an integer, so a feeling's
+     fractional height is said as one step where it reads as that feeling. */
+  const FEELING_STEP = {
+    seductive: -1, apologetic: -1, sad: -1, tired: -1,
+    excited: 1, happy: 1, playful: 1,
+  };
+
   /* `similarity` is each character's own, the same numbers as the server's
      PRESETS: a hardcoded 0.82 for all four made the panel's night, warm, studio
      and playful voices more alike than the server's. `stability` is the base the
@@ -1286,8 +1294,24 @@
       const whisperOk = /^speech-2\.[68]/.test(miniModel);
       const wanted = String((shaped.emotion && FEELING_MINIMAX[shaped.emotion])
         || shaped.profile.miniEmotion || 'happy').toLowerCase();
+      // When a whisper feeling meets a model that cannot whisper, the server
+      // (`minimax_emotion`) skips it and takes the character's own name next:
+      // happy on Warm and Playful, calm on Night and Studio. Sending `calm`
+      // everywhere dropped Warm's smile on every seductive-looking clause.
+      const own = (EMOTIONS[(cfg.emotion || 'warm').toLowerCase()] || EMOTIONS.warm).miniEmotion;
+      const nextMini = (own === 'whisper' || own === 'neutral') ? 'calm' : String(own || 'calm').toLowerCase();
       const emotion = wanted === 'neutral' ? 'calm'
-        : (wanted === 'whisper' && !whisperOk ? 'calm' : wanted);
+        : (wanted === 'whisper' && !whisperOk ? nextMini : wanted);
+      // The server's whole-semitone rule (`_apply`): the clause's own swing is
+      // rounded half-to-even, the character's height sits on top, and a clause
+      // with no swing at all gets the feeling's own step. Sending `shaped.pitch`
+      // alone left Night ~2 semitones higher here than through the server/phone.
+      const swing = shaped.pitch - (cfg.pitch || 0) * 0.5 - (shaped.profile.pitch || 0);
+      const lo = Math.floor(swing);
+      const rounded = swing - lo === 0.5 ? (lo % 2 === 0 ? lo : lo + 1) : Math.round(swing);
+      const feeling = String(shaped.emotion || '').trim().toLowerCase().replace(/_/g, ' ');
+      const miniPitch = clamp((cfg.height || 0) + rounded
+        + (swing === 0 ? (FEELING_STEP[feeling] || 0) : 0), -12, 12);
       const body = {
         model: miniModel,
         text: miniText(providerText(shaped, provider, cfg), miniModel),
@@ -1296,10 +1320,10 @@
           voice_id: voiceId() || 'English_Graceful_Lady',
           speed: clamp(shaped.pace, 0.5, 2),
           vol: 1,
-          // MiniMax takes whole semitones (-12..12), and the panel's shaped pitch
-          // is semitones now (the contour in CLAUSE_PITCH, the rest a fraction),
-          // so it goes out rounded, not scaled.
-          pitch: clamp(Math.round(shaped.pitch), -12, 12),
+          // MiniMax takes whole semitones (-12..12): the clause's own swing
+          // rounded, the character's height and the feeling's step on top,
+          // exactly the server's `_apply`.
+          pitch: miniPitch,
           emotion,
         },
         text_normalization_mode: 'basic',

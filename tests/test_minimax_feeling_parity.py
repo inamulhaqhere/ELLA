@@ -35,12 +35,15 @@ def test_the_feeling_table_mirrors_the_servers_map():
 def test_the_panel_normalises_like_minimax_emotion():
     text = _panel()
     assert "wanted === 'neutral' ? 'calm'" in text
-    assert "wanted === 'whisper' && !whisperOk ? 'calm'" in text
+    assert "wanted === 'whisper' && !whisperOk ? nextMini : wanted" in text
     # The server's own answer for the same inputs: a whisper feeling on a model
-    # that cannot whisper falls back to calm, and stays a whisper on one that can.
+    # that cannot whisper falls to the character's own name next (calm on Night,
+    # happy on Warm), and stays a whisper on a model that can.
     whispery = tts._apply(tts.preset("night"), tts.Delivery(emotion="seductive"))
     assert tts.minimax_emotion(whispery, "speech-02-hd") == "calm"
     assert tts.minimax_emotion(whispery, "speech-2.8-hd") == "whisper"
+    warm_sed = tts._apply(tts.preset("warm"), tts.Delivery(emotion="seductive"))
+    assert tts.minimax_emotion(warm_sed, "speech-02-hd") == "happy"
     # A level feeling is calm on both, and the panel's 'neutral' maps to it too.
     level = tts._apply(tts.preset("studio"), tts.Delivery(emotion="focused"))
     assert tts.minimax_emotion(level, "speech-02-hd") == "calm"
