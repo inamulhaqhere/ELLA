@@ -60,6 +60,7 @@ agree on every table the parity tests read.
 
 | Commit | What changed | Rollback |
 |---|---|---|
+| `2b54d5d` | Voice: the panel's `splitSentences()` now caps a long sentence with no comma/semicolon/colon/dash at a word boundary at 220, the same cut as server `clauses(limit=220)` (a 410-char sentence stayed one clause on the panel and two on the server). New test in `tests/test_clause_split_parity.py` | `git revert 2b54d5d` |
 | `9db0af1` | Voice: a dash or semicolon glued to a word no longer opens a breath — `Haan—chalo abhi.` was one clause on the panel but cut after the dash on the phone and the server; phone splitter and server `CLAUSE_SOFT` now break there only before a space. Three cases added to `tests/test_clause_split_parity.py` | `git revert 9db0af1` |
 | `bbbbc8b` | Voice: clause splitting matches across the three layers for an ASCII ellipsis and a quoted sentence — server `clauses()` cut `Aur...to...kya?` at every dot and let a closing quote after a stop open the next clause (`Usne kaha: "Aa jao." Main aayi.`); the phone splitter dropped closing quotes too. Both now keep the panel's split; two cases added to `tests/test_clause_split_parity.py` | `git revert bbbbc8b` |
 | `4f898cd` | Voice: the panel's ElevenLabs socket reads `alignment` (characters as sent) before `normalizedAlignment` (rewritten numbers/abbreviations/script), since the clause spans are offsets in the sent text. `tests/test_socket_clause_pause.py` pins the preference | `git revert 4f898cd` |
