@@ -2070,17 +2070,35 @@ def clauses(text: str, limit: int = 220) -> list[str]:
     out: list[str] = []
     buf = ""
     src = text or ""
-    for i, ch in enumerate(src):
+    i = 0
+    n = len(src)
+    while i < n:
+        ch = src[i]
         buf += ch
         hard = ch in CLAUSE_BREAK
         # A dot inside a word is not a sentence end: ella.ai, file.txt, 3.5.
-        if hard and ch == "." and i + 1 < len(src) and (src[i + 1].isalnum() or src[i + 1] == "_"):
-            hard = False
-        soft = ch in CLAUSE_SOFT and (i + 1 >= len(src) or src[i + 1].isspace())
+        # An ASCII ellipsis ("Aur...to") breaks once, after the last dot, not
+        # at every dot in the run (which cut it into "Aur.." | ".to.." |
+        # ".kya?" while the panel and the phone kept "Aur..." | "to...").
+        if hard and ch == ".":
+            if i + 1 < n and src[i + 1] == ".":
+                hard = False
+            elif i > 0 and src[i - 1] == ".":
+                hard = True
+            elif i + 1 < n and (src[i + 1].isalnum() or src[i + 1] == "_"):
+                hard = False
+        soft = ch in CLAUSE_SOFT and (i + 1 >= n or src[i + 1].isspace())
         # "Mr. Khan", "Dr. sahab", "e.g. report": the stop belongs to the title,
         # so the clause keeps going and the name is not cut in two.
         if hard and ch == "." and _abbrev_end(buf.strip()):
             hard = False
+        # A closing quote or bracket after the stop belongs to the clause it
+        # closes: `Usne kaha: "Aa jao." Main aayi.` sent `"Aa jao.` and
+        # `" Main aayi.` because the quote opened the next clause.
+        if hard:
+            while i + 1 < n and src[i + 1] in "\"'”’)]":
+                i += 1
+                buf += src[i]
         if hard or soft:
             piece = buf.strip()
             if piece:
@@ -2097,6 +2115,7 @@ def clauses(text: str, limit: int = 220) -> list[str]:
         elif len(buf) >= limit and ch == " ":
             out.append(buf.strip())
             buf = ""
+        i += 1
     if buf.strip():
         # The same run of marks, left in the final buffer ("…theek hai." | "\""):
         # the guard above only runs at a break, so a closing quote at the very

@@ -198,7 +198,7 @@ function clauses(text: string): string[] {
      "Suno: ruko." were one breath on the phone and two everywhere else. Split
      on it always — never at 12:30 or https:// (no space after the mark). */
   const sentences: string[] = [];
-  for (const sentence of flat.match(/[^.!?…۔।？！。;；—–]+[.!?…।؟？！;；—–]*/g) ?? []) {
+  for (const sentence of flat.match(/[^.!?…۔।？！。;；—–]+[.!?…।؟？！;；—–]*["'”’)\]]*/g) ?? []) {
     for (const q of sentence.split(/(?<=[:：])\s+/)) {
       const piece = q.trim();
       if (!piece) continue;

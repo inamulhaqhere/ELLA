@@ -31,6 +31,8 @@ TEXTS = [
     "Theek hai…",
     "Kal milte hain; phir baat karenge.",
     "Abhi error dekho: line 12 pe crash.",
+    'Usne kaha: "Aa jao." Main aayi.',
+    "Aur...to...kya?",
 ]
 
 
